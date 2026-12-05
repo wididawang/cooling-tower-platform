@@ -109,6 +109,8 @@ export const LIBRARY_SKIP_REL_PATHS: readonly string[] = [
 /** 这些后缀是软件运行时垃圾（锁文件、语言包、缩略图、日志），不进索引 */
 export const LIBRARY_SKIP_FILE_SUFFIXES: readonly string[] = [
   '.lck',
+  '.dwl',
+  '.dwl2',
   '.pak',
   '.thumb',
   '.db-wal',

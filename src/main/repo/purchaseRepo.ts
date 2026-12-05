@@ -305,11 +305,12 @@ export function updateOrderMeta(patch: PurchaseMetaPatch): PurchaseOrder {
   const row = db.prepare('SELECT * FROM purchase_orders WHERE id = ?').get(patch.id) as OrderRow | undefined
   if (!row) throw new Error('订单不存在')
   db.prepare(
-    `UPDATE purchase_orders SET customer = @customer, tower_qty = @qty, note = @note,
+    `UPDATE purchase_orders SET model = @model, customer = @customer, tower_qty = @qty, note = @note,
      ship_date = @shipDate, ship_address = @shipAddress, contact_phone = @phone, order_date = @orderDate,
      updated_at = @now WHERE id = @id`
   ).run({
     id: patch.id,
+    model: patch.model === undefined ? row.model : patch.model,
     customer: patch.customer === undefined ? row.customer : patch.customer,
     qty: patch.towerQty ?? row.tower_qty,
     note: patch.note === undefined ? row.note : patch.note,

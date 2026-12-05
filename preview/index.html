@@ -42,6 +42,13 @@ header{position:sticky;top:0;z-index:10;background:rgba(245,244,240,.94);backdro
 .panel .top .st{font-size:11px;padding:2px 8px;border-radius:999px}
 .fields{display:grid;grid-template-columns:repeat(2,1fr);gap:2px 14px;margin-top:8px;font-size:12px;color:var(--sub)}
 .fields i{font-style:normal;color:#93a0ac}
+.val{display:inline-block;min-width:34px;max-width:100%;padding:1px 3px;border-bottom:1px dashed #d5dce4;
+  border-radius:3px;outline:none;color:var(--ink);font-style:normal;font-weight:600;cursor:text;word-break:break-all}
+.val:focus{border-bottom-color:var(--teal);background:#fff;box-shadow:0 0 0 2px var(--teal-soft)}
+.val:empty:before{content:attr(data-ph);color:#aeb7c1;font-weight:400}
+td.spec .val,td.note .val{font-weight:400;min-width:60px}
+td.qty .val{font-weight:600;min-width:30px}
+.conf{font-size:10.5px;color:var(--red);margin-bottom:2px}
 .acts{display:flex;gap:8px;overflow-x:auto;margin-top:10px;padding-bottom:2px}
 .btn{flex:none;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:9px;
   padding:7px 12px;font-size:12.5px;font-family:inherit;cursor:pointer;white-space:nowrap}
@@ -118,10 +125,10 @@ footer{text-align:center;color:#98a1ab;font-size:11px;padding:6px 12px 30px}
   <div class="sheet" id="sheet"></div>
 </div>
 <div class="toast" id="toast"></div>
-<footer>数据取自桌面端真实库：5 张历史配置表 + 1 张演示草稿</footer>
+<footer>数据取自桌面端真实库：5 张历史配置表 + 1 张演示草稿 · <a href="#" data-act="reset" style="color:var(--teal)">重置演示数据</a></footer>
 
 <script>
-const DATA = {"categories":["板件","风机","填料","冷却器","弯头","喷淋水泵","循环水泵","水箱","电控柜","五金件","电加热管","PVC板","进出管径"],"orders":[{"code":"H-500T-JLTH","model":"KBL-500T","customer":"聚利泰合国际贸易有限公司","towerQty":2,"status":"history","shipDate":null,"shipAddress":null,"contactPhone":null,"orderDate":"2026-11-30","note":"外壳及过水管路均为304不锈钢，不含泵组，含风机，喷淋控制柜","items":[{"seq":1,"category":"板件","spec":"3000*1250*1.8","unit":"件","qty":72,"source":"history","note":"304不锈钢","conflict":null},{"seq":2,"category":"板件","spec":"3100*1250*1.8","unit":"件","qty":12,"source":"history","note":null,"conflict":null},{"seq":3,"category":"板件","spec":"3200*1250*1.8","unit":"件","qty":4,"source":"history","note":null,"conflict":null},{"seq":4,"category":"板件","spec":"2800*1220*1","unit":"件","qty":22,"source":"history","note":null,"conflict":null},{"seq":5,"category":"风机","spec":"11#，5.5kw","unit":"件","qty":8,"source":"history","note":"三防铝合金风机","conflict":null},{"seq":6,"category":"填料","spec":"915*1854","unit":"件","qty":1160,"source":"history","note":"A/B面各580","conflict":null},{"seq":7,"category":"冷却器","spec":"5450","unit":"件","qty":624,"source":"history","note":"304不锈钢","conflict":null},{"seq":8,"category":"冷却器","spec":"5350","unit":"件","qty":624,"source":"history","note":null,"conflict":null},{"seq":9,"category":"弯头","spec":"Φ25*76","unit":"件","qty":936,"source":"history","note":null,"conflict":null},{"seq":10,"category":"PVC板","spec":"1047*350mm","unit":"件","qty":48,"source":"history","note":null,"conflict":null},{"seq":11,"category":"进出管径","spec":"设备进水DN200 ，304不锈钢","unit":"件","qty":1,"source":"history","note":null,"conflict":null}]},{"code":"H-400T-JY","model":"KBL-400T","customer":"江阴鑫之东科技有限公司","towerQty":1,"status":"history","shipDate":null,"shipAddress":null,"contactPhone":null,"orderDate":"2026-09-03","note":"冷却器过水管路材质为304不锈钢","items":[{"seq":1,"category":"板件","spec":"2800*1250*1.8","unit":"件","qty":26,"source":"history","note":"镀镁铝锌板（首钢）","conflict":null},{"seq":2,"category":"板件","spec":"3000*1250*1.8","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"seq":3,"category":"板件","spec":"2400*1250*1.8","unit":"件","qty":13,"source":"history","note":null,"conflict":null},{"seq":4,"category":"板件","spec":"2600*1220*1","unit":"件","qty":6,"source":"history","note":null,"conflict":null},{"seq":5,"category":"风机","spec":"11# 4kw","unit":"件","qty":4,"source":"history","note":"三防铝合金风机","conflict":null},{"seq":6,"category":"填料","spec":"915*1648","unit":"件","qty":280,"source":"history","note":"A/B面各140","conflict":null},{"seq":7,"category":"冷却器","spec":"5040","unit":"件","qty":200,"source":"history","note":"304不锈钢","conflict":null},{"seq":8,"category":"冷却器","spec":"4950","unit":"件","qty":200,"source":"history","note":null,"conflict":null},{"seq":9,"category":"弯头","spec":"Φ25*76","unit":"件","qty":300,"source":"history","note":null,"conflict":null},{"seq":10,"category":"喷淋水泵","spec":"东方或永一P=7.5kw,Q=143m³/h,H=10m","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"seq":11,"category":"循环水泵","spec":"东方或永一3台，2用1备P=90kw,Q=160m³/h,H=120m","unit":"件","qty":3,"source":"history","note":null,"conflict":null},{"seq":12,"category":"水箱","spec":"7.5T","unit":"件","qty":1,"source":"history","note":"304不锈钢水箱","conflict":null},{"seq":13,"category":"电控柜","spec":"西门子PLC控制，恒温控制，正泰电器，过载，液位报警，主泵变频(汇川或伟创)，备泵星三角","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"seq":14,"category":"进出管径","spec":"设备进水DN250 ，回水DN300, 304不锈钢","unit":"件","qty":1,"source":"history","note":null,"conflict":null}]},{"code":"H-400T-ZL","model":"KBL-8#（400T）","customer":"上海兆力电炉设备有限公司","towerQty":1,"status":"history","shipDate":null,"shipAddress":null,"contactPhone":null,"orderDate":"2026-10-14","note":"冷却中频炉炉体部分，过水管路304不锈钢，水泵电机二级能效，叶轮不锈钢，控制柜西门子PLC控制，元器件施耐德。","items":[{"seq":1,"category":"板件","spec":"2800*1250*1.8","unit":"件","qty":26,"source":"history","note":"一级镀镁铝锌板","conflict":null},{"seq":2,"category":"板件","spec":"3000*1250*1.8","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"seq":3,"category":"板件","spec":"2400*1250*1.8","unit":"件","qty":13,"source":"history","note":null,"conflict":null},{"seq":4,"category":"板件","spec":"2600*1220*0.8","unit":"件","qty":6,"source":"history","note":null,"conflict":null},{"seq":5,"category":"风机","spec":"11# 4kw","unit":"件","qty":4,"source":"history","note":"三防铝合金风机","conflict":null},{"seq":6,"category":"填料","spec":"915*1648","unit":"件","qty":280,"source":"history","note":"A/B面各140","conflict":null},{"seq":7,"category":"冷却器","spec":"5040","unit":"件","qty":216,"source":"history","note":"304不锈钢","conflict":null},{"seq":8,"category":"冷却器","spec":"4950","unit":"件","qty":216,"source":"history","note":null,"conflict":null},{"seq":9,"category":"弯头","spec":"Φ25*76","unit":"件","qty":324,"source":"history","note":null,"conflict":null},{"seq":10,"category":"喷淋水泵","spec":"7.5kw，143mm³/h，10m","unit":"件","qty":1,"source":"history","note":"电机二级能效","conflict":null},{"seq":11,"category":"循环水泵","spec":"30kw，150mm³/h,44m","unit":"件","qty":3,"source":"history","note":"2用1备，电机二级能效，叶轮不锈钢","conflict":null},{"seq":12,"category":"水箱","spec":"4T","unit":"件","qty":1,"source":"history","note":"（304不锈钢）除顶板外，其余板厚均为2.0mm，水箱上配置低液位、超低液位报警输出","conflict":null},{"seq":13,"category":"电控柜","spec":"西门子PLC控制元器件施耐德","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"seq":14,"category":"PVC板","spec":"1090*310mm","unit":"件","qty":16,"source":"history","note":null,"conflict":null},{"seq":15,"category":"进出管径","spec":"冷却器抱管DN125，设备进水DN200 ，304不锈钢","unit":"件","qty":1,"source":"history","note":null,"conflict":null}]},{"code":"H-300T-FZJC","model":"KBL-300T","customer":"福州景城贸易有限公司","towerQty":1,"status":"history","shipDate":null,"shipAddress":null,"contactPhone":null,"orderDate":"2026-12-04","note":null,"items":[{"seq":1,"category":"板件","spec":"2400*1250*1.8","unit":"件","qty":11,"source":"history","note":"塔体部分和水泵车间有现货，无需采购","conflict":null},{"seq":2,"category":"板件","spec":"2600*1220*1","unit":"件","qty":5,"source":"history","note":null,"conflict":null},{"seq":3,"category":"板件","spec":"2800*1250*1.8","unit":"件","qty":24,"source":"history","note":null,"conflict":null},{"seq":4,"category":"板件","spec":"3000*1250*1.8","unit":"件","qty":3,"source":"history","note":null,"conflict":null},{"seq":5,"category":"填料","spec":"915*1648","unit":"件","qty":280,"source":"history","note":null,"conflict":null},{"seq":6,"category":"冷却器","spec":"5040","unit":"件","qty":150,"source":"history","note":null,"conflict":null},{"seq":7,"category":"冷却器","spec":"4950","unit":"件","qty":150,"source":"history","note":null,"conflict":null},{"seq":8,"category":"弯头","spec":"Φ25*76","unit":"件","qty":225,"source":"history","note":null,"conflict":null},{"seq":9,"category":"PVC板","spec":"1070*310mm","unit":"件","qty":12,"source":"history","note":null,"conflict":null},{"seq":10,"category":"喷淋水泵","spec":"P=5.5KW,Q=217M³/H,H=6M","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"seq":11,"category":"循环水泵","spec":"P=37KW,Q=187M³/H,H=44M","unit":"件","qty":3,"source":"history","note":null,"conflict":null},{"seq":12,"category":"水箱","spec":"3T","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"seq":13,"category":"电控柜","spec":"1台","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"seq":14,"category":"风机","spec":"11# 3KW","unit":"件","qty":4,"source":"history","note":"三防铝合金风机","conflict":null},{"seq":15,"category":"进出管径","spec":"","unit":"件","qty":1,"source":"history","note":null,"conflict":null}]},{"code":"H-400T-JLTH","model":"KBL-400T","customer":"聚利泰合国际贸易有限公司","towerQty":1,"status":"history","shipDate":null,"shipAddress":null,"contactPhone":null,"orderDate":"2026-09-03","note":"冷却器过水管路材质为304不锈钢","items":[{"seq":1,"category":"板件","spec":"2800*1250*1.8","unit":"件","qty":26,"source":"history","note":"304不锈钢板","conflict":null},{"seq":2,"category":"板件","spec":"3000*1250*1.8","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"seq":3,"category":"板件","spec":"2400*1250*1.8","unit":"件","qty":13,"source":"history","note":null,"conflict":null},{"seq":4,"category":"板件","spec":"2600*1220*1","unit":"件","qty":6,"source":"history","note":null,"conflict":null},{"seq":5,"category":"风机","spec":"11# 4kw","unit":"件","qty":4,"source":"history","note":"三防铝合金风机","conflict":null},{"seq":6,"category":"填料","spec":"915*1648","unit":"件","qty":280,"source":"history","note":"A/B面各140","conflict":null},{"seq":7,"category":"冷却器","spec":"5040","unit":"件","qty":200,"source":"history","note":"304不锈钢","conflict":null},{"seq":8,"category":"冷却器","spec":"4950","unit":"件","qty":200,"source":"history","note":null,"conflict":null},{"seq":9,"category":"弯头","spec":"Φ25*76","unit":"件","qty":300,"source":"history","note":null,"conflict":null},{"seq":10,"category":"喷淋水泵","spec":"上海凯泉P=7.5kw,Q=143m³/h,H=10m","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"seq":11,"category":"循环水泵","spec":"上海凯泉3台，2用1备P=45kw,Q=200m³/h,H=50m","unit":"件","qty":3,"source":"history","note":null,"conflict":null},{"seq":12,"category":"水箱","spec":"4T","unit":"件","qty":1,"source":"history","note":"304不锈钢水箱","conflict":null},{"seq":13,"category":"电控柜","spec":"1台","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"seq":14,"category":"进出管径","spec":"设备进水DN250 ，回水DN300, 304不锈钢","unit":"件","qty":1,"source":"history","note":null,"conflict":null}]}],"draft":{"code":"PO-20261205-02","model":"KBL-400T","customer":null,"towerQty":1,"status":"draft","shipDate":null,"shipAddress":null,"contactPhone":null,"orderDate":"2026-12-05","note":null,"items":[{"category":"板件","spec":"2800*1250*1.8","unit":"件","qty":26,"source":"library","note":"塔型40#","conflict":null,"seq":1},{"category":"板件","spec":"3000*1250*1.8","unit":"件","qty":1,"source":"library","note":"塔型40#","conflict":null,"seq":2},{"category":"板件","spec":"2400*1250*1.8","unit":"件","qty":13,"source":"library","note":"塔型40#","conflict":null,"seq":3},{"category":"板件","spec":"2600*1220*1","unit":"件","qty":6,"source":"library","note":"塔型40#","conflict":null,"seq":4},{"category":"风机","spec":"11# 4KW","unit":"件","qty":4,"source":"library","note":null,"conflict":null,"seq":5},{"category":"填料","spec":"915*1648","unit":"件","qty":260,"source":"library","note":"A/B各130","conflict":"历史：H-400T-JLTH 280；H-400T-JY 280","seq":6},{"category":"冷却器","spec":"Φ25*4950","unit":"件","qty":216,"source":"library","note":null,"conflict":"历史：H-400T-JLTH 200；H-400T-JY 200","seq":7},{"category":"冷却器","spec":"Φ25*5040","unit":"件","qty":216,"source":"library","note":null,"conflict":"历史：H-400T-JLTH 200；H-400T-JY 200","seq":8},{"category":"弯头","spec":"Φ25*76","unit":"件","qty":324,"source":"library","note":null,"conflict":"历史：H-400T-JLTH 300；H-400T-JY 300","seq":9},{"category":"PVC板","spec":"1070*310mm","unit":"件","qty":16,"source":"library","note":null,"conflict":null,"seq":10}]},"analysis":{"model":"KBL-400T","towerQty":1,"customer":"","notes":["多份文件台数不一致：聚利泰合国际贸易有限公司配置表.400T..xlsx → 1 台；炉体冷却400T闭式冷却塔技术协议0304.doc → 3 台，请按实际订单核对"],"files":[{"name":"聚利泰合国际贸易有限公司配置表.400T..xlsx","ext":"XLSX","charCount":908,"model":"KBL-400T","qty":1,"snippet":"| 冷却塔订单配置表 | 型号： | KBL-400T | 数量: | 1台 单位名称：JULITAIHE"},{"name":"炉体冷却400T闭式冷却塔技术协议0304.doc","ext":"DOC","charCount":108431,"model":"KBL-400T","qty":3,"snippet":"冷却3套中频炉炉体部分，选用KBL-400T型 横流式 闭式冷却塔3台（过水管路均为304不锈钢）"}]}};
+const DATA = {"categories":["板件","风机","填料","冷却器","弯头","喷淋水泵","循环水泵","水箱","电控柜","五金件","电加热管","PVC板","进出管径"],"orders":[{"code":"H-500T-JLTH","model":"KBL-500T","customer":"聚利泰合国际贸易有限公司","towerQty":2,"status":"history","shipDate":null,"shipAddress":null,"contactPhone":null,"orderDate":"2026-11-30","note":"外壳及过水管路均为304不锈钢，不含泵组，含风机，喷淋控制柜","items":[{"id":"h0-0","seq":1,"category":"板件","spec":"3000*1250*1.8","unit":"件","qty":72,"source":"history","note":"304不锈钢","conflict":null},{"id":"h0-1","seq":2,"category":"板件","spec":"3100*1250*1.8","unit":"件","qty":12,"source":"history","note":null,"conflict":null},{"id":"h0-2","seq":3,"category":"板件","spec":"3200*1250*1.8","unit":"件","qty":4,"source":"history","note":null,"conflict":null},{"id":"h0-3","seq":4,"category":"板件","spec":"2800*1220*1","unit":"件","qty":22,"source":"history","note":null,"conflict":null},{"id":"h0-4","seq":5,"category":"风机","spec":"11#，5.5kw","unit":"件","qty":8,"source":"history","note":"三防铝合金风机","conflict":null},{"id":"h0-5","seq":6,"category":"填料","spec":"915*1854","unit":"件","qty":1160,"source":"history","note":"A/B面各580","conflict":null},{"id":"h0-6","seq":7,"category":"冷却器","spec":"5450","unit":"件","qty":624,"source":"history","note":"304不锈钢","conflict":null},{"id":"h0-7","seq":8,"category":"冷却器","spec":"5350","unit":"件","qty":624,"source":"history","note":null,"conflict":null},{"id":"h0-8","seq":9,"category":"弯头","spec":"Φ25*76","unit":"件","qty":936,"source":"history","note":null,"conflict":null},{"id":"h0-9","seq":10,"category":"PVC板","spec":"1047*350mm","unit":"件","qty":48,"source":"history","note":null,"conflict":null},{"id":"h0-10","seq":11,"category":"进出管径","spec":"设备进水DN200 ，304不锈钢","unit":"件","qty":1,"source":"history","note":null,"conflict":null}]},{"code":"H-400T-JY","model":"KBL-400T","customer":"江阴鑫之东科技有限公司","towerQty":1,"status":"history","shipDate":null,"shipAddress":null,"contactPhone":null,"orderDate":"2026-09-03","note":"冷却器过水管路材质为304不锈钢","items":[{"id":"h1-0","seq":1,"category":"板件","spec":"2800*1250*1.8","unit":"件","qty":26,"source":"history","note":"镀镁铝锌板（首钢）","conflict":null},{"id":"h1-1","seq":2,"category":"板件","spec":"3000*1250*1.8","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"id":"h1-2","seq":3,"category":"板件","spec":"2400*1250*1.8","unit":"件","qty":13,"source":"history","note":null,"conflict":null},{"id":"h1-3","seq":4,"category":"板件","spec":"2600*1220*1","unit":"件","qty":6,"source":"history","note":null,"conflict":null},{"id":"h1-4","seq":5,"category":"风机","spec":"11# 4kw","unit":"件","qty":4,"source":"history","note":"三防铝合金风机","conflict":null},{"id":"h1-5","seq":6,"category":"填料","spec":"915*1648","unit":"件","qty":280,"source":"history","note":"A/B面各140","conflict":null},{"id":"h1-6","seq":7,"category":"冷却器","spec":"5040","unit":"件","qty":200,"source":"history","note":"304不锈钢","conflict":null},{"id":"h1-7","seq":8,"category":"冷却器","spec":"4950","unit":"件","qty":200,"source":"history","note":null,"conflict":null},{"id":"h1-8","seq":9,"category":"弯头","spec":"Φ25*76","unit":"件","qty":300,"source":"history","note":null,"conflict":null},{"id":"h1-9","seq":10,"category":"喷淋水泵","spec":"东方或永一P=7.5kw,Q=143m³/h,H=10m","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"id":"h1-10","seq":11,"category":"循环水泵","spec":"东方或永一3台，2用1备P=90kw,Q=160m³/h,H=120m","unit":"件","qty":3,"source":"history","note":null,"conflict":null},{"id":"h1-11","seq":12,"category":"水箱","spec":"7.5T","unit":"件","qty":1,"source":"history","note":"304不锈钢水箱","conflict":null},{"id":"h1-12","seq":13,"category":"电控柜","spec":"西门子PLC控制，恒温控制，正泰电器，过载，液位报警，主泵变频(汇川或伟创)，备泵星三角","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"id":"h1-13","seq":14,"category":"进出管径","spec":"设备进水DN250 ，回水DN300, 304不锈钢","unit":"件","qty":1,"source":"history","note":null,"conflict":null}]},{"code":"H-400T-ZL","model":"KBL-8#（400T）","customer":"上海兆力电炉设备有限公司","towerQty":1,"status":"history","shipDate":null,"shipAddress":null,"contactPhone":null,"orderDate":"2026-10-14","note":"冷却中频炉炉体部分，过水管路304不锈钢，水泵电机二级能效，叶轮不锈钢，控制柜西门子PLC控制，元器件施耐德。","items":[{"id":"h2-0","seq":1,"category":"板件","spec":"2800*1250*1.8","unit":"件","qty":26,"source":"history","note":"一级镀镁铝锌板","conflict":null},{"id":"h2-1","seq":2,"category":"板件","spec":"3000*1250*1.8","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"id":"h2-2","seq":3,"category":"板件","spec":"2400*1250*1.8","unit":"件","qty":13,"source":"history","note":null,"conflict":null},{"id":"h2-3","seq":4,"category":"板件","spec":"2600*1220*0.8","unit":"件","qty":6,"source":"history","note":null,"conflict":null},{"id":"h2-4","seq":5,"category":"风机","spec":"11# 4kw","unit":"件","qty":4,"source":"history","note":"三防铝合金风机","conflict":null},{"id":"h2-5","seq":6,"category":"填料","spec":"915*1648","unit":"件","qty":280,"source":"history","note":"A/B面各140","conflict":null},{"id":"h2-6","seq":7,"category":"冷却器","spec":"5040","unit":"件","qty":216,"source":"history","note":"304不锈钢","conflict":null},{"id":"h2-7","seq":8,"category":"冷却器","spec":"4950","unit":"件","qty":216,"source":"history","note":null,"conflict":null},{"id":"h2-8","seq":9,"category":"弯头","spec":"Φ25*76","unit":"件","qty":324,"source":"history","note":null,"conflict":null},{"id":"h2-9","seq":10,"category":"喷淋水泵","spec":"7.5kw，143mm³/h，10m","unit":"件","qty":1,"source":"history","note":"电机二级能效","conflict":null},{"id":"h2-10","seq":11,"category":"循环水泵","spec":"30kw，150mm³/h,44m","unit":"件","qty":3,"source":"history","note":"2用1备，电机二级能效，叶轮不锈钢","conflict":null},{"id":"h2-11","seq":12,"category":"水箱","spec":"4T","unit":"件","qty":1,"source":"history","note":"（304不锈钢）除顶板外，其余板厚均为2.0mm，水箱上配置低液位、超低液位报警输出","conflict":null},{"id":"h2-12","seq":13,"category":"电控柜","spec":"西门子PLC控制元器件施耐德","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"id":"h2-13","seq":14,"category":"PVC板","spec":"1090*310mm","unit":"件","qty":16,"source":"history","note":null,"conflict":null},{"id":"h2-14","seq":15,"category":"进出管径","spec":"冷却器抱管DN125，设备进水DN200 ，304不锈钢","unit":"件","qty":1,"source":"history","note":null,"conflict":null}]},{"code":"H-300T-FZJC","model":"KBL-300T","customer":"福州景城贸易有限公司","towerQty":1,"status":"history","shipDate":null,"shipAddress":null,"contactPhone":null,"orderDate":"2026-12-04","note":null,"items":[{"id":"h3-0","seq":1,"category":"板件","spec":"2400*1250*1.8","unit":"件","qty":11,"source":"history","note":"塔体部分和水泵车间有现货，无需采购","conflict":null},{"id":"h3-1","seq":2,"category":"板件","spec":"2600*1220*1","unit":"件","qty":5,"source":"history","note":null,"conflict":null},{"id":"h3-2","seq":3,"category":"板件","spec":"2800*1250*1.8","unit":"件","qty":24,"source":"history","note":null,"conflict":null},{"id":"h3-3","seq":4,"category":"板件","spec":"3000*1250*1.8","unit":"件","qty":3,"source":"history","note":null,"conflict":null},{"id":"h3-4","seq":5,"category":"填料","spec":"915*1648","unit":"件","qty":280,"source":"history","note":null,"conflict":null},{"id":"h3-5","seq":6,"category":"冷却器","spec":"5040","unit":"件","qty":150,"source":"history","note":null,"conflict":null},{"id":"h3-6","seq":7,"category":"冷却器","spec":"4950","unit":"件","qty":150,"source":"history","note":null,"conflict":null},{"id":"h3-7","seq":8,"category":"弯头","spec":"Φ25*76","unit":"件","qty":225,"source":"history","note":null,"conflict":null},{"id":"h3-8","seq":9,"category":"PVC板","spec":"1070*310mm","unit":"件","qty":12,"source":"history","note":null,"conflict":null},{"id":"h3-9","seq":10,"category":"喷淋水泵","spec":"P=5.5KW,Q=217M³/H,H=6M","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"id":"h3-10","seq":11,"category":"循环水泵","spec":"P=37KW,Q=187M³/H,H=44M","unit":"件","qty":3,"source":"history","note":null,"conflict":null},{"id":"h3-11","seq":12,"category":"水箱","spec":"3T","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"id":"h3-12","seq":13,"category":"电控柜","spec":"1台","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"id":"h3-13","seq":14,"category":"风机","spec":"11# 3KW","unit":"件","qty":4,"source":"history","note":"三防铝合金风机","conflict":null},{"id":"h3-14","seq":15,"category":"进出管径","spec":"","unit":"件","qty":1,"source":"history","note":null,"conflict":null}]},{"code":"H-400T-JLTH","model":"KBL-400T","customer":"聚利泰合国际贸易有限公司","towerQty":1,"status":"history","shipDate":null,"shipAddress":null,"contactPhone":null,"orderDate":"2026-09-03","note":"冷却器过水管路材质为304不锈钢","items":[{"id":"h4-0","seq":1,"category":"板件","spec":"2800*1250*1.8","unit":"件","qty":26,"source":"history","note":"304不锈钢板","conflict":null},{"id":"h4-1","seq":2,"category":"板件","spec":"3000*1250*1.8","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"id":"h4-2","seq":3,"category":"板件","spec":"2400*1250*1.8","unit":"件","qty":13,"source":"history","note":null,"conflict":null},{"id":"h4-3","seq":4,"category":"板件","spec":"2600*1220*1","unit":"件","qty":6,"source":"history","note":null,"conflict":null},{"id":"h4-4","seq":5,"category":"风机","spec":"11# 4kw","unit":"件","qty":4,"source":"history","note":"三防铝合金风机","conflict":null},{"id":"h4-5","seq":6,"category":"填料","spec":"915*1648","unit":"件","qty":280,"source":"history","note":"A/B面各140","conflict":null},{"id":"h4-6","seq":7,"category":"冷却器","spec":"5040","unit":"件","qty":200,"source":"history","note":"304不锈钢","conflict":null},{"id":"h4-7","seq":8,"category":"冷却器","spec":"4950","unit":"件","qty":200,"source":"history","note":null,"conflict":null},{"id":"h4-8","seq":9,"category":"弯头","spec":"Φ25*76","unit":"件","qty":300,"source":"history","note":null,"conflict":null},{"id":"h4-9","seq":10,"category":"喷淋水泵","spec":"上海凯泉P=7.5kw,Q=143m³/h,H=10m","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"id":"h4-10","seq":11,"category":"循环水泵","spec":"上海凯泉3台，2用1备P=45kw,Q=200m³/h,H=50m","unit":"件","qty":3,"source":"history","note":null,"conflict":null},{"id":"h4-11","seq":12,"category":"水箱","spec":"4T","unit":"件","qty":1,"source":"history","note":"304不锈钢水箱","conflict":null},{"id":"h4-12","seq":13,"category":"电控柜","spec":"1台","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"id":"h4-13","seq":14,"category":"进出管径","spec":"设备进水DN250 ，回水DN300, 304不锈钢","unit":"件","qty":1,"source":"history","note":null,"conflict":null}]}],"draft":{"code":"PO-20261205-02","model":"KBL-400T","customer":null,"towerQty":1,"status":"draft","shipDate":null,"shipAddress":null,"contactPhone":null,"orderDate":"2026-12-05","note":null,"items":[{"category":"板件","spec":"2800*1250*1.8","unit":"件","qty":26,"source":"library","note":"塔型40#","conflict":null,"id":"d0","seq":1},{"category":"板件","spec":"3000*1250*1.8","unit":"件","qty":1,"source":"library","note":"塔型40#","conflict":null,"id":"d1","seq":2},{"category":"板件","spec":"2400*1250*1.8","unit":"件","qty":13,"source":"library","note":"塔型40#","conflict":null,"id":"d2","seq":3},{"category":"板件","spec":"2600*1220*1","unit":"件","qty":6,"source":"library","note":"塔型40#","conflict":null,"id":"d3","seq":4},{"category":"风机","spec":"11# 4KW","unit":"件","qty":4,"source":"library","note":null,"conflict":null,"id":"d4","seq":5},{"category":"填料","spec":"915*1648","unit":"件","qty":260,"source":"library","note":"A/B各130","conflict":"历史：H-400T-JLTH 280；H-400T-JY 280","id":"d5","seq":6},{"category":"冷却器","spec":"Φ25*4950","unit":"件","qty":216,"source":"library","note":null,"conflict":"历史：H-400T-JLTH 200；H-400T-JY 200","id":"d6","seq":7},{"category":"冷却器","spec":"Φ25*5040","unit":"件","qty":216,"source":"library","note":null,"conflict":"历史：H-400T-JLTH 200；H-400T-JY 200","id":"d7","seq":8},{"category":"弯头","spec":"Φ25*76","unit":"件","qty":324,"source":"library","note":null,"conflict":"历史：H-400T-JLTH 300；H-400T-JY 300","id":"d8","seq":9},{"category":"PVC板","spec":"1070*310mm","unit":"件","qty":16,"source":"library","note":null,"conflict":null,"id":"d9","seq":10}]},"analysis":{"model":"KBL-400T","towerQty":1,"customer":"","notes":["多份文件台数不一致：聚利泰合国际贸易有限公司配置表.400T..xlsx → 1 台；炉体冷却400T闭式冷却塔技术协议0304.doc → 3 台，请按实际订单核对"],"files":[{"name":"聚利泰合国际贸易有限公司配置表.400T..xlsx","ext":"XLSX","charCount":908,"model":"KBL-400T","qty":1,"snippet":"| 冷却塔订单配置表 | 型号： | KBL-400T | 数量: | 1台 单位名称：JULITAIHE"},{"name":"炉体冷却400T闭式冷却塔技术协议0304.doc","ext":"DOC","charCount":108431,"model":"KBL-400T","qty":3,"snippet":"冷却3套中频炉炉体部分，选用KBL-400T型 横流式 闭式冷却塔3台（过水管路均为304不锈钢）"}]}};
 
 const state = { index: -1 }
 
@@ -158,8 +165,9 @@ function renderChips() {
     .join('')
 }
 
-function field(label, value) {
-  return '<span><i>' + label + '：</i>' + (esc(value) || '未填') + '</span>'
+function field(label, value, key, suffix) {
+  return '<span><i>' + label + '：</i><b class="val" contenteditable="true" data-field="' + key +
+    '" data-ph="未填">' + esc(value) + '</b>' + (suffix || '') + '</span>'
 }
 
 function renderDetail() {
@@ -168,18 +176,18 @@ function renderDetail() {
   const conflict = order.items.filter(function (item) { return item.conflict }).length
   const box = document.getElementById('detail')
   box.innerHTML =
-    '<div class="top"><b>' + esc(order.model) + '</b>' +
+    '<div class="top"><b class="val" contenteditable="true" data-field="model" data-ph="型号">' + esc(order.model) + '</b>' +
     '<span class="st ' + st.cls + '">' + st.label + '</span>' +
     '<span style="color:#9aa3ad;font-size:12px">' + esc(order.code) + '</span>' +
     (conflict ? '<span style="color:var(--red);font-size:11px;margin-left:auto">数量待核对 ' + conflict + ' 行</span>' : '') +
     '</div>' +
     '<div class="fields">' +
-    field('单位名称', order.customer) +
-    field('数量', order.towerQty + ' 台') +
-    field('发货日期', order.shipDate) +
-    field('联系电话', order.contactPhone) +
-    field('发货地址', order.shipAddress) +
-    field('下单日期', order.orderDate) +
+    field('单位名称', order.customer, 'customer') +
+    field('数量', order.towerQty, 'towerQty', ' 台') +
+    field('发货日期', order.shipDate, 'shipDate') +
+    field('联系电话', order.contactPhone, 'contactPhone') +
+    field('发货地址', order.shipAddress, 'shipAddress') +
+    field('下单日期', order.orderDate, 'orderDate') +
     '</div>' +
     '<div class="acts">' +
     '<button class="btn" type="button" data-act="analyze">分析合同 / 技术方案</button>' +
@@ -212,9 +220,14 @@ function renderTable() {
         (i === 0
           ? '<td class="no" rowspan="' + span + '">' + (catIndex + 1) + '</td><td class="cat" rowspan="' + span + '">' + cat + '</td>'
           : '') +
-        '<td class="spec">' + esc(item.spec) + '</td>' +
-        '<td class="qty">' + esc(item.qty) + '</td>' +
-        '<td class="note' + (item.conflict ? ' hit' : '') + '">' + (item.conflict ? esc(item.conflict) : esc(item.note) || '—') + '</td>' +
+        '<td class="spec"><b class="val" contenteditable="true" data-id="' + item.id +
+        '" data-k="spec" data-ph="未填">' + esc(item.spec || item.name) + '</b></td>' +
+        '<td class="qty"><b class="val" contenteditable="true" inputmode="numeric" data-id="' + item.id +
+        '" data-k="qty" data-ph="0">' + esc(item.qty) + '</b></td>' +
+        '<td class="note' + (item.conflict ? ' hit' : '') + '">' +
+        (item.conflict ? '<div class="conf">' + esc(item.conflict) + '</div>' : '') +
+        '<b class="val" contenteditable="true" data-id="' + item.id + '" data-k="note" data-ph="—">' +
+        esc(item.note) + '</b></td>' +
         '<td class="src">' + (item.source === 'library' ? '资料库' : item.source === 'history' ? '历史' : '手工') + '</td>' +
         '</tr>'
       )
@@ -224,24 +237,101 @@ function renderTable() {
   rows.push('<tr class="total"><td colspan="3">合计</td><td class="qty">' + total + '</td><td class="note">—</td><td class="src">—</td></tr>')
   rows.push(
     '<tr class="note-row"><td colspan="6"><i style="font-style:normal;color:var(--sub)">备注：</i>' +
-    (esc(order.note) || '<span class="empty">未填</span>') + '</td></tr>'
+    '<b class="val" contenteditable="true" data-order-note="1" data-ph="未填">' + esc(order.note) + '</b></td></tr>'
   )
 
   document.getElementById('table').innerHTML =
-    '<div class="th"><b>冷却塔订单配置表</b><span>数量可直接改 · 表格可左右滑动</span></div>' +
+    '<div class="th"><b>冷却塔订单配置表</b><span>所有参数都能直接改 · 表格可左右滑动</span></div>' +
     '<div class="scroll"><table><thead><tr><th>序号</th><th>组件名称</th><th>型号规格</th><th>数量</th><th>备注</th><th class="src">来源</th></tr></thead>' +
     '<tbody>' + rows.join('') + '</tbody></table></div>'
 
   document.getElementById('tip').innerHTML =
     order.status === 'history'
-      ? '这是历史订单：只用来对照，不会被新订单改动。表里的数量就是当初实际下单的数字。'
-      : '草稿来源全是「资料库」：型号取单台标准用量 × 台数。备注里标红的是同型号历史订单的实际数量，只提示、不自动改数。'
+      ? '历史订单也能直接改：改的是这台设备浏览器里的演示副本，不动桌面端的数据库。'
+      : '草稿来源全是「资料库」：型号取单台标准用量 × 台数。标红的是同型号历史订单的实际数量，只提示、不自动改数。'
+}
+
+/* 演示页的编辑保存在本机浏览器里，不动桌面端数据库 */
+const STORE_KEY = 'p4demo.edits.v1'
+
+function save() {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(DATA))
+  } catch (error) {}
+}
+
+function restore() {
+  try {
+    const raw = localStorage.getItem(STORE_KEY)
+    if (!raw) return
+    const saved = JSON.parse(raw)
+    if (saved && Array.isArray(saved.orders) && saved.draft) {
+      DATA.orders = saved.orders
+      DATA.draft = saved.draft
+    }
+  } catch (error) {}
+}
+
+function textOf(el) {
+  return el.textContent.replace(/\u00a0/g, ' ').trim()
+}
+
+/** 提交一个可编辑格：抬头字段、明细规格/数量/备注、订单备注 */
+function commitEditor(el) {
+  const value = textOf(el)
+  const order = orders()[state.index]
+  if (!order) return
+  const field = el.getAttribute('data-field')
+  if (field) {
+    if (field === 'towerQty') {
+      const qty = Number(value)
+      if (Number.isFinite(qty) && qty >= 0) order.towerQty = qty
+    } else if (field === 'model') {
+      if (value) order.model = value
+    } else {
+      order[field] = value
+    }
+    return
+  }
+  if (el.hasAttribute('data-order-note')) {
+    order.note = value
+    return
+  }
+  const id = el.getAttribute('data-id')
+  const key = el.getAttribute('data-k')
+  const item = order.items.find(function (row) { return row.id === id })
+  if (!item) return
+  if (key === 'qty') {
+    const qty = Number(value)
+    if (Number.isFinite(qty) && qty >= 0) item.qty = qty
+  } else if (key === 'spec') {
+    item.spec = value
+  } else if (key === 'note') {
+    item.note = value
+  }
+}
+
+function bindEditors() {
+  document.querySelectorAll('[contenteditable="true"]').forEach(function (el) {
+    el.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter') {
+        event.preventDefault()
+        el.blur()
+      }
+    })
+    el.addEventListener('blur', function () {
+      commitEditor(el)
+      save()
+      render()
+    })
+  })
 }
 
 function render() {
   renderChips()
   renderDetail()
   renderTable()
+  bindEditors()
 }
 
 function openAnalyze() {
@@ -291,7 +381,12 @@ document.addEventListener('click', function (event) {
     if (name === 'analyze') openAnalyze()
     else if (name === 'export') toast('桌面端点这个会按模板存 xlsx 并自动打开；网页演示不导出文件')
     else if (name === 'draft') toast('桌面端会按型号重新铺一遍草稿，手工行保留')
-    else if (name === 'meta') toast('桌面端可改单位名称、发货日期、地址、联系电话')
+    else if (name === 'meta') toast('所有参数都能直接点开改：型号、单位、台数、日期、地址、电话')
+    else if (name === 'reset') {
+      try { localStorage.removeItem(STORE_KEY) } catch (error) {}
+      location.reload()
+      toast('已恢复成原始演示数据')
+    }
     else if (name === 'create') {
       document.getElementById('modal').classList.remove('on')
       state.index = orders().length - 1
@@ -302,15 +397,30 @@ document.addEventListener('click', function (event) {
   }
   if (event.target.closest('[data-close]')) document.getElementById('modal').classList.remove('on')
   const add = event.target.closest('[data-add]')
-  if (add) toast('桌面端在这里就地加一行「' + add.getAttribute('data-add') + '」')
+  if (add) {
+    const cat = add.getAttribute('data-add')
+    const order = orders()[state.index]
+    order.items.push({
+      id: 'new-' + Date.now(),
+      category: cat,
+      name: cat,
+      spec: '',
+      qty: 1,
+      note: '',
+      source: 'manual',
+      conflict: null
+    })
+    save()
+    render()
+    toast('已加一行「' + cat + '」，接着填规格和数量就行')
+  }
 })
 
 document.getElementById('modal').addEventListener('click', function (event) {
   if (event.target === this) this.classList.remove('on')
 })
 
-state.index = 0
-render()
+restore()
 state.index = orders().length - 1
 render()
 </script>

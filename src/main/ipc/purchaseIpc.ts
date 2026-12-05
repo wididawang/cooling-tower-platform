@@ -94,6 +94,7 @@ export function registerPurchaseIpc(): void {
     CHANNELS.purchase.updateMeta,
     z.object({
       id: idSchema,
+      model: z.string().trim().min(1, '型号不能为空').max(40).optional(),
       customer: z.string().max(120).nullable().optional(),
       towerQty: z.number().min(0).max(1000).optional(),
       note: z.string().max(500).nullable().optional(),

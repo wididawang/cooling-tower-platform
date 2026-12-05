@@ -4,6 +4,7 @@ import type {
   Material,
   PurchaseItem,
   PurchaseItemInput,
+  PurchaseItemPatch,
   PurchaseMetaPatch,
   PurchaseOrder,
   PurchaseOrderDetail,
@@ -30,6 +31,7 @@ interface PurchaseState {
   analyzeFiles: () => Promise<AnalysisCandidate | null>
   createFromAnalysis: (candidate: AnalysisCandidate, customer?: string) => Promise<void>
   updateQty: (itemId: string, qty: number) => Promise<void>
+  updateItem: (itemId: string, patch: Omit<PurchaseItemPatch, 'id'>) => Promise<void>
   addItem: (input: Omit<PurchaseItemInput, 'orderId'>) => Promise<void>
   removeItem: (itemId: string) => Promise<void>
   loadMaterials: (towerModel?: string) => Promise<void>
@@ -196,7 +198,11 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
   },
 
   updateQty: async (itemId, qty) => {
-    const result = await window.api.purchase.updateItem({ id: itemId, qty })
+    await get().updateItem(itemId, { qty })
+  },
+
+  updateItem: async (itemId, patch) => {
+    const result = await window.api.purchase.updateItem({ ...patch, id: itemId })
     if (!result.ok) {
       toastError(result.error)
       return

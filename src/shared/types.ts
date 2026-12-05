@@ -320,6 +320,7 @@ export interface PurchaseOrder {
 
 export interface PurchaseMetaPatch {
   id: string
+  model?: string
   customer?: string | null
   towerQty?: number
   note?: string | null

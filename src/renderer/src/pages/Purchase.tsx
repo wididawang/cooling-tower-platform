@@ -98,6 +98,7 @@ export default function Purchase(): JSX.Element {
     analyzeFiles,
     createFromAnalysis,
     updateQty,
+    updateItem,
     addItem,
     removeItem,
     loadOrders,
@@ -199,8 +200,12 @@ export default function Purchase(): JSX.Element {
         ) : (
           <>
             <div className="card shrink-0 px-4 py-3">
-              <div className="flex items-center gap-2">
-                <span className="text-[15px] font-semibold text-slate-800">{detail.order.model}</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <EditableText
+                  value={detail.order.model}
+                  onCommit={(value) => void updateMeta({ model: value })}
+                  className="w-[168px] text-[15px] font-semibold text-slate-800"
+                />
                 <span className={`rounded px-1.5 py-0.5 text-[11px] ${STATUS_STYLE[detail.order.status]}`}>
                   {STATUS_LABEL[detail.order.status]}
                 </span>
@@ -209,14 +214,45 @@ export default function Purchase(): JSX.Element {
                   <span className="text-[11px] text-[#b03a2e]">· 数量待核对 {conflictCount} 行</span>
                 ) : null}
               </div>
-              <div className="mt-1.5 grid grid-cols-4 gap-x-4 gap-y-1 text-[12px] text-slate-500">
-                <span className="truncate">单位名称：{detail.order.customer || '未填'}</span>
-                <span>数量：{detail.order.towerQty} 台</span>
-                <span>发货日期：{detail.order.shipDate || '未填'}</span>
-                <span className="truncate">联系电话：{detail.order.contactPhone || '未填'}</span>
-                <span className="col-span-2 truncate">发货地址：{detail.order.shipAddress || '未填'}</span>
-                <span>下单日期：{detail.order.orderDate || '未填'}</span>
-                <span>明细：{items.length} 行</span>
+              <div className="mt-2 grid grid-cols-3 gap-x-5 gap-y-1 text-[12px] text-slate-500">
+                <MetaField
+                  label="单位名称"
+                  value={detail.order.customer}
+                  onCommit={(value) => void updateMeta({ customer: value })}
+                />
+                <MetaField
+                  label="数量"
+                  value={String(detail.order.towerQty)}
+                  suffix="台"
+                  inputMode="numeric"
+                  onCommit={(value) => {
+                    const next = Number(value)
+                    if (Number.isFinite(next) && next >= 0 && next !== detail.order.towerQty) {
+                      void updateMeta({ towerQty: next })
+                    }
+                  }}
+                />
+                <MetaField
+                  label="发货日期"
+                  value={detail.order.shipDate}
+                  placeholder="未填"
+                  onCommit={(value) => void updateMeta({ shipDate: value })}
+                />
+                <MetaField
+                  label="发货地址"
+                  value={detail.order.shipAddress}
+                  onCommit={(value) => void updateMeta({ shipAddress: value })}
+                />
+                <MetaField
+                  label="联系电话"
+                  value={detail.order.contactPhone}
+                  onCommit={(value) => void updateMeta({ contactPhone: value })}
+                />
+                <MetaField
+                  label="下单日期"
+                  value={detail.order.orderDate}
+                  onCommit={(value) => void updateMeta({ orderDate: value })}
+                />
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                   <button
@@ -282,7 +318,7 @@ export default function Purchase(): JSX.Element {
               <div className="flex shrink-0 items-center justify-between border-b border-line px-3 py-2">
                 <span className="text-[13px] font-medium text-slate-800">冷却塔订单配置表</span>
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-slate-400">数量可直接改；来源标这行怎么来的</span>
+                  <span className="text-[11px] text-slate-400">所有参数可直接改：点格子输入，回车或点空白保存</span>
                   <button
                     type="button"
                     className="btn h-7 px-2 text-[12px]"
@@ -346,18 +382,28 @@ export default function Purchase(): JSX.Element {
                                 </td>
                               </>
                             ) : null}
-                            <td className="td">{item.spec || item.name || '—'}</td>
+                            <td className="td">
+                              <EditableText
+                                value={item.spec || item.name}
+                                placeholder="未填"
+                                onCommit={(value) =>
+                                  void updateItem(item.id, item.spec ? { spec: value } : { name: value })
+                                }
+                              />
+                            </td>
                             <td className="td text-center">
                               <QtyInput item={item} onCommit={(qty) => void updateQty(item.id, qty)} />
                             </td>
                             <td className="td">
                               {item.conflict ? (
-                                <span className="text-[11px] text-[#c0392b]">{item.conflict}</span>
-                              ) : item.note ? (
-                                <span className="text-[11px] text-slate-500">{item.note}</span>
-                              ) : (
-                                <span className="text-[11px] text-slate-300">—</span>
-                              )}
+                                <div className="mb-0.5 text-[11px] text-[#c0392b]">{item.conflict}</div>
+                              ) : null}
+                              <EditableText
+                                value={item.note ?? ''}
+                                placeholder="—"
+                                className="text-[11px]"
+                                onCommit={(value) => void updateItem(item.id, { note: value })}
+                              />
                             </td>
                             <td className="td text-center">
                               <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500">
@@ -389,7 +435,11 @@ export default function Purchase(): JSX.Element {
                     <tr>
                       <td className="td text-center text-slate-500">备注</td>
                       <td className="td text-slate-700" colSpan={6}>
-                        {detail.order.note || <span className="text-slate-300">未填（点右上「编辑订单信息」可写）</span>}
+                        <EditableText
+                          value={detail.order.note ?? ''}
+                          placeholder="未填，点这里写订单备注"
+                          onCommit={(value) => void updateMeta({ note: value })}
+                        />
                       </td>
                     </tr>
                   </tbody>
@@ -825,6 +875,80 @@ export default function Purchase(): JSX.Element {
         </p>
       </Modal>
     </div>
+  )
+}
+
+/** 通用输入格：失焦或回车提交，值为空时按空串处理 */
+function EditableText({
+  value,
+  onCommit,
+  placeholder = '未填',
+  className = '',
+  inputMode
+}: {
+  value: string | null
+  onCommit: (value: string) => void
+  placeholder?: string
+  className?: string
+  inputMode?: 'text' | 'numeric'
+}): JSX.Element {
+  const [text, setText] = useState(value ?? '')
+  const [editing, setEditing] = useState(false)
+  useEffect(() => {
+    if (!editing) setText(value ?? '')
+  }, [value, editing])
+
+  return (
+    <input
+      className={`w-full min-w-0 border-b border-dashed border-slate-200 bg-transparent px-1 py-0.5 text-slate-700 outline-none transition-colors hover:border-slate-300 hover:bg-white focus:border-solid focus:border-brand focus:bg-white ${className}`}
+      value={editing ? text : value ?? ''}
+      placeholder={placeholder}
+      inputMode={inputMode}
+      onFocus={() => {
+        setEditing(true)
+        setText(value ?? '')
+      }}
+      onChange={(event) => setText(event.target.value)}
+      onBlur={() => {
+        setEditing(false)
+        const next = text.trim()
+        if (next !== (value ?? '').trim()) onCommit(next)
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') event.currentTarget.blur()
+      }}
+    />
+  )
+}
+
+/** 抬头字段：标签 + 可编辑值 + 可选单位 */
+function MetaField({
+  label,
+  value,
+  onCommit,
+  placeholder = '未填',
+  suffix,
+  inputMode
+}: {
+  label: string
+  value: string | null
+  onCommit: (value: string) => void
+  placeholder?: string
+  suffix?: string
+  inputMode?: 'text' | 'numeric'
+}): JSX.Element {
+  return (
+    <label className="flex min-w-0 items-center gap-0.5">
+      <span className="shrink-0">{label}：</span>
+      <EditableText
+        value={value}
+        onCommit={onCommit}
+        placeholder={placeholder}
+        inputMode={inputMode}
+        className="min-w-0 flex-1"
+      />
+      {suffix ? <span className="shrink-0">{suffix}</span> : null}
+    </label>
   )
 }
 

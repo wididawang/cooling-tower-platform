@@ -27,6 +27,8 @@ import type {
   ProjectListQuery,
   ProjectUpdateInput,
   PurchaseCreateInput,
+  PurchaseDeletedEntry,
+  PurchaseGroup,
   PurchaseItem,
   PurchaseItemInput,
   PurchaseItemPatch,
@@ -34,6 +36,7 @@ import type {
   PurchaseOrder,
   PurchaseOrderDetail,
   PurchaseStatus,
+  PurchaseUndoResult,
   Result,
   Settings,
   SettingsPatch,
@@ -137,6 +140,22 @@ const api: Api = {
     addItem: (input: PurchaseItemInput) => invoke<PurchaseItem>(CHANNELS.purchase.addItem, input),
     updateItem: (patch: PurchaseItemPatch) => invoke<PurchaseItem>(CHANNELS.purchase.updateItem, patch),
     removeItem: (id: string) => invoke<void>(CHANNELS.purchase.removeItem, id),
+    moveItem: (id: string, dir: 'up' | 'down') => invoke<void>(CHANNELS.purchase.moveItem, { id, dir }),
+    moveItemTo: (id: string, targetId: string) =>
+      invoke<void>(CHANNELS.purchase.moveItemTo, { id, targetId }),
+    updateGroups: (orderId: string, groups: PurchaseGroup[]) =>
+      invoke<PurchaseGroup[]>(CHANNELS.purchase.updateGroups, { orderId, groups }),
+    removeGroup: (orderId: string, key: string) =>
+      invoke<void>(CHANNELS.purchase.removeGroup, { orderId, key }),
+    saveGroupTemplate: (groups: PurchaseGroup[]) =>
+      invoke<PurchaseGroup[]>(CHANNELS.purchase.saveGroupTemplate, { groups }),
+    undoDelete: () => invoke<PurchaseUndoResult | null>(CHANNELS.purchase.undoDelete),
+    redoDelete: () => invoke<PurchaseUndoResult | null>(CHANNELS.purchase.redoDelete),
+    listDeleted: () => invoke<PurchaseDeletedEntry[]>(CHANNELS.purchase.listDeleted),
+    restoreDeleted: (kind: 'order' | 'item', id: string) =>
+      invoke<void>(CHANNELS.purchase.restoreDeleted, { kind, id }),
+    purgeDeleted: (kind: 'order' | 'item', id: string) =>
+      invoke<void>(CHANNELS.purchase.purgeDeleted, { kind, id }),
     generateDraft: (id: string) => invoke<PurchaseOrderDetail>(CHANNELS.purchase.generateDraft, id),
     exportXlsx: (id: string) => invoke<string | null>(CHANNELS.purchase.exportXlsx, id),
     analyzeFiles: () => invoke<AnalysisCandidate | null>(CHANNELS.purchase.analyzeFiles)

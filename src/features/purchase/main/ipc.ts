@@ -1,7 +1,16 @@
 import { BrowserWindow, dialog, shell } from 'electron'
 import { z } from 'zod'
 import { CHANNELS } from '@shared/channels'
-import type { AnalysisCandidate, Material, PurchaseItem, PurchaseOrder, PurchaseOrderDetail } from '@shared/types'
+import type {
+  AnalysisCandidate,
+  Material,
+  PurchaseDeletedEntry,
+  PurchaseGroup,
+  PurchaseItem,
+  PurchaseOrder,
+  PurchaseOrderDetail,
+  PurchaseUndoResult
+} from '@shared/types'
 import { generateDraft } from '@features/purchase/main/purchaseService'
 import { exportOrderFile } from '@features/purchase/main/purchaseExport'
 import { analyzeFiles } from '@features/purchase/main/purchaseAnalyze'
@@ -12,11 +21,21 @@ import {
   getOrderDetail,
   listMaterials,
   listMaterialModels,
+  listDeleted,
   listOrders,
+  moveItem,
+  moveItemTo,
+  purgeDeleted,
+  redoDelete,
+  removeGroup,
   removeItem,
   removeMaterial,
   removeOrder,
+  restoreDeleted,
+  saveGroupTemplate,
   setOrderStatus,
+  undoDelete,
+  updateGroups,
   updateItem,
   updateOrderMeta,
   upsertMaterial
@@ -63,6 +82,7 @@ const itemSchema = z.object({
 
 const itemPatchSchema = z.object({
   id: idSchema,
+  category: z.string().trim().min(1).max(40).optional(),
   qty: z.number().min(0).max(1000000).optional(),
   spec: z.string().max(120).optional(),
   name: z.string().max(120).optional(),
@@ -71,6 +91,21 @@ const itemPatchSchema = z.object({
   conflict: z.string().max(300).nullable().optional(),
   sourceKind: sourceSchema.optional()
 })
+
+/** 导出前能一眼看出的问题：规格空、数量 0、组件没有明细；只提示，不拦着导出 */
+function collectExportIssues(detail: PurchaseOrderDetail): string[] {
+  const issues: string[] = []
+  const nameOf = new Map(detail.groups.map((group) => [group.key, group.name]))
+  for (const item of detail.items) {
+    const group = nameOf.get(item.category) ?? item.category
+    if (!item.spec.trim()) issues.push(`${group}：有一行规格为空（${item.name}）`)
+    if (item.qty <= 0) issues.push(`${group}：${item.spec || item.name} 数量是 ${item.qty}`)
+  }
+  for (const group of detail.groups) {
+    if (!detail.items.some((item) => item.category === group.key)) issues.push(`组件「${group.name}」没有明细`)
+  }
+  return issues
+}
 
 export function registerPurchaseIpc(): void {
   handle(CHANNELS.material.list, materialQuerySchema, (query): Material[] => listMaterials(query ?? {}))
@@ -84,7 +119,8 @@ export function registerPurchaseIpc(): void {
     model: text(60),
     customer: z.string().max(120).optional(),
     towerQty: z.number().min(0).max(1000).optional(),
-    note: z.string().max(300).optional()
+    note: z.string().max(300).optional(),
+    sourceFiles: z.array(z.string().min(1).max(500)).max(20).optional()
   }), (input): PurchaseOrderDetail => createOrder(input))
   handle(CHANNELS.purchase.remove, idSchema, (id): void => removeOrder(id))
   handle(CHANNELS.purchase.setStatus, z.object({ id: idSchema, status: statusSchema }), (input): PurchaseOrder =>
@@ -108,6 +144,55 @@ export function registerPurchaseIpc(): void {
   handle(CHANNELS.purchase.addItem, itemSchema, (input): PurchaseItem => addItem(input))
   handle(CHANNELS.purchase.updateItem, itemPatchSchema, (patch): PurchaseItem => updateItem(patch))
   handle(CHANNELS.purchase.removeItem, idSchema, (id): void => removeItem(id))
+  handle(
+    CHANNELS.purchase.moveItem,
+    z.object({ id: idSchema, dir: z.enum(['up', 'down']) }),
+    (input): void => moveItem(input.id, input.dir)
+  )
+  handle(
+    CHANNELS.purchase.moveItemTo,
+    z.object({ id: idSchema, targetId: idSchema }),
+    (input): void => moveItemTo(input.id, input.targetId)
+  )
+  handle(
+    CHANNELS.purchase.saveGroupTemplate,
+    z.object({ groups: z.array(z.object({ key: text(40), name: text(20) })).min(1).max(40) }),
+    (input): PurchaseGroup[] => saveGroupTemplate(input.groups)
+  )
+  handle(
+    CHANNELS.purchase.updateGroups,
+    z.object({
+      orderId: idSchema,
+      groups: z.array(z.object({ key: text(40), name: text(20) })).min(1).max(40)
+    }),
+    (input): PurchaseGroup[] => updateGroups(input.orderId, input.groups)
+  )
+  handle(
+    CHANNELS.purchase.removeGroup,
+    z.object({ orderId: idSchema, key: text(40) }),
+    (input): void => removeGroup(input.orderId, input.key)
+  )
+  handle(
+    CHANNELS.purchase.undoDelete,
+    z.undefined(),
+    (): PurchaseUndoResult | null => undoDelete()
+  )
+  handle(
+    CHANNELS.purchase.redoDelete,
+    z.undefined(),
+    (): PurchaseUndoResult | null => redoDelete()
+  )
+  handle(CHANNELS.purchase.listDeleted, z.undefined(), (): PurchaseDeletedEntry[] => listDeleted())
+  handle(
+    CHANNELS.purchase.restoreDeleted,
+    z.object({ kind: z.enum(['order', 'item']), id: idSchema }),
+    (input): void => restoreDeleted(input.kind, input.id)
+  )
+  handle(
+    CHANNELS.purchase.purgeDeleted,
+    z.object({ kind: z.enum(['order', 'item']), id: idSchema }),
+    (input): void => purgeDeleted(input.kind, input.id)
+  )
   handle(CHANNELS.purchase.generateDraft, idSchema, (id): PurchaseOrderDetail => generateDraft(id))
 
   // 选合同/技术方案，按规则识别型号与台数（离线，不调外部模型）
@@ -117,7 +202,7 @@ export function registerPurchaseIpc(): void {
       title: '选择合同或技术方案',
       properties: ['openFile', 'multiSelections'],
       filters: [
-        { name: '合同 / 技术方案', extensions: ['pdf', 'doc', 'docx', 'xlsx', 'xlsm', 'txt'] },
+        { name: '合同 / 技术方案', extensions: ['pdf', 'doc', 'docx', 'xlsx', 'xlsm', 'txt', 'jpg', 'jpeg', 'png'] },
         { name: '全部文件', extensions: ['*'] }
       ]
     })
@@ -127,10 +212,24 @@ export function registerPurchaseIpc(): void {
     return candidate
   })
 
-  // 按模板导出 xlsx：先让用户选保存位置，导完直接打开
+  // 按模板导出 xlsx：先检查空规格/零数量/空组件，再让用户选保存位置，导完直接打开
   handle(CHANNELS.purchase.exportXlsx, idSchema, async (id): Promise<string | null> => {
     const detail = getOrderDetail(id)
     const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const issues = collectExportIssues(detail)
+    if (issues.length > 0) {
+      const shown = issues.slice(0, 12).join('\n') + (issues.length > 12 ? `\n…等 ${issues.length} 项` : '')
+      const answer = await dialog.showMessageBox(window, {
+        type: 'warning',
+        title: '导出前检查',
+        message: `这张单有 ${issues.length} 处需要确认`,
+        detail: shown,
+        buttons: ['返回修改', '仍然导出'],
+        defaultId: 0,
+        cancelId: 0
+      })
+      if (answer.response === 0) return null
+    }
     const defaultName = `${detail.order.model.replace(/[\\/:*?"<>|]/g, '_')}-配置表-${detail.order.code}.xlsx`
     const picked = await dialog.showSaveDialog(window, {
       title: '导出采购配置表',

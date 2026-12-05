@@ -5,6 +5,7 @@ import {
   listMaterials,
   replaceDraftItems
 } from '@features/purchase/main/purchaseRepo'
+import { categoryRank, normalizeCategory } from '@features/purchase/main/categories'
 
 /** 历史配置表写法更省：冷却器只写「5040」，资料库写「Φ25*5040」，比时去掉管径前缀再比 */
 function specKey(spec: string): string {
@@ -21,40 +22,6 @@ function modelKey(model: string): string {
   const tonnage = upper.match(/(\d{2,4})/)
   const isOpen = !upper.includes('KBL') && upper.includes('K')
   return `${isOpen ? 'O' : 'C'}${tonnage ? Number(tonnage[1]) : upper}`
-}
-
-/** 与用户模板「冷却塔订单配置表」的组件顺序完全一致 */
-export const CATEGORY_ORDER = [
-  '板件',
-  '风机',
-  '填料',
-  '冷却器',
-  '弯头',
-  '喷淋水泵',
-  '循环水泵',
-  '水箱',
-  '电控柜',
-  '五金件',
-  '电加热管',
-  'PVC板',
-  '进出管径'
-] as const
-
-/** 旧资料里写法不一，统一归到模板组件名 */
-const CATEGORY_ALIAS: Record<string, string> = {
-  冷却器管: '冷却器',
-  '冷却器管(闭式)': '冷却器',
-  水泵: '循环水泵',
-  其他: '五金件'
-}
-
-export function normalizeCategory(category: string): string {
-  return CATEGORY_ALIAS[category] ?? category
-}
-
-function categoryRank(category: string): number {
-  const index = CATEGORY_ORDER.indexOf(normalizeCategory(category) as (typeof CATEGORY_ORDER)[number])
-  return index === -1 ? CATEGORY_ORDER.length : index
 }
 
 /** 资料库里的名称统一成「分类 + 规格」，避免各来源写法不一 */

@@ -1,30 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { AnalysisCandidate, ItemSource, PurchaseItem, PurchaseStatus } from '@shared/types'
+import type { DragEvent } from 'react'
+import type { AnalysisCandidate, ItemSource, PurchaseDeletedEntry, PurchaseItem, PurchaseStatus } from '@shared/types'
 import EmptyState from '@renderer/components/EmptyState'
 import Modal from '@renderer/components/Modal'
 import { usePurchaseStore } from '@features/purchase/ui/store'
 
-/** 与用户模板「冷却塔订单配置表」一致的 13 个组件顺序 */
-const CATEGORY_ORDER = [
-  '板件',
-  '风机',
-  '填料',
-  '冷却器',
-  '弯头',
-  '喷淋水泵',
-  '循环水泵',
-  '水箱',
-  '电控柜',
-  '五金件',
-  '电加热管',
-  'PVC板',
-  '进出管径'
-]
+/** 物料库里旧的分类写法，只用于物料表显示 */
+const MATERIAL_ALIAS: Record<string, string> = { 冷却器管: '冷却器', 水泵: '循环水泵', 其他: '五金件' }
 
-const CATEGORY_ALIAS: Record<string, string> = { 冷却器管: '冷却器', 水泵: '循环水泵', 其他: '五金件' }
-
-function normCategory(category: string): string {
-  return CATEGORY_ALIAS[category] ?? category
+function aliasCategory(category: string): string {
+  return MATERIAL_ALIAS[category] ?? category
 }
 
 const STATUS_LABEL: Record<PurchaseStatus, string> = {
@@ -79,6 +64,23 @@ export default function Purchase(): JSX.Element {
     updateItem,
     addItem,
     removeItem,
+    moveItem,
+    moveItemTo,
+    renameGroup,
+    moveGroup,
+    reorderGroups,
+    addGroup,
+    removeGroup,
+    saveGroupTemplate,
+    undoLabels,
+    undoDelete,
+    redoDelete,
+    listDeleted,
+    restoreDeleted,
+    purgeDeleted,
+    clearUndo,
+    showSource,
+    toggleSource,
     loadOrders,
     setMaterialKeyword
   } = usePurchaseStore()
@@ -87,27 +89,51 @@ export default function Purchase(): JSX.Element {
     void loadOrders()
   }, [loadOrders])
 
+  // Ctrl+Z 撤销删除，Ctrl+Shift+Z 重做；正在输入框里打字时不抢快捷键
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return
+      const target = event.target as HTMLElement | null
+      const tag = target?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return
+      event.preventDefault()
+      if (event.shiftKey) void redoDelete()
+      else void undoDelete()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [undoDelete, redoDelete])
+
   const [createOpen, setCreateOpen] = useState(false)
   const [form, setForm] = useState({ model: '', customer: '', towerQty: '1' })
   const [itemOpen, setItemOpen] = useState(false)
   const [itemForm, setItemForm] = useState<NewItemForm>(EMPTY_FORM)
+  const [groupOpen, setGroupOpen] = useState(false)
+  const [groupName, setGroupName] = useState('')
+  const [groupToRemove, setGroupToRemove] = useState<string | null>(null)
+  const [dropTarget, setDropTarget] = useState<string | null>(null)
+  const [deletedOpen, setDeletedOpen] = useState(false)
+  const [deletedList, setDeletedList] = useState<PurchaseDeletedEntry[]>([])
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [materialOpen, setMaterialOpen] = useState(false)
   const [analysis, setAnalysis] = useState<AnalysisCandidate | null>(null)
   const [analysisForm, setAnalysisForm] = useState({ model: '', towerQty: '1', customer: '' })
   const [analysisBusy, setAnalysisBusy] = useState(false)
+  const [orderKeyword, setOrderKeyword] = useState('')
 
   const items = detail?.items ?? []
+  const groups = detail?.groups ?? []
   const conflictCount = items.filter((item) => item.conflict).length
-  const groups = useMemo(
-    () =>
-      CATEGORY_ORDER.map((category, index) => ({
-        category,
-        index: index + 1,
-        items: items.filter((item) => normCategory(item.category) === category)
-      })),
-    [items]
-  )
+  const rowsOf = (key: string): PurchaseItem[] => items.filter((item) => item.category === key)
+  const groupToRemoveName = groups.find((group) => group.key === groupToRemove)?.name ?? ''
+
+  /** 组头接收拖放：拖组=调顺序，拖行=把这行挪进本组 */
+  const onGroupDrop = (event: DragEvent<HTMLTableCellElement>, key: string): void => {
+    event.preventDefault()
+    const raw = event.dataTransfer.getData('text/plain')
+    if (raw.startsWith('group:')) void reorderGroups(raw.slice(6), key)
+    else if (raw.startsWith('item:')) void updateItem(raw.slice(5), { category: key })
+  }
   const filteredMaterials = useMemo(() => {
     const kw = materialKeyword.trim().toLowerCase()
     if (!kw) return materials
@@ -115,6 +141,13 @@ export default function Purchase(): JSX.Element {
       (item) => item.category.includes(kw) || item.spec.toLowerCase().includes(kw) || item.name.toLowerCase().includes(kw)
     )
   }, [materials, materialKeyword])
+  const visibleOrders = useMemo(() => {
+    const kw = orderKeyword.trim().toLowerCase()
+    if (!kw) return orders
+    return orders.filter((order) =>
+      `${order.model} ${order.code} ${order.customer ?? ''}`.toLowerCase().includes(kw)
+    )
+  }, [orders, orderKeyword])
 
   return (
     <div className="flex h-full min-h-0 gap-3">
@@ -127,6 +160,14 @@ export default function Purchase(): JSX.Element {
         </div>
 
         <div className="card min-h-0 flex-1 overflow-y-auto p-2">
+          {orders.length > 0 ? (
+            <input
+              className="input mb-2 h-7"
+              placeholder="搜型号 / 编号 / 单位"
+              value={orderKeyword}
+              onChange={(event) => setOrderKeyword(event.target.value)}
+            />
+          ) : null}
           {loading ? (
             <div className="py-10 text-center text-[12px] text-slate-400">正在读取订单…</div>
           ) : orders.length === 0 ? (
@@ -135,9 +176,11 @@ export default function Purchase(): JSX.Element {
               <br />
               新建一个订单，或把历史配置表导入成历史订单。
             </div>
+          ) : visibleOrders.length === 0 ? (
+            <div className="px-2 py-10 text-center text-[12px] text-slate-400">没有匹配「{orderKeyword}」的订单</div>
           ) : (
             <ul className="space-y-1.5">
-              {orders.map((order) => (
+              {visibleOrders.map((order) => (
                 <li key={order.id}>
                   <button
                     type="button"
@@ -230,6 +273,22 @@ export default function Purchase(): JSX.Element {
                   onCommit={(value) => void updateMeta({ orderDate: value })}
                 />
               </div>
+              {detail.order.sourceFiles.length > 0 ? (
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-400">
+                  <span>来源文件：</span>
+                  {detail.order.sourceFiles.map((file) => (
+                    <button
+                      key={file}
+                      type="button"
+                      title={file}
+                      className="text-brand hover:underline"
+                      onClick={() => void window.api.app.openPath(file)}
+                    >
+                      {file.split(/[\\/]/).pop()}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
               <div className="mt-2 flex flex-wrap items-center gap-2">
                   <button
                     type="button"
@@ -283,13 +342,44 @@ export default function Purchase(): JSX.Element {
             <div className="card flex min-h-0 flex-1 flex-col overflow-hidden">
               <div className="flex shrink-0 items-center justify-between border-b border-line px-3 py-2">
                 <span className="text-[13px] font-medium text-slate-800">冷却塔订单配置表</span>
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-slate-400">所有参数可直接改：点格子输入，回车或点空白保存</span>
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <span className="text-[11px] text-slate-400">点格改，拖 ⠿ 排序，Ctrl+Z 退回</span>
+                  <label className="flex cursor-pointer items-center gap-1 text-[11px] text-slate-400">
+                    <input type="checkbox" checked={showSource} onChange={toggleSource} />
+                    显示来源
+                  </label>
                   <button
                     type="button"
                     className="btn h-7 px-2 text-[12px]"
                     onClick={() => {
-                      setItemForm(EMPTY_FORM)
+                      setDeletedOpen(true)
+                      void listDeleted().then(setDeletedList)
+                    }}
+                  >
+                    最近删除
+                  </button>
+                  <button
+                    type="button"
+                    className="btn h-7 px-2 text-[12px]"
+                    onClick={() => void saveGroupTemplate()}
+                  >
+                    存为默认组件
+                  </button>
+                  <button
+                    type="button"
+                    className="btn h-7 px-2 text-[12px]"
+                    onClick={() => {
+                      setGroupName('')
+                      setGroupOpen(true)
+                    }}
+                  >
+                    ＋ 组件
+                  </button>
+                  <button
+                    type="button"
+                    className="btn h-7 px-2 text-[12px]"
+                    onClick={() => {
+                      setItemForm({ ...EMPTY_FORM, category: groups[0]?.key ?? '' })
                       setItemOpen(true)
                     }}
                   >
@@ -298,109 +388,263 @@ export default function Purchase(): JSX.Element {
                 </div>
               </div>
 
+              {undoLabels.length > 0 ? (
+                <div className="flex shrink-0 items-center justify-between border-b border-line bg-[#fffaf0] px-3 py-1.5 text-[12px] text-[#8a6d3b]">
+                  <span>
+                    {undoLabels[undoLabels.length - 1]}
+                    {undoLabels.length > 1 ? `（还可撤销 ${undoLabels.length - 1} 步）` : ''}
+                  </span>
+                  <div className="flex items-center gap-3">
+                    <button type="button" className="text-brand hover:underline" onClick={() => void undoDelete()}>
+                      撤销 <span className="text-[11px] text-slate-400">Ctrl+Z</span>
+                    </button>
+                    <button type="button" className="text-brand hover:underline" onClick={() => void redoDelete()}>
+                      重做 <span className="text-[11px] text-slate-400">Ctrl+Shift+Z</span>
+                    </button>
+                    <button type="button" className="text-slate-400 hover:underline" onClick={clearUndo}>
+                      关闭
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
               <div className="min-h-0 flex-1 overflow-auto">
                 <table className="w-full border-collapse">
                   <thead className="sticky top-0 z-10">
                     <tr>
                       <th className="th w-[48px] text-center">序号</th>
-                      <th className="th w-[92px]">组件名称</th>
+                      <th className="th w-[120px]">组件名称</th>
                       <th className="th">型号规格</th>
                       <th className="th w-[96px] text-center">数量</th>
                       <th className="th">备注</th>
-                      <th className="th w-[76px] text-center">来源</th>
-                      <th className="th w-[52px] text-center">操作</th>
+                      {showSource ? <th className="th w-[76px] text-center">来源</th> : null}
+                      <th className="th w-[84px] text-center">操作</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {groups.map((group) =>
-                      group.items.length === 0 ? (
-                        <tr key={group.category}>
-                          <td className="td text-center text-slate-400">{group.index}</td>
-                          <td className="td text-slate-600">{group.category}</td>
-                          <td className="td text-slate-400" colSpan={2}>
-                            未填
-                          </td>
-                          <td className="td text-slate-400">—</td>
-                          <td className="td" />
-                          <td className="td text-center">
+                    {groups.map((group, groupIndex) => {
+                      const rows = rowsOf(group.key)
+                      const head = (
+                        <td
+                          className={`td align-top text-slate-700 ${
+                            dropTarget === `group:${group.key}` ? 'bg-[#eef4fb]' : ''
+                          }`}
+                          rowSpan={Math.max(rows.length, 1)}
+                          onDragOver={(event) => {
+                            if (!event.dataTransfer.types.includes('text/plain')) return
+                            event.preventDefault()
+                            setDropTarget(`group:${group.key}`)
+                          }}
+                          onDragLeave={(event) => {
+                            if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+                            setDropTarget((prev) => (prev === `group:${group.key}` ? null : prev))
+                          }}
+                          onDrop={(event) => {
+                            setDropTarget(null)
+                            onGroupDrop(event, group.key)
+                          }}
+                        >
+                          <div className="flex items-start gap-1">
+                            <span
+                              draggable
+                              title="拖动调整组顺序；也可把某一行拖到本组"
+                              className="cursor-move select-none text-[11px] leading-5 text-slate-300"
+                              onDragStart={(event) => {
+                                event.dataTransfer.setData('text/plain', `group:${group.key}`)
+                                event.dataTransfer.effectAllowed = 'move'
+                              }}
+                              onDragEnd={() => setDropTarget(null)}
+                            >
+                              ⠿
+                            </span>
+                            <EditableText
+                              value={group.name}
+                              className="text-[12px] font-medium"
+                              onCommit={(value) => void renameGroup(group.key, value)}
+                            />
+                          </div>
+                          <div className="mt-1 flex items-center gap-1.5 text-[11px] leading-none text-slate-400">
                             <button
                               type="button"
-                              className="text-[11px] text-brand hover:underline"
+                              title="上移本组"
+                              disabled={groupIndex === 0}
+                              className="hover:text-brand disabled:opacity-30"
+                              onClick={() => void moveGroup(group.key, 'up')}
+                            >
+                              ↑
+                            </button>
+                            <button
+                              type="button"
+                              title="下移本组"
+                              disabled={groupIndex === groups.length - 1}
+                              className="hover:text-brand disabled:opacity-30"
+                              onClick={() => void moveGroup(group.key, 'down')}
+                            >
+                              ↓
+                            </button>
+                            <button
+                              type="button"
+                              title="在本组加一行"
+                              className="text-brand"
                               onClick={() => {
-                                setItemForm({ ...EMPTY_FORM, category: group.category })
+                                setItemForm({ ...EMPTY_FORM, category: group.key })
                                 setItemOpen(true)
                               }}
                             >
-                              添加
+                              ＋
                             </button>
-                          </td>
-                        </tr>
-                      ) : (
-                        group.items.map((item, idx) => (
-                          <tr key={item.id} className={item.conflict ? 'bg-[#fff7f6]' : undefined}>
-                            {idx === 0 ? (
-                              <>
-                                <td className="td text-center text-slate-500" rowSpan={group.items.length}>
-                                  {group.index}
-                                </td>
-                                <td className="td text-slate-700" rowSpan={group.items.length}>
-                                  {group.category}
-                                </td>
-                              </>
-                            ) : null}
-                            <td className="td">
-                              <EditableText
-                                value={item.spec || item.name}
-                                placeholder="未填"
-                                onCommit={(value) =>
-                                  void updateItem(item.id, item.spec ? { spec: value } : { name: value })
-                                }
-                              />
+                            <button
+                              type="button"
+                              title="删除本组"
+                              className="hover:text-[#c0392b]"
+                              onClick={() => setGroupToRemove(group.key)}
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        </td>
+                      )
+                      if (rows.length === 0) {
+                        return (
+                          <tr key={group.key}>
+                            <td className="td text-center text-slate-400">{groupIndex + 1}</td>
+                            {head}
+                            <td className="td text-slate-400" colSpan={2}>
+                              未填
                             </td>
+                            <td className="td text-slate-400">—</td>
+                            {showSource ? <td className="td" /> : null}
                             <td className="td text-center">
-                              <QtyCell item={item} onCommit={(qty) => void updateQty(item.id, qty)} />
+                              <button
+                                type="button"
+                                className="text-[11px] text-brand hover:underline"
+                                onClick={() => {
+                                  setItemForm({ ...EMPTY_FORM, category: group.key })
+                                  setItemOpen(true)
+                                }}
+                              >
+                                添加
+                              </button>
                             </td>
-                            <td className="td">
-                              {item.conflict ? (
-                                <div className="mb-0.5 text-[11px] text-[#c0392b]">{item.conflict}</div>
-                              ) : null}
-                              <EditableText
-                                value={item.note ?? ''}
-                                placeholder="—"
-                                className="text-[11px]"
-                                onCommit={(value) => void updateItem(item.id, { note: value })}
-                              />
-                            </td>
+                          </tr>
+                        )
+                      }
+                      return rows.map((item, idx) => (
+                        <tr
+                          key={item.id}
+                          className={`${item.conflict ? 'bg-[#fff7f6]' : ''} ${
+                            dropTarget === `item:${item.id}` ? 'shadow-[inset_0_2px_0_0_#2f6fed]' : ''
+                          }`}
+                          onDragOver={(event) => {
+                            if (!event.dataTransfer.types.includes('text/plain')) return
+                            event.preventDefault()
+                            setDropTarget(`item:${item.id}`)
+                          }}
+                          onDragLeave={(event) => {
+                            if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+                            setDropTarget((prev) => (prev === `item:${item.id}` ? null : prev))
+                          }}
+                          onDrop={(event) => {
+                            setDropTarget(null)
+                            const raw = event.dataTransfer.getData('text/plain')
+                            if (!raw.startsWith('item:')) return
+                            event.preventDefault()
+                            event.stopPropagation()
+                            void moveItemTo(raw.slice(5), item.id)
+                          }}
+                        >
+                          {idx === 0 ? (
+                            <>
+                              <td className="td text-center text-slate-500" rowSpan={rows.length}>
+                                {groupIndex + 1}
+                              </td>
+                              {head}
+                            </>
+                          ) : null}
+                          <td className="td">
+                            <EditableText
+                              value={item.spec || item.name}
+                              placeholder="未填"
+                              onCommit={(value) =>
+                                void updateItem(item.id, item.spec ? { spec: value } : { name: value })
+                              }
+                            />
+                          </td>
+                          <td className="td text-center">
+                            <QtyCell item={item} onCommit={(qty) => void updateQty(item.id, qty)} />
+                          </td>
+                          <td className="td">
+                            {item.conflict ? (
+                              <div className="mb-0.5 text-[11px] text-[#c0392b]">{item.conflict}</div>
+                            ) : null}
+                            <EditableText
+                              value={item.note ?? ''}
+                              placeholder="—"
+                              className="text-[11px]"
+                              onCommit={(value) => void updateItem(item.id, { note: value })}
+                            />
+                          </td>
+                          {showSource ? (
                             <td className="td text-center">
                               <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500">
                                 {SOURCE_LABEL[item.sourceKind]}
                               </span>
                             </td>
-                            <td className="td text-center">
-                              <button
-                                type="button"
-                                className="text-[11px] text-slate-400 hover:text-[#c0392b]"
-                                onClick={() => void removeItem(item.id)}
-                              >
-                                删除
-                              </button>
-                            </td>
-                          </tr>
-                        ))
-                      )
-                    )}
+                          ) : null}
+                          <td className="td whitespace-nowrap text-center">
+                            <span
+                              draggable
+                              title="拖动这行到别的位置"
+                              className="mr-1 cursor-move select-none text-[11px] text-slate-300"
+                              onDragStart={(event) => {
+                                event.dataTransfer.setData('text/plain', `item:${item.id}`)
+                                event.dataTransfer.effectAllowed = 'move'
+                              }}
+                              onDragEnd={() => setDropTarget(null)}
+                            >
+                              ⠿
+                            </span>
+                            <button
+                              type="button"
+                              title="本组内上移"
+                              disabled={idx === 0}
+                              className="text-[11px] text-slate-400 hover:text-brand disabled:opacity-30"
+                              onClick={() => void moveItem(item.id, 'up')}
+                            >
+                              ↑
+                            </button>
+                            <button
+                              type="button"
+                              title="本组内下移"
+                              disabled={idx === rows.length - 1}
+                              className="ml-1 text-[11px] text-slate-400 hover:text-brand disabled:opacity-30"
+                              onClick={() => void moveItem(item.id, 'down')}
+                            >
+                              ↓
+                            </button>
+                            <button
+                              type="button"
+                              className="ml-1.5 text-[11px] text-slate-400 hover:text-[#c0392b]"
+                              onClick={() => void removeItem(item.id)}
+                            >
+                              删除
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    })}
                     <tr className="bg-[#fafbfc]">
                       <td className="td" colSpan={2}>
                         合计
                       </td>
                       <td className="td text-slate-500">
-                        13 组 · {items.length} 行 · 共 {items.reduce((sum, item) => sum + item.qty, 0)} 件
+                        {groups.length} 组 · {items.length} 行 · 共 {items.reduce((sum, item) => sum + item.qty, 0)} 件
                       </td>
-                      <td className="td" colSpan={4} />
+                      <td className="td" colSpan={showSource ? 4 : 3} />
                     </tr>
                     <tr>
                       <td className="td text-center text-slate-500">备注</td>
-                      <td className="td text-slate-700" colSpan={6}>
+                      <td className="td text-slate-700" colSpan={showSource ? 6 : 5}>
                         <EditableText
                           value={detail.order.note ?? ''}
                           placeholder="未填，点这里写订单备注"
@@ -452,7 +696,7 @@ export default function Purchase(): JSX.Element {
                       <tbody>
                         {filteredMaterials.map((material) => (
                           <tr key={material.id}>
-                            <td className="td">{normCategory(material.category)}</td>
+                            <td className="td">{aliasCategory(material.category)}</td>
                             <td className="td">{material.spec}</td>
                             <td className="td">{material.name}</td>
                             <td className="td text-center">{material.qtyPerTower ?? '—'}</td>
@@ -510,6 +754,22 @@ export default function Purchase(): JSX.Element {
                 value={analysisForm.model}
                 onChange={(event) => setAnalysisForm((prev) => ({ ...prev, model: event.target.value }))}
               />
+              {analysis && analysis.modelOptions.length > 1 ? (
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {analysis.modelOptions.map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      className={`rounded border px-1.5 py-0.5 text-[11px] ${
+                        analysisForm.model === option ? 'border-brand text-brand' : 'border-line text-slate-500'
+                      }`}
+                      onClick={() => setAnalysisForm((prev) => ({ ...prev, model: option }))}
+                    >
+                      {option}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
             <div>
               <label className="label">台数</label>
@@ -519,6 +779,22 @@ export default function Purchase(): JSX.Element {
                 value={analysisForm.towerQty}
                 onChange={(event) => setAnalysisForm((prev) => ({ ...prev, towerQty: event.target.value }))}
               />
+              {analysis && analysis.qtyOptions.length > 1 ? (
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {analysis.qtyOptions.map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      className={`rounded border px-1.5 py-0.5 text-[11px] ${
+                        analysisForm.towerQty === String(option) ? 'border-brand text-brand' : 'border-line text-slate-500'
+                      }`}
+                      onClick={() => setAnalysisForm((prev) => ({ ...prev, towerQty: String(option) }))}
+                    >
+                      {option} 台
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
             <div>
               <label className="label">单位名称</label>
@@ -544,6 +820,9 @@ export default function Purchase(): JSX.Element {
                 <div className="flex items-center justify-between">
                   <span className="truncate text-[12px] font-medium text-slate-700">{file.name}</span>
                   <span className="ml-2 shrink-0 text-[11px] text-slate-400">
+                    {file.textSource === 'ocr' ? (
+                      <span className="mr-1 rounded bg-[#eef4ff] px-1 py-0.5 text-[#2f6fed]">OCR</span>
+                    ) : null}
                     {file.ext.replace('.', '').toUpperCase()} · {file.charCount} 字
                   </span>
                 </div>
@@ -560,6 +839,9 @@ export default function Purchase(): JSX.Element {
                     ))}
                   </div>
                 ) : null}
+                {file.textSource === 'ocr' ? (
+                  <div className="mt-1 text-[11px] text-[#8a6d3b]">扫描件 / 图片，已用本机 OCR 读取，型号和台数请核对</div>
+                ) : null}
                 {file.warnings.length > 0 && !file.model && !file.towerQty ? (
                   <div className="mt-1 text-[11px] text-[#c0392b]">{file.warnings.join('；')}</div>
                 ) : null}
@@ -568,8 +850,8 @@ export default function Purchase(): JSX.Element {
           </div>
 
           <p className="text-[11px] leading-5 text-slate-400">
-            识别是本地规则（不联网、不调用外部模型）：能读 xlsx / docx / pdf 的文字，抓型号和台数。扫描件、
-            老 .doc 或写法特殊时读不全，可把文件发我解析后再导入。
+            识别是本地规则（不联网、不调用外部模型）：xlsx / docx / pdf 的文字直接读，扫描件和 jpg / png 图片用 Windows
+            自带 OCR 读；型号和台数会给几个候选，点一下就能换。老 .doc、字太小或拍得糊的时候可能读不全，可把文件发我解析后再导入。
           </p>
         </div>
       </Modal>
@@ -654,9 +936,10 @@ export default function Purchase(): JSX.Element {
               disabled={!itemForm.spec.trim()}
               onClick={() => {
                 const spec = itemForm.spec.trim()
+                const label = groups.find((group) => group.key === itemForm.category)?.name ?? itemForm.category
                 void addItem({
                   category: itemForm.category,
-                  name: `${itemForm.category} ${spec}`,
+                  name: `${label} ${spec}`,
                   spec,
                   unit: '件',
                   qty: Number(itemForm.qty) || 0,
@@ -679,9 +962,9 @@ export default function Purchase(): JSX.Element {
               value={itemForm.category}
               onChange={(event) => setItemForm((prev) => ({ ...prev, category: event.target.value }))}
             >
-              {CATEGORY_ORDER.map((category) => (
-                <option key={category} value={category}>
-                  {category}
+              {groups.map((group) => (
+                <option key={group.key} value={group.key}>
+                  {group.name}
                 </option>
               ))}
             </select>
@@ -739,8 +1022,129 @@ export default function Purchase(): JSX.Element {
         }
       >
         <p className="text-[13px] text-slate-600">
-          订单 {detail?.order.code} 和它的 {items.length} 行明细都会从本机数据库删除，不会删硬盘上的合同和方案文件。
+          订单 {detail?.order.code} 和它的 {items.length} 行明细会从列表里移除（不会删硬盘上的合同和方案文件）。删完可以撤销，也能在「最近删除」里找回。
         </p>
+      </Modal>
+
+      <Modal
+        open={groupOpen}
+        title="新增组件"
+        width={400}
+        onClose={() => setGroupOpen(false)}
+        footer={
+          <>
+            <button type="button" className="btn" onClick={() => setGroupOpen(false)}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={!groupName.trim()}
+              onClick={() => {
+                void addGroup(groupName)
+                setGroupOpen(false)
+              }}
+            >
+              添加
+            </button>
+          </>
+        }
+      >
+        <div>
+          <label className="label">组件名称（加到表格最后，之后可自行调顺序）</label>
+          <input
+            className="input"
+            autoFocus
+            placeholder="如：其他配件"
+            value={groupName}
+            onChange={(event) => setGroupName(event.target.value)}
+          />
+        </div>
+      </Modal>
+
+      <Modal
+        open={groupToRemove !== null}
+        title={`删除组件「${groupToRemoveName}」`}
+        width={420}
+        onClose={() => setGroupToRemove(null)}
+        footer={
+          <>
+            <button type="button" className="btn" onClick={() => setGroupToRemove(null)}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="btn-danger"
+              onClick={() => {
+                if (groupToRemove) void removeGroup(groupToRemove)
+                setGroupToRemove(null)
+              }}
+            >
+              删除
+            </button>
+          </>
+        }
+      >
+        <p className="text-[13px] text-slate-600">
+          这个组件和它下面的 {groupToRemove ? rowsOf(groupToRemove).length : 0} 行明细会一起从订单里删掉，删完可以从上方提示条撤销。
+        </p>
+      </Modal>
+
+      <Modal
+        open={deletedOpen}
+        title="最近删除"
+        width={640}
+        onClose={() => setDeletedOpen(false)}
+        footer={
+          <button type="button" className="btn" onClick={() => setDeletedOpen(false)}>
+            关闭
+          </button>
+        }
+      >
+        <p className="mb-2 text-[11px] text-slate-400">删除的记录保留 30 天，30 天后自动清掉；「彻底删除」立刻清掉，不能恢复。</p>
+        {deletedList.length === 0 ? (
+          <p className="py-6 text-center text-[12px] text-slate-400">没有删除记录</p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {deletedList.map((entry) => (
+              <li key={`${entry.kind}-${entry.id}`} className="flex items-center justify-between gap-3 py-2">
+                <div className="min-w-0">
+                  <div className="truncate text-[12px] text-slate-700">{entry.label}</div>
+                  <div className="text-[11px] text-slate-400">
+                    {entry.detail} · {new Date(entry.deletedAt).toLocaleString('zh-CN', { hour12: false })}
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    className="btn h-7 px-2 text-[12px]"
+                    onClick={() => {
+                      void (async () => {
+                        await restoreDeleted(entry.kind, entry.id)
+                        setDeletedList(await listDeleted())
+                      })()
+                    }}
+                  >
+                    恢复
+                  </button>
+                  <button
+                    type="button"
+                    className="text-[12px] text-red-500 hover:underline"
+                    onClick={() => {
+                      if (!window.confirm(`彻底删除「${entry.label}」？删了不能恢复。`)) return
+                      void (async () => {
+                        await purgeDeleted(entry.kind, entry.id)
+                        setDeletedList(await listDeleted())
+                      })()
+                    }}
+                  >
+                    彻底删除
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </Modal>
     </div>
   )

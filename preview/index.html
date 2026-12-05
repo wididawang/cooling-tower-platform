@@ -193,7 +193,6 @@ function renderDetail() {
     '<button class="btn" type="button" data-act="analyze">分析合同 / 技术方案</button>' +
     '<button class="btn primary" type="button" data-act="export">导出 Excel</button>' +
     '<button class="btn" type="button" data-act="draft">按资料库生成草稿</button>' +
-    '<button class="btn ghost" type="button" data-act="meta">编辑订单信息</button>' +
     '</div>'
 }
 
@@ -381,7 +380,6 @@ document.addEventListener('click', function (event) {
     if (name === 'analyze') openAnalyze()
     else if (name === 'export') toast('桌面端点这个会按模板存 xlsx 并自动打开；网页演示不导出文件')
     else if (name === 'draft') toast('桌面端会按型号重新铺一遍草稿，手工行保留')
-    else if (name === 'meta') toast('所有参数都能直接点开改：型号、单位、台数、日期、地址、电话')
     else if (name === 'reset') {
       try { localStorage.removeItem(STORE_KEY) } catch (error) {}
       location.reload()

@@ -1,10 +1,10 @@
 import { mkdir } from 'fs/promises'
 import path from 'path'
 import Database from 'better-sqlite3'
-import { runMigrations } from './migrate'
-import { getDbPath } from '../utils/paths'
-import { logger } from '../utils/logger'
-import { AppError } from '../utils/result'
+import { runMigrations } from '@main/db/migrate'
+import { getDbPath } from '@main/utils/paths'
+import { logger } from '@main/utils/logger'
+import { AppError } from '@main/utils/result'
 
 let instance: Database.Database | null = null
 

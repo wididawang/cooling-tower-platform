@@ -1,0 +1,43 @@
+import { BrowserWindow, dialog } from 'electron'
+import type { OpenDialogOptions } from 'electron'
+import { z } from 'zod'
+import { CHANNELS } from '@shared/channels'
+import type { Settings } from '@shared/types'
+import { getSettings, updateSettings } from '@features/settings/main/settingsService'
+import { handle } from '@main/ipc/registerIpc'
+
+const emptySchema = z.undefined()
+
+const setSchema = z.object({
+  patch: z.object({
+    rootDir: z.string().trim().min(1, '资料根目录不能为空').max(260).optional(),
+    libraryRoot: z.string().trim().min(1, '资料库目录不能为空').max(260).optional(),
+    backupKeep: z.number().int().min(1).max(365).optional()
+  })
+})
+
+async function pickDirectory(title: string, defaultPath: string): Promise<string | null> {
+  const options: OpenDialogOptions = {
+    title,
+    defaultPath,
+    properties: ['openDirectory']
+  }
+  const parent = BrowserWindow.getFocusedWindow()
+  const picked = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
+  if (picked.canceled || picked.filePaths.length === 0) return null
+  return picked.filePaths[0] ?? null
+}
+
+export function registerSettingsIpc(): void {
+  handle(CHANNELS.settings.get, emptySchema, (): Settings => getSettings())
+
+  handle(CHANNELS.settings.set, setSchema, (input): Promise<Settings> => updateSettings(input.patch))
+
+  handle(CHANNELS.settings.pickRootDir, emptySchema, (): Promise<string | null> =>
+    pickDirectory('选择项目资料根目录', getSettings().rootDir)
+  )
+
+  handle(CHANNELS.settings.pickLibraryRoot, emptySchema, (): Promise<string | null> =>
+    pickDirectory('选择资料库根目录（既有文件所在处，不会搬动文件）', getSettings().libraryRoot)
+  )
+}

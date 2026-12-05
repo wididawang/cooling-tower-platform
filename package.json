@@ -11,7 +11,8 @@
     "build:win": "electron-vite build && electron-builder --win nsis",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "rebuild": "electron-builder install-app-deps",
-    "postinstall": "electron-builder install-app-deps"
+    "postinstall": "electron-builder install-app-deps",
+    "check": "npm run typecheck && electron-vite build"
   },
   "dependencies": {
     "better-sqlite3": "^11.10.0",

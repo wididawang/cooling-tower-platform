@@ -2,8 +2,8 @@ import { readdir, readFile } from 'fs/promises'
 import path from 'path'
 import { app } from 'electron'
 import type Database from 'better-sqlite3'
-import { logger } from '../utils/logger'
-import { AppError } from '../utils/result'
+import { logger } from '@main/utils/logger'
+import { AppError } from '@main/utils/result'
 
 interface MigrationFile {
   version: number

@@ -1,7 +1,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import App from './App'
-import './styles/index.css'
+import App from '@renderer/App'
+import '@renderer/styles/index.css'
 
 const container = document.getElementById('root')
 if (!container) {

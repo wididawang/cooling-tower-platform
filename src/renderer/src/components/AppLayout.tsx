@@ -1,5 +1,5 @@
 import { NavLink, Outlet } from 'react-router-dom'
-import { APP_NAME, APP_VERSION } from '../../../shared/constants'
+import { APP_NAME, APP_VERSION } from '@shared/constants'
 
 interface NavItem {
   to: string

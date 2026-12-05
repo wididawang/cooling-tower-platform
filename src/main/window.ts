@@ -1,7 +1,7 @@
 import path from 'path'
 import { app, BrowserWindow, shell } from 'electron'
-import { APP_NAME } from '../shared/constants'
-import { logger } from './utils/logger'
+import { APP_NAME } from '@shared/constants'
+import { logger } from '@main/utils/logger'
 
 let mainWindow: BrowserWindow | null = null
 

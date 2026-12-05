@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import { CHANNELS } from '../shared/channels'
+import { CHANNELS } from '@shared/channels'
 import type {
   Api,
   AnalysisCandidate,
@@ -41,7 +41,7 @@ import type {
   WorkspaceDetail,
   WorkspaceFilePage,
   WorkspaceQuery
-} from '../shared/types'
+} from '@shared/types'
 
 function invoke<T>(channel: string, payload?: unknown): Promise<Result<T>> {
   return ipcRenderer.invoke(channel, payload) as Promise<Result<T>>

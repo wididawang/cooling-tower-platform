@@ -1,7 +1,7 @@
 import { appendFile, mkdir } from 'fs/promises'
 import path from 'path'
-import { getLogDir } from './paths'
-import { describeError } from './result'
+import { getLogDir } from '@main/utils/paths'
+import { describeError } from '@main/utils/result'
 
 type LogLevel = 'INFO' | 'WARN' | 'ERROR'
 

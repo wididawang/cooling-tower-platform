@@ -1,0 +1,127 @@
+import { getDb } from '@main/db'
+import { isProjectStatus } from '@shared/constants'
+import type { Project, ProjectListQuery, ProjectPatch, ProjectStatus } from '@shared/types'
+
+interface ProjectRow {
+  id: string
+  code: string
+  name: string
+  customer: string | null
+  contract_no: string | null
+  tower_type: string | null
+  status: string
+  root_dir: string | null
+  remark: string | null
+  deleted_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+const SELECT_COLUMNS =
+  'id, code, name, customer, contract_no, tower_type, status, root_dir, remark, deleted_at, created_at, updated_at'
+
+const PATCH_COLUMNS: Record<keyof ProjectPatch, string> = {
+  name: 'name',
+  customer: 'customer',
+  contractNo: 'contract_no',
+  towerType: 'tower_type',
+  status: 'status',
+  remark: 'remark'
+}
+
+function toStatus(value: string): ProjectStatus {
+  return isProjectStatus(value) ? value : '设计中'
+}
+
+function mapRow(row: ProjectRow): Project {
+  return {
+    id: row.id,
+    code: row.code,
+    name: row.name,
+    customer: row.customer,
+    contractNo: row.contract_no,
+    towerType: row.tower_type,
+    status: toStatus(row.status),
+    rootDir: row.root_dir,
+    remark: row.remark,
+    deletedAt: row.deleted_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  }
+}
+
+export function listProjects(query: ProjectListQuery): Project[] {
+  const db = getDb()
+  const conditions: string[] = ['deleted_at IS NULL']
+  const params: Record<string, string> = {}
+  if (query.status) {
+    conditions.push('status = @status')
+    params.status = query.status
+  }
+  const keyword = query.keyword?.trim()
+  if (keyword) {
+    conditions.push("(code LIKE @keyword OR name LIKE @keyword OR IFNULL(customer, '') LIKE @keyword)")
+    params.keyword = `%${keyword}%`
+  }
+  const sql = `SELECT ${SELECT_COLUMNS} FROM projects WHERE ${conditions.join(' AND ')} ORDER BY updated_at DESC`
+  const rows = db.prepare(sql).all(params) as ProjectRow[]
+  return rows.map(mapRow)
+}
+
+export function findById(id: string): Project | null {
+  const row = getDb()
+    .prepare(`SELECT ${SELECT_COLUMNS} FROM projects WHERE id = ? AND deleted_at IS NULL`)
+    .get(id) as ProjectRow | undefined
+  return row ? mapRow(row) : null
+}
+
+/** 编号全局唯一（含已软删除的项目），否则会撞数据库的 UNIQUE 约束 */
+export function existsByCode(code: string): boolean {
+  const row = getDb().prepare('SELECT 1 FROM projects WHERE code = ? LIMIT 1').get(code) as unknown
+  return row !== undefined
+}
+
+export function insertProject(project: Project): void {
+  getDb()
+    .prepare(
+      `INSERT INTO projects (id, code, name, customer, contract_no, tower_type, status, root_dir, remark, deleted_at, created_at, updated_at)
+       VALUES (@id, @code, @name, @customer, @contractNo, @towerType, @status, @rootDir, @remark, @deletedAt, @createdAt, @updatedAt)`
+    )
+    .run({
+      id: project.id,
+      code: project.code,
+      name: project.name,
+      customer: project.customer,
+      contractNo: project.contractNo,
+      towerType: project.towerType,
+      status: project.status,
+      rootDir: project.rootDir,
+      remark: project.remark,
+      deletedAt: project.deletedAt,
+      createdAt: project.createdAt,
+      updatedAt: project.updatedAt
+    })
+}
+
+export function applyPatch(id: string, patch: ProjectPatch, updatedAt: string): void {
+  const keys = Object.keys(patch) as (keyof ProjectPatch)[]
+  if (keys.length === 0) return
+  const assignments: string[] = []
+  const params: Record<string, string | null> = { id, updatedAt }
+  for (const key of keys) {
+    const value = patch[key]
+    if (value === undefined) continue
+    assignments.push(`${PATCH_COLUMNS[key]} = @${key}`)
+    params[key] = value
+  }
+  if (assignments.length === 0) return
+  const sql = `UPDATE projects SET ${assignments.join(', ')}, updated_at = @updatedAt WHERE id = @id AND deleted_at IS NULL`
+  getDb().prepare(sql).run(params)
+}
+
+export function softDelete(id: string, deletedAt: string): void {
+  getDb()
+    .prepare('UPDATE projects SET deleted_at = @deletedAt, updated_at = @deletedAt WHERE id = @id AND deleted_at IS NULL')
+    .run({ id, deletedAt })
+}
+

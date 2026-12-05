@@ -1,4 +1,4 @@
-import type { Result } from '../../shared/types'
+import type { Result } from '@shared/types'
 
 /**
  * 业务异常：message 会原样展示给用户，其它异常统一收敛成通用提示。

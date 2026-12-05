@@ -1,4 +1,4 @@
-import { useToastStore } from '../store/toastStore'
+import { useToastStore } from '@renderer/store/toastStore'
 
 export default function Toast(): JSX.Element {
   const items = useToastStore((state) => state.items)

@@ -1,10 +1,10 @@
 import path from 'path'
 import { app, BrowserWindow, Menu, session } from 'electron'
-import { closeDb, initDb } from './db'
-import { registerAllIpc } from './ipc/registerIpc'
-import { ensureDailyBackup } from './services/backupService'
-import { logger } from './utils/logger'
-import { createMainWindow, focusMainWindow } from './window'
+import { closeDb, initDb } from '@main/db'
+import { registerAllIpc } from '@main/ipc/registerIpc'
+import { ensureDailyBackup } from '@features/settings/main/backupService'
+import { logger } from '@main/utils/logger'
+import { createMainWindow, focusMainWindow } from '@main/window'
 
 // 先定数据目录再碰 app 的任何路径 API，保证 db/备份/日志都落在同一个根下
 app.setName('CoolingPlatform')

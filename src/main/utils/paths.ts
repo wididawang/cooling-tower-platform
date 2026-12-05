@@ -2,7 +2,7 @@ import { app } from 'electron'
 import path from 'path'
 
 /** 程序数据总目录：%APPDATA%\CoolingPlatform */
-export function getAppDataRoot(): string {
+function getAppDataRoot(): string {
   return app.getPath('userData')
 }
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { FILE_KIND_LABELS, FILE_KINDS, searchKeywordVariants } from '../../../shared/constants'
-import type { FileKind, Workspace, WorkspaceFile } from '../../../shared/types'
+import type { FileKind, Workspace, WorkspaceFile, WorkspaceFilePage } from '../../../shared/types'
 import EmptyState from '../components/EmptyState'
 import Modal from '../components/Modal'
 import { useWorkspaceStore } from '../store/workspaceStore'
@@ -58,15 +58,171 @@ interface FileAction {
   mode: 'modify' | 'delete'
 }
 
+const EMPTY_RESULT_PAGE: WorkspaceFilePage = { items: [], total: 0, page: 1, pageSize: 50 }
+
+/** 类型摘要，如 "Inventor 3 · CAD 2 · 表格 1"，收起态和查询结果卡片都用它 */
+function kindSummary(byKind: Record<FileKind, number>): string {
+  return FILE_KINDS.filter((item) => (byKind[item] ?? 0) > 0)
+    .map((item) => `${FILE_KIND_LABELS[item]} ${byKind[item] ?? 0}`)
+    .join(' · ')
+}
+
+/** 只按卡片名匹配：100T 同时认 100t / 100-T / 100吨，多个词按“都要命中”处理 */
+function matchesCardName(name: string, keyword: string): boolean {
+  const tokens = keyword.trim().toLowerCase().split(/\s+/).filter((token) => token.length > 0)
+  if (tokens.length === 0) return true
+  const haystack = name.toLowerCase()
+  return tokens.every((token) => searchKeywordVariants(token).some((variant) => haystack.includes(variant.toLowerCase())))
+}
+
+interface CardDetailProps {
+  card: Workspace
+  keyword: string
+  initialKind: FileKind | ''
+  onOpenFile: (file: WorkspaceFile) => void
+  onFileAction: (file: WorkspaceFile, mode: 'modify' | 'delete') => void
+}
+
+/** 一张塔型卡片的详细内容，覆盖在当前界面上；点文件名直接打开原文件 */
+function CardDetail({ card, keyword, initialKind, onOpenFile, onFileAction }: CardDetailProps): JSX.Element {
+  const [kind, setKind] = useState<FileKind | ''>(initialKind)
+  const [pageNo, setPageNo] = useState(1)
+  const [data, setData] = useState<WorkspaceFilePage>(EMPTY_RESULT_PAGE)
+  const [loading, setLoading] = useState(false)
+  const pages = Math.max(1, Math.ceil(data.total / data.pageSize))
+  const kinds = FILE_KINDS.filter((item) => (card.byKind[item] ?? 0) > 0)
+
+  useEffect(() => {
+    setKind(initialKind)
+    setPageNo(1)
+  }, [initialKind, card.id])
+
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    void window.api.workspace
+      .query({ workspaceId: card.id, kind: kind || undefined, page: pageNo, pageSize: 50 })
+      .then((result) => {
+        if (cancelled) return
+        setLoading(false)
+        setData(result.ok ? result.data : EMPTY_RESULT_PAGE)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [card.id, kind, pageNo])
+
+  return (
+    <div className="flex min-h-0 flex-col">
+      <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+        <span>共 {card.fileCount} 个文件</span>
+        <span className="rounded bg-[#fff8e6] px-1.5 py-0.5 text-[#8a5a00]">只读：不会改动原文件</span>
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center gap-1">
+        <button
+          type="button"
+          className={`rounded border px-1.5 py-0.5 text-[11px] ${
+            kind === '' ? 'border-brand text-brand' : 'border-line text-slate-500 hover:border-brand'
+          }`}
+          onClick={() => {
+            setKind('')
+            setPageNo(1)
+          }}
+        >
+          全部 {card.fileCount}
+        </button>
+        {kinds.map((item) => (
+          <button
+            key={item}
+            type="button"
+            className={`rounded border px-1.5 py-0.5 text-[11px] ${
+              kind === item ? 'border-brand text-brand' : 'border-line text-slate-500 hover:border-brand'
+            }`}
+            onClick={() => {
+              setKind(kind === item ? '' : item)
+              setPageNo(1)
+            }}
+          >
+            {FILE_KIND_LABELS[item]} {card.byKind[item] ?? 0}
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-2 max-h-[62vh] overflow-auto rounded border border-line">
+        {loading && data.items.length === 0 ? (
+          <div className="px-3 py-4 text-[12px] text-slate-400">读取中…</div>
+        ) : data.items.length === 0 ? (
+          <div className="px-3 py-4 text-[12px] text-slate-400">这个卡片里还没有这类文件。</div>
+        ) : (
+          data.items.map((file) => (
+            <div key={file.id} className="border-b border-line/70 px-2.5 py-1.5 last:border-b-0 hover:bg-[#f7f9fb]">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="min-w-0 flex-1 truncate text-left text-[12px] text-brand hover:underline"
+                  title={file.path}
+                  onClick={() => onOpenFile(file)}
+                >
+                  <Highlight text={file.name} keyword={keyword} />
+                </button>
+                <div className="flex shrink-0 items-center gap-2 text-[11px]">
+                  <button type="button" className="text-brand hover:underline" onClick={() => onOpenFile(file)}>
+                    打开
+                  </button>
+                  <button type="button" className="text-brand hover:underline" onClick={() => onFileAction(file, 'modify')}>
+                    修改
+                  </button>
+                  <button
+                    type="button"
+                    className="text-[#a83333] hover:underline"
+                    onClick={() => onFileAction(file, 'delete')}
+                  >
+                    删除
+                  </button>
+                </div>
+              </div>
+              <div className="mt-0.5 flex items-center gap-1.5 overflow-hidden text-[10px] text-slate-400">
+                <span className={`whitespace-nowrap rounded px-1 py-0.5 ${KIND_BADGE[file.kind]}`}>
+                  {FILE_KIND_LABELS[file.kind]}
+                  {file.ext ? ` · ${file.ext.toUpperCase()}` : ''}
+                </span>
+                <span className="whitespace-nowrap">{formatBytes(file.sizeBytes)}</span>
+                <span className="whitespace-nowrap">{formatDateTime(file.modifiedAt)}</span>
+                <span className="truncate" title={file.dir}>
+                  {file.dir}
+                </span>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      <div className="mt-2 flex shrink-0 items-center gap-2 text-[11px] text-slate-500">
+        <span>
+          第 {data.page} / {pages} 页 · 每页 {data.pageSize} 条 · 共 {data.total.toLocaleString()} 条
+        </span>
+        {data.total > data.pageSize && (
+          <>
+            <button type="button" className="btn h-6 px-2" disabled={pageNo <= 1} onClick={() => setPageNo(pageNo - 1)}>
+              上一页
+            </button>
+            <button type="button" className="btn h-6 px-2" disabled={pageNo >= pages} onClick={() => setPageNo(pageNo + 1)}>
+              下一页
+            </button>
+          </>
+        )}
+        <span className="ml-auto text-slate-400">点文件名打开；改 / 删会先提示，只跳到原文件目录</span>
+      </div>
+    </div>
+  )
+}
+
 export default function Workspace(): JSX.Element {
   const list = useWorkspaceStore((state) => state.list)
   const activeId = useWorkspaceStore((state) => state.activeId)
   const detail = useWorkspaceStore((state) => state.detail)
   const keyword = useWorkspaceStore((state) => state.keyword)
-  const kind = useWorkspaceStore((state) => state.kind)
-  const allWindows = useWorkspaceStore((state) => state.allWindows)
-  const page = useWorkspaceStore((state) => state.page)
-  const loading = useWorkspaceStore((state) => state.loading)
   const busy = useWorkspaceStore((state) => state.busy)
   const select = useWorkspaceStore((state) => state.select)
   const createWindow = useWorkspaceStore((state) => state.createWindow)
@@ -77,19 +233,15 @@ export default function Workspace(): JSX.Element {
   const removeRoot = useWorkspaceStore((state) => state.removeRoot)
   const rescan = useWorkspaceStore((state) => state.rescan)
   const setKeyword = useWorkspaceStore((state) => state.setKeyword)
-  const setKind = useWorkspaceStore((state) => state.setKind)
-  const setAllWindows = useWorkspaceStore((state) => state.setAllWindows)
-  const setPage = useWorkspaceStore((state) => state.setPage)
-  const loadPage = useWorkspaceStore((state) => state.loadPage)
 
-  const [dragCard, setDragCard] = useState<string | null>(null)
-  const [detailCollapsed, setDetailCollapsed] = useState<boolean>(() => {
+  const [view, setView] = useState<'query' | 'towers'>(() => {
     try {
-      return window.localStorage.getItem('workspaceDetailCollapsed') === '1'
+      return window.localStorage.getItem('workspaceView') === 'towers' ? 'towers' : 'query'
     } catch {
-      return false
+      return 'query'
     }
   })
+  const [dragCard, setDragCard] = useState<string | null>(null)
   const [collapsed, setCollapsed] = useState<string[]>(() => {
     try {
       const raw = window.localStorage.getItem('workspaceCollapsedCards')
@@ -102,6 +254,7 @@ export default function Workspace(): JSX.Element {
   const [renameTarget, setRenameTarget] = useState<RenameTarget | null>(null)
   const [sourceTarget, setSourceTarget] = useState<string | null>(null)
   const [fileAction, setFileAction] = useState<FileAction | null>(null)
+  const [detailTarget, setDetailTarget] = useState<{ card: Workspace; initialKind: FileKind | '' } | null>(null)
 
   useEffect(() => {
     const boot = async (): Promise<void> => {
@@ -119,19 +272,12 @@ export default function Workspace(): JSX.Element {
   }, [])
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadPage()
-    }, 260)
-    return () => window.clearTimeout(timer)
-  }, [keyword, kind, allWindows, activeId, loadPage])
-
-  useEffect(() => {
     window.localStorage.setItem('workspaceCollapsedCards', JSON.stringify(collapsed))
   }, [collapsed])
 
   useEffect(() => {
-    window.localStorage.setItem('workspaceDetailCollapsed', detailCollapsed ? '1' : '0')
-  }, [detailCollapsed])
+    window.localStorage.setItem('workspaceView', view)
+  }, [view])
 
   const toggleCollapse = (id: string): void => {
     setCollapsed((previous) => (previous.includes(id) ? previous.filter((item) => item !== id) : [...previous, id]))
@@ -150,7 +296,7 @@ export default function Workspace(): JSX.Element {
     return { all, total }
   }, [list])
 
-  const activeWindow = useMemo(() => list.find((item) => item.id === activeId) ?? null, [list, activeId])
+  const matchedCards = useMemo(() => list.filter((item) => matchesCardName(item.name, keyword)), [list, keyword])
   const allCollapsed = list.length > 0 && list.every((item) => collapsed.includes(item.id))
 
   const focusAnd = async (id: string, action: () => Promise<void>): Promise<void> => {
@@ -207,14 +353,32 @@ export default function Workspace(): JSX.Element {
     toastSuccess('卡片已更新')
   }
 
-  const totalPages = Math.max(1, Math.ceil(page.total / page.pageSize))
-  const hasQuery = keyword.trim().length > 0 || kind !== ''
-
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="text-[15px] font-semibold text-slate-800">冷却塔项目文件</h1>
-        <span className="text-[11px] text-slate-400">可以查询不同型号的冷却塔的所有文件</span>
+        <div className="flex items-center gap-0.5 rounded-md border border-line bg-[#fafbfc] p-0.5">
+          <button
+            type="button"
+            className={`rounded px-2.5 py-1 text-[12px] ${
+              view === 'query' ? 'bg-brand text-white' : 'text-slate-600 hover:text-brand'
+            }`}
+            onClick={() => setView('query')}
+            aria-pressed={view === 'query'}
+          >
+            查询界面
+          </button>
+          <button
+            type="button"
+            className={`rounded px-2.5 py-1 text-[12px] ${
+              view === 'towers' ? 'bg-brand text-white' : 'text-slate-600 hover:text-brand'
+            }`}
+            onClick={() => setView('towers')}
+            aria-pressed={view === 'towers'}
+          >
+            塔型界面
+          </button>
+        </div>
         <span className="ml-auto rounded bg-[#f1f3f5] px-2 py-0.5 text-[11px] text-slate-500">
           只读：不会改动原文件
         </span>
@@ -223,292 +387,174 @@ export default function Workspace(): JSX.Element {
         </button>
       </div>
 
-      {/* 第一个界面窗口：大查询窗口 */}
-      <div
-        className={`card flex flex-col overflow-hidden px-4 py-3 ${
-          detailCollapsed ? 'shrink-0' : 'min-h-[300px] flex-[1.7]'
-        }`}
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[13px] font-medium text-slate-800">查询窗口</span>
-          <span className="text-[11px] text-slate-400">输入型号或文件名，从所有卡片里找出对应的文件</span>
-          <div className="ml-auto flex items-center gap-1">
-            <button
-              type="button"
-              className={`rounded border px-2 py-1 text-[12px] ${
-                allWindows ? 'border-line text-slate-600 hover:border-brand' : 'border-brand bg-[#eef4fb] text-brand'
-              }`}
-              disabled={!activeWindow}
-              onClick={() => setAllWindows(false)}
-            >
-              当前卡片{activeWindow ? `：${activeWindow.name}` : ''}
-            </button>
-            <button
-              type="button"
-              className={`rounded border px-2 py-1 text-[12px] ${
-                allWindows ? 'border-brand bg-[#eef4fb] text-brand' : 'border-line text-slate-600 hover:border-brand'
-              }`}
-              onClick={() => setAllWindows(true)}
-            >
-              全部卡片
-            </button>
+      {view === 'query' ? (
+        <div className="flex min-h-0 flex-1 justify-center overflow-auto px-4 py-6">
+          <div className="my-auto flex w-full max-w-[720px] flex-col gap-4">
+          {/* 查询界面：只有一张居中的查询窗口 */}
+          <div className="card w-full max-w-[720px] px-5 py-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[13px] font-medium text-slate-800">查询窗口</span>
+              <span className="text-[11px] text-slate-400">输入塔型卡片名，例如 150T、100吨</span>
+              <span className="ml-auto text-[11px] text-slate-400">
+                命中 {matchedCards.length} / {list.length} 张卡片
+              </span>
+            </div>
+
+            <div className="relative mt-3">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
+                <svg width="16" height="16" viewBox="0 0 12 12" fill="none">
+                  <circle cx="5" cy="5" r="3.6" stroke="currentColor" strokeWidth="1.2" />
+                  <path d="M8 8l3 3" stroke="currentColor" strokeWidth="1.2" />
+                </svg>
+              </span>
+              <input
+                className="input h-12 w-full pl-9 text-[15px]"
+                placeholder="输入卡片名，例如 150T、100吨、120T 闭式"
+                value={keyword}
+                onChange={(event) => setKeyword(event.target.value)}
+              />
+              {keyword && (
+                <button
+                  type="button"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-1 text-[13px] text-slate-400 hover:text-slate-700"
+                  onClick={() => setKeyword('')}
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+              <span>只查卡片名：100T 同时认 100t / 100-T / 100吨</span>
+              {keyword.trim() && (
+                <span className="rounded bg-[#eef4fb] px-1.5 py-0.5 text-brand">卡片名含“{keyword.trim()}”</span>
+              )}
+            </div>
           </div>
-        </div>
 
-        <div className="mt-2 flex items-center gap-2">
-          <div className="relative min-w-0 flex-1">
-            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
-              <svg width="16" height="16" viewBox="0 0 12 12" fill="none">
-                <circle cx="5" cy="5" r="3.6" stroke="currentColor" strokeWidth="1.2" />
-                <path d="M8 8l3 3" stroke="currentColor" strokeWidth="1.2" />
-              </svg>
-            </span>
-            <input
-              className="input h-11 w-full pl-9 text-[14px]"
-              placeholder="输入型号检索，例如 100T、100吨、塔体总装"
-              value={keyword}
-              onChange={(event) => setKeyword(event.target.value)}
-            />
-            {keyword && (
-              <button
-                type="button"
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-1 text-[13px] text-slate-400 hover:text-slate-700"
-                onClick={() => setKeyword('')}
-              >
-                ✕
-              </button>
-            )}
-          </div>
-          <span className="shrink-0 text-[12px] text-slate-400">
-            {loading ? '检索中…' : hasQuery ? `命中 ${page.total.toLocaleString()} 个文件` : `共 ${page.total.toLocaleString()} 个文件`}
-          </span>
-        </div>
-
-        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-          <span>100T 同时认 100t / 100-T / 100吨</span>
-          {kind !== '' && (
-            <button
-              type="button"
-              className="rounded bg-[#eef4fb] px-1.5 py-0.5 text-brand"
-              onClick={() => setKind('')}
-            >
-              类型：{FILE_KIND_LABELS[kind]} ✕
-            </button>
-          )}
-          {!allWindows && activeWindow && (
-            <span className="rounded bg-[#f1f3f5] px-1.5 py-0.5">范围：{activeWindow.name}</span>
-          )}
-          {allWindows && <span className="rounded bg-[#f1f3f5] px-1.5 py-0.5">范围：全部 {list.length} 个卡片</span>}
-        </div>
-
-        {detailCollapsed ? (
-          <button
-            type="button"
-            className="mt-2 flex shrink-0 items-center gap-2 rounded border border-dashed border-line px-2 py-1.5 text-[11px] text-slate-500 hover:border-brand hover:text-brand"
-            onClick={() => setDetailCollapsed(false)}
-            title="展开文件明细"
-            data-detail-toggle="expand"
-          >
-            <span>文件明细已收起</span>
-            <span className="rounded bg-[#f1f3f5] px-1.5 py-0.5 text-slate-500">
-              {page.total.toLocaleString()} 个文件
-            </span>
-            {kind !== '' && <span>类型：{FILE_KIND_LABELS[kind]}</span>}
-            <span className="ml-auto">展开 ▸</span>
-          </button>
-        ) : (
-          <div className="mt-2 flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-line">
-            <div className="flex shrink-0 items-center gap-2 border-b border-line bg-[#fafbfc] px-2 py-1 text-[11px] text-slate-500">
-              <span className="font-medium text-slate-700">文件明细</span>
-              <span>{page.total.toLocaleString()} 个文件</span>
-              {kind !== '' && <span>类型：{FILE_KIND_LABELS[kind]}</span>}
-              {!allWindows && activeWindow && <span className="truncate">范围：{activeWindow.name}</span>}
-              <button
-                type="button"
-                className="ml-auto rounded px-1 text-[11px] text-slate-500 hover:text-brand"
-                onClick={() => setDetailCollapsed(true)}
-                title="收起文件明细"
-                aria-expanded="true"
-                data-detail-toggle="collapse"
-              >
-                收起 ▾
+          {/* 查询结果：只列卡片，不展开文件明细 */}
+          <div className="w-full">
+            <div className="mb-2 flex items-center gap-2 text-[11px] text-slate-400">
+              <span>匹配的塔型卡片</span>
+              <button type="button" className="text-brand hover:underline" onClick={() => setView('towers')}>
+                去塔型界面管理 ›
               </button>
             </div>
 
-            {page.total > 0 ? (
-              <>
-                <div className="min-h-0 flex-1 overflow-auto">
-                  <table className="w-full border-collapse">
-                    <thead className="sticky top-0 z-10">
-                      <tr>
-                        <th className="th">文件名</th>
-                        <th className="th w-[128px]">类型</th>
-                        <th className="th w-[150px]">所在卡片</th>
-                        <th className="th w-[86px]">大小</th>
-                        <th className="th w-[146px]">修改时间</th>
-                        <th className="th w-[176px]">操作</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {page.items.map((file) => (
-                        <tr key={`${file.workspaceId}-${file.id}`} className="even:bg-[#fafbfc] hover:bg-[#f7f9fb]">
-                          <td className="td">
-                            <button
-                              type="button"
-                              className="block max-w-[420px] truncate text-left text-brand hover:underline"
-                              title={file.path}
-                              onClick={() => void openFile(file)}
-                            >
-                              <Highlight text={file.name} keyword={keyword} />
-                            </button>
-                          </td>
-                          <td className="td">
-                            <span className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] ${KIND_BADGE[file.kind]}`}>
-                              {FILE_KIND_LABELS[file.kind]}
-                              {file.ext ? ` · ${file.ext.toUpperCase()}` : ''}
-                            </span>
-                          </td>
-                          <td className="td text-slate-500">
-                            <span className="block max-w-[140px] truncate">{file.workspaceName}</span>
-                          </td>
-                          <td className="td text-slate-500">{formatBytes(file.sizeBytes)}</td>
-                          <td className="td whitespace-nowrap text-slate-500">{formatDateTime(file.modifiedAt)}</td>
-                          <td className="td">
-                            <div className="flex items-center gap-2 whitespace-nowrap text-[12px]">
-                              <button type="button" className="text-brand hover:underline" onClick={() => void openFile(file)}>
-                                打开
-                              </button>
-                              <button
-                                type="button"
-                                className="text-brand hover:underline"
-                                onClick={() => setFileAction({ file, mode: 'modify' })}
-                              >
-                                修改
-                              </button>
-                              <button
-                                type="button"
-                                className="text-[#a83333] hover:underline"
-                                onClick={() => setFileAction({ file, mode: 'delete' })}
-                              >
-                                删除
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-2 border-t border-line px-2 py-1 text-[12px] text-slate-500">
-                  <span>
-                    第 {page.page} / {totalPages} 页
-                  </span>
-                  <button type="button" className="btn h-6" disabled={page.page <= 1} onClick={() => setPage(page.page - 1)}>
-                    上一页
-                  </button>
-                  <button
-                    type="button"
-                    className="btn h-6"
-                    disabled={page.page >= totalPages}
-                    onClick={() => setPage(page.page + 1)}
-                  >
-                    下一页
-                  </button>
-                  <span className="ml-auto text-[11px] text-slate-400">
-                    每页 {page.pageSize} 条 · 共 {page.total.toLocaleString()} 条
-                  </span>
-                </div>
-              </>
+            {matchedCards.length === 0 ? (
+              <div className="card px-4 py-8 text-center text-[12px] text-slate-400">
+                {list.length === 0
+                  ? '还没有塔型卡片：先到“塔型界面”新建一张，把资料文件夹拖进去。'
+                  : `没有叫“${keyword.trim()}”的卡片。换个写法，或到塔型界面新建一张。`}
+              </div>
             ) : (
-              <div className="flex min-h-0 flex-1 items-center justify-center px-3 text-center text-[12px] text-slate-400">
-                {hasQuery
-                  ? '没有匹配的文件，换个写法（如 100t、100吨）或切到“全部卡片”再试'
-                  : '这里还没有文件：把资料文件夹拖进下面的卡片，或在卡片里点“选文件夹”。'}
+              <div className="grid gap-3 sm:grid-cols-2">
+                {matchedCards.map((card) => (
+                  <button
+                    key={card.id}
+                    type="button"
+                    className="card flex flex-col gap-1.5 px-4 py-3 text-left hover:border-brand"
+                    onClick={() => setDetailTarget({ card, initialKind: '' })}
+                    title={`查看 ${card.name} 的详细内容`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-slate-800">
+                        <Highlight text={card.name} keyword={keyword} />
+                      </span>
+                      <span className="shrink-0 rounded bg-[#f1f3f5] px-1.5 py-0.5 text-[11px] text-slate-500">
+                        {card.fileCount} 个文件
+                      </span>
+                    </div>
+                    <div className="truncate text-[11px] text-slate-400">{kindSummary(card.byKind) || '还没有文件'}</div>
+                    <div className="flex items-center text-[11px] text-slate-400">
+                      <span className="min-w-0 flex-1 truncate">{card.note || '未写备注'}</span>
+                      <span className="ml-2 shrink-0 text-brand">查看详细内容 ›</span>
+                    </div>
+                  </button>
+                ))}
               </div>
             )}
           </div>
-        )}
-      </div>
-
-      {/* 第二个界面窗口：等分的卡片窗口 */}
-      <div className="flex shrink-0 items-center gap-2">
-        <span className="text-[13px] font-medium text-slate-800">项目卡片</span>
-        <span className="text-[11px] text-slate-400">
-          共 {list.length} 个卡片 · {totals.total.toLocaleString()} 个文件，把文件拖进卡片就会自动分类
-        </span>
-        <button
-          type="button"
-          className="btn ml-auto h-6 px-2 text-[11px]"
-          disabled={list.length === 0}
-          onClick={() => {
-            if (allCollapsed) {
-              setCollapsed([])
-            } else {
-              setCollapsed(list.map((item) => item.id))
-            }
-          }}
-        >
-          {allCollapsed ? '全部展开' : '全部收起'}
-        </button>
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-auto">
-        <div className="columns-2 gap-3 xl:columns-3">
-          {list.map((card) => (
-            <WindowCard
-              key={card.id}
-              card={card}
-              active={card.id === activeId}
-              collapsed={collapsed.includes(card.id)}
-              onToggle={() => toggleCollapse(card.id)}
-              dragging={dragCard === card.id}
-              busy={busy}
-              onSelect={() => void select(card.id)}
-              onRename={() => setRenameTarget({ id: card.id, name: card.name, note: card.note ?? '' })}
-              onDelete={() => {
-                if (!window.confirm(`删除卡片「${card.name}」？只删登记记录，G 盘文件不动。`)) return
-                void removeById(card.id)
-              }}
-              onOpenSources={() => {
-                setSourceTarget(card.id)
-                if (card.id !== activeId) void select(card.id)
-              }}
-              onPickFolder={() => void focusAnd(card.id, () => pickAndAdd('directory'))}
-              onPickFile={() => void focusAnd(card.id, () => pickAndAdd('file'))}
-              onRescan={() => void focusAnd(card.id, () => rescan())}
-              onDragEnter={() => setDragCard(card.id)}
-              onDragLeave={() => setDragCard((current) => (current === card.id ? null : current))}
-              onDrop={(event) => void handleCardDrop(card.id, event)}
-              onKindClick={(next) => {
-                setKeyword('')
-                setKind(next)
-                setAllWindows(false)
-                void select(card.id)
-              }}
-            />
-          ))}
-
-          <button
-            type="button"
-            className="card mb-3 flex h-[320px] w-full break-inside-avoid flex-col items-center justify-center gap-2 border-dashed text-slate-400 hover:border-brand hover:text-brand"
-            onClick={() => void createWindow()}
-          >
-            <span className="text-[26px] leading-none">＋</span>
-            <span className="text-[12px]">新建卡片窗口</span>
-            <span className="text-[11px]">一个卡片放一个型号的资料</span>
-          </button>
-        </div>
-
-        {list.length === 0 && (
-          <div className="mt-3">
-            <EmptyState
-              title="还没有卡片"
-              description="点“新建卡片窗口”建一张，或者直接把 G 盘上的资料文件夹拖进卡片里。软件只登记路径并分类，不改动原文件。"
-            />
           </div>
-        )}
-      </div>
+        </div>
+      ) : (
+        <>
+          {/* 塔型界面：建卡、拖文件、按类型拆小卡片 */}
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="text-[13px] font-medium text-slate-800">塔型卡片</span>
+            <span className="text-[11px] text-slate-400">
+              共 {list.length} 个卡片 · {totals.total.toLocaleString()} 个文件，把文件拖进卡片就会自动分类
+            </span>
+            <button
+              type="button"
+              className="btn ml-auto h-6 px-2 text-[11px]"
+              disabled={list.length === 0}
+              onClick={() => {
+                if (allCollapsed) {
+                  setCollapsed([])
+                } else {
+                  setCollapsed(list.map((item) => item.id))
+                }
+              }}
+            >
+              {allCollapsed ? '全部展开' : '全部收起'}
+            </button>
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-auto">
+            <div className="columns-2 gap-3 xl:columns-3">
+              {list.map((card) => (
+                <WindowCard
+                  key={card.id}
+                  card={card}
+                  active={card.id === activeId}
+                  collapsed={collapsed.includes(card.id)}
+                  onToggle={() => toggleCollapse(card.id)}
+                  dragging={dragCard === card.id}
+                  busy={busy}
+                  onSelect={() => void select(card.id)}
+                  onRename={() => setRenameTarget({ id: card.id, name: card.name, note: card.note ?? '' })}
+                  onDelete={() => {
+                    if (!window.confirm(`删除卡片「${card.name}」？只删登记记录，G 盘文件不动。`)) return
+                    void removeById(card.id)
+                  }}
+                  onOpenSources={() => {
+                    setSourceTarget(card.id)
+                    if (card.id !== activeId) void select(card.id)
+                  }}
+                  onPickFolder={() => void focusAnd(card.id, () => pickAndAdd('directory'))}
+                  onPickFile={() => void focusAnd(card.id, () => pickAndAdd('file'))}
+                  onRescan={() => void focusAnd(card.id, () => rescan())}
+                  onDragEnter={() => setDragCard(card.id)}
+                  onDragLeave={() => setDragCard((current) => (current === card.id ? null : current))}
+                  onDrop={(event) => void handleCardDrop(card.id, event)}
+                  onKindClick={(next) => setDetailTarget({ card, initialKind: next })}
+                />
+              ))}
+
+              <button
+                type="button"
+                className="card mb-3 flex h-[320px] w-full break-inside-avoid flex-col items-center justify-center gap-2 border-dashed text-slate-400 hover:border-brand hover:text-brand"
+                onClick={() => void createWindow()}
+              >
+                <span className="text-[26px] leading-none">＋</span>
+                <span className="text-[12px]">新建卡片窗口</span>
+                <span className="text-[11px]">一个卡片放一个型号的资料</span>
+              </button>
+            </div>
+
+            {list.length === 0 && (
+              <div className="mt-3">
+                <EmptyState
+                  title="还没有卡片"
+                  description="点“新建卡片窗口”建一张，或者直接把 G 盘上的资料文件夹拖进卡片里。软件只登记路径并分类，不改动原文件。"
+                />
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
 
       {/* 改名 */}
       <Modal
@@ -590,6 +636,24 @@ export default function Workspace(): JSX.Element {
             )}
           </div>
         </div>
+      </Modal>
+
+      {/* 卡片详细内容：覆盖在当前界面上 */}
+      <Modal
+        open={detailTarget !== null}
+        title={detailTarget ? `${detailTarget.card.name} · 卡片详细内容` : '卡片详细内容'}
+        width={960}
+        onClose={() => setDetailTarget(null)}
+      >
+        {detailTarget && (
+          <CardDetail
+            card={detailTarget.card}
+            keyword={keyword}
+            initialKind={detailTarget.initialKind}
+            onOpenFile={(file) => void openFile(file)}
+            onFileAction={(file, mode) => setFileAction({ file, mode })}
+          />
+        )}
       </Modal>
 
       {/* 修改 / 删除：只读，确认后跳原目录 */}

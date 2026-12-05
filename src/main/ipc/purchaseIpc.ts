@@ -14,6 +14,7 @@ import {
   removeOrder,
   setOrderStatus,
   updateItem,
+  updateOrderMeta,
   upsertMaterial
 } from '../repo/purchaseRepo'
 import { handle } from './registerIpc'
@@ -84,6 +85,20 @@ export function registerPurchaseIpc(): void {
   handle(CHANNELS.purchase.remove, idSchema, (id): void => removeOrder(id))
   handle(CHANNELS.purchase.setStatus, z.object({ id: idSchema, status: statusSchema }), (input): PurchaseOrder =>
     setOrderStatus(input.id, input.status)
+  )
+  handle(
+    CHANNELS.purchase.updateMeta,
+    z.object({
+      id: idSchema,
+      customer: z.string().max(120).nullable().optional(),
+      towerQty: z.number().min(0).max(1000).optional(),
+      note: z.string().max(500).nullable().optional(),
+      shipDate: z.string().max(40).nullable().optional(),
+      shipAddress: z.string().max(200).nullable().optional(),
+      contactPhone: z.string().max(60).nullable().optional(),
+      orderDate: z.string().max(40).nullable().optional()
+    }),
+    (patch): PurchaseOrder => updateOrderMeta(patch)
   )
   handle(CHANNELS.purchase.addItem, itemSchema, (input): PurchaseItem => addItem(input))
   handle(CHANNELS.purchase.updateItem, itemPatchSchema, (patch): PurchaseItem => updateItem(patch))

@@ -1,8 +1,31 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { ItemSource, PurchaseItem, PurchaseStatus } from '../../../shared/types'
+import type { ItemSource, PurchaseItem, PurchaseOrder, PurchaseStatus } from '../../../shared/types'
 import EmptyState from '../components/EmptyState'
 import Modal from '../components/Modal'
 import { usePurchaseStore } from '../store/purchaseStore'
+
+/** 与用户模板「冷却塔订单配置表」一致的 13 个组件顺序 */
+const CATEGORY_ORDER = [
+  '板件',
+  '风机',
+  '填料',
+  '冷却器',
+  '弯头',
+  '喷淋水泵',
+  '循环水泵',
+  '水箱',
+  '电控柜',
+  '五金件',
+  '电加热管',
+  'PVC板',
+  '进出管径'
+]
+
+const CATEGORY_ALIAS: Record<string, string> = { 冷却器管: '冷却器', 水泵: '循环水泵', 其他: '五金件' }
+
+function normCategory(category: string): string {
+  return CATEGORY_ALIAS[category] ?? category
+}
 
 const STATUS_LABEL: Record<PurchaseStatus, string> = {
   draft: '草稿',
@@ -27,13 +50,34 @@ const SOURCE_LABEL: Record<ItemSource, string> = {
 
 interface NewItemForm {
   category: string
-  name: string
   spec: string
-  unit: string
   qty: string
+  note: string
 }
 
-const EMPTY_FORM: NewItemForm = { category: '板件', name: '', spec: '', unit: '件', qty: '1' }
+const EMPTY_FORM: NewItemForm = { category: '板件', spec: '', qty: '1', note: '' }
+
+interface MetaForm {
+  customer: string
+  towerQty: string
+  shipDate: string
+  shipAddress: string
+  contactPhone: string
+  orderDate: string
+  note: string
+}
+
+function metaOf(order: PurchaseOrder): MetaForm {
+  return {
+    customer: order.customer ?? '',
+    towerQty: String(order.towerQty),
+    shipDate: order.shipDate ?? '',
+    shipAddress: order.shipAddress ?? '',
+    contactPhone: order.contactPhone ?? '',
+    orderDate: order.orderDate ?? '',
+    note: order.note ?? ''
+  }
+}
 
 export default function Purchase(): JSX.Element {
   const {
@@ -48,6 +92,7 @@ export default function Purchase(): JSX.Element {
     createOrder,
     removeOrder,
     setStatus,
+    updateMeta,
     generateDraft,
     updateQty,
     addItem,
@@ -56,28 +101,35 @@ export default function Purchase(): JSX.Element {
     setMaterialKeyword
   } = usePurchaseStore()
 
-  // 进页面只拉一次列表；物料随选中订单的型号切换
   useEffect(() => {
     void loadOrders()
   }, [loadOrders])
 
   const [createOpen, setCreateOpen] = useState(false)
-  const [form, setForm] = useState({ model: '', customer: '' , towerQty: '1' })
+  const [form, setForm] = useState({ model: '', customer: '', towerQty: '1' })
   const [itemOpen, setItemOpen] = useState(false)
   const [itemForm, setItemForm] = useState<NewItemForm>(EMPTY_FORM)
+  const [metaOpen, setMetaOpen] = useState(false)
+  const [metaForm, setMetaForm] = useState<MetaForm | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const [materialOpen, setMaterialOpen] = useState(true)
+  const [materialOpen, setMaterialOpen] = useState(false)
 
   const items = detail?.items ?? []
   const conflictCount = items.filter((item) => item.conflict).length
+  const groups = useMemo(
+    () =>
+      CATEGORY_ORDER.map((category, index) => ({
+        category,
+        index: index + 1,
+        items: items.filter((item) => normCategory(item.category) === category)
+      })),
+    [items]
+  )
   const filteredMaterials = useMemo(() => {
     const kw = materialKeyword.trim().toLowerCase()
     if (!kw) return materials
     return materials.filter(
-      (item) =>
-        item.category.includes(kw) ||
-        item.spec.toLowerCase().includes(kw) ||
-        item.name.toLowerCase().includes(kw)
+      (item) => item.category.includes(kw) || item.spec.toLowerCase().includes(kw) || item.name.toLowerCase().includes(kw)
     )
   }, [materials, materialKeyword])
 
@@ -109,9 +161,7 @@ export default function Purchase(): JSX.Element {
                     data-order-id={order.id}
                     onClick={() => void select(order.id)}
                     className={`w-full rounded border px-2.5 py-2 text-left transition-colors ${
-                      activeId === order.id
-                        ? 'border-brand bg-[#eef4fb]'
-                        : 'border-transparent hover:bg-slate-50'
+                      activeId === order.id ? 'border-brand bg-[#eef4fb]' : 'border-transparent hover:bg-slate-50'
                     }`}
                   >
                     <div className="flex items-center justify-between">
@@ -121,7 +171,7 @@ export default function Purchase(): JSX.Element {
                       </span>
                     </div>
                     <div className="mt-0.5 truncate text-[11px] text-slate-500">
-                      {order.customer || '未填客户'} · {order.towerQty} 台 · {order.itemCount} 项
+                      {order.customer || '未填单位'} · {order.towerQty} 台 · {order.itemCount} 项
                     </div>
                     <div className="mt-0.5 text-[11px] text-slate-400">{order.code}</div>
                   </button>
@@ -153,12 +203,25 @@ export default function Purchase(): JSX.Element {
                     <span className="text-[12px] text-slate-400">{detail.order.code}</span>
                   </div>
                   <div className="mt-1 text-[12px] text-slate-500">
-                    客户：{detail.order.customer || '未填'} · 台数：{detail.order.towerQty} · 明细：
-                    {items.length} 项
-                    {conflictCount > 0 ? ` · 数量待核对 ${conflictCount} 项` : ''}
+                    单位名称：{detail.order.customer || '未填'} · 数量：{detail.order.towerQty} 台 · 发货日期：
+                    {detail.order.shipDate || '未填'} · 联系电话：{detail.order.contactPhone || '未填'}
+                  </div>
+                  <div className="mt-0.5 text-[12px] text-slate-500">
+                    发货地址：{detail.order.shipAddress || '未填'} · 下单日期：{detail.order.orderDate || '未填'} · 明细：
+                    {items.length} 行{conflictCount > 0 ? ` · 数量待核对 ${conflictCount} 行` : ''}
                   </div>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      setMetaForm(metaOf(detail.order))
+                      setMetaOpen(true)
+                    }}
+                  >
+                    编辑订单信息
+                  </button>
                   <button type="button" className="btn" disabled={busy} onClick={() => void generateDraft()}>
                     {busy ? '生成中…' : '按资料库生成草稿'}
                   </button>
@@ -176,7 +239,7 @@ export default function Purchase(): JSX.Element {
                     disabled={busy || detail.order.status === 'history'}
                     onClick={() => void setStatus(detail.order.id, 'history')}
                   >
-                    存为历史订单
+                    存为历史
                   </button>
                   <button type="button" className="btn" onClick={() => setConfirmDelete(true)}>
                     删除
@@ -187,9 +250,9 @@ export default function Purchase(): JSX.Element {
 
             <div className="card flex min-h-0 flex-1 flex-col overflow-hidden">
               <div className="flex shrink-0 items-center justify-between border-b border-line px-3 py-2">
-                <span className="text-[13px] font-medium text-slate-800">采购明细</span>
+                <span className="text-[13px] font-medium text-slate-800">冷却塔订单配置表</span>
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-slate-400">数量可直接改，来源标注这行是怎么来的</span>
+                  <span className="text-[11px] text-slate-400">数量可直接改；来源标这行怎么来的</span>
                   <button
                     type="button"
                     className="btn h-7 px-2 text-[12px]"
@@ -204,62 +267,103 @@ export default function Purchase(): JSX.Element {
               </div>
 
               <div className="min-h-0 flex-1 overflow-auto">
-                {items.length === 0 ? (
-                  <div className="px-4 py-12 text-center text-[12px] text-slate-400">
-                    这个订单还没有明细。点「按资料库生成草稿」按 {detail.order.model} 的标准用量铺一遍。
-                  </div>
-                ) : (
-                  <table className="w-full border-collapse">
-                    <thead className="sticky top-0 z-10">
-                      <tr>
-                        <th className="th w-[46px]">序号</th>
-                        <th className="th w-[84px]">类别</th>
-                        <th className="th">名称</th>
-                        <th className="th w-[160px]">规格</th>
-                        <th className="th w-[54px]">单位</th>
-                        <th className="th w-[92px]">数量</th>
-                        <th className="th w-[80px]">来源</th>
-                        <th className="th">备注</th>
-                        <th className="th w-[52px]">操作</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {items.map((item, index) => (
-                        <tr key={item.id} className={item.conflict ? 'bg-[#fff7f6]' : undefined}>
-                          <td className="td text-slate-400">{index + 1}</td>
-                          <td className="td">{item.category}</td>
-                          <td className="td">{item.name}</td>
-                          <td className="td">{item.spec}</td>
-                          <td className="td">{item.unit || '件'}</td>
-                          <td className="td">
-                            <QtyInput item={item} onCommit={(qty) => void updateQty(item.id, qty)} />
+                <table className="w-full border-collapse">
+                  <thead className="sticky top-0 z-10">
+                    <tr>
+                      <th className="th w-[48px] text-center">序号</th>
+                      <th className="th w-[92px]">组件名称</th>
+                      <th className="th">型号规格</th>
+                      <th className="th w-[96px] text-center">数量</th>
+                      <th className="th">备注</th>
+                      <th className="th w-[76px] text-center">来源</th>
+                      <th className="th w-[52px] text-center">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {groups.map((group) =>
+                      group.items.length === 0 ? (
+                        <tr key={group.category}>
+                          <td className="td text-center text-slate-400">{group.index}</td>
+                          <td className="td text-slate-600">{group.category}</td>
+                          <td className="td text-slate-400" colSpan={2}>
+                            未填
                           </td>
-                          <td className="td">
-                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500">
-                              {SOURCE_LABEL[item.sourceKind]}
-                            </span>
-                          </td>
-                          <td className="td">
-                            {item.conflict ? (
-                              <span className="text-[11px] text-[#c0392b]">{item.conflict}</span>
-                            ) : (
-                              <span className="text-[11px] text-slate-400">{item.note || item.evidence || '—'}</span>
-                            )}
-                          </td>
-                          <td className="td">
+                          <td className="td text-slate-400">—</td>
+                          <td className="td" />
+                          <td className="td text-center">
                             <button
                               type="button"
-                              className="text-[11px] text-slate-400 hover:text-[#c0392b]"
-                              onClick={() => void removeItem(item.id)}
+                              className="text-[11px] text-brand hover:underline"
+                              onClick={() => {
+                                setItemForm({ ...EMPTY_FORM, category: group.category })
+                                setItemOpen(true)
+                              }}
                             >
-                              删除
+                              添加
                             </button>
                           </td>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
+                      ) : (
+                        group.items.map((item, idx) => (
+                          <tr key={item.id} className={item.conflict ? 'bg-[#fff7f6]' : undefined}>
+                            {idx === 0 ? (
+                              <>
+                                <td className="td text-center text-slate-500" rowSpan={group.items.length}>
+                                  {group.index}
+                                </td>
+                                <td className="td text-slate-700" rowSpan={group.items.length}>
+                                  {group.category}
+                                </td>
+                              </>
+                            ) : null}
+                            <td className="td">{item.spec || item.name || '—'}</td>
+                            <td className="td text-center">
+                              <QtyInput item={item} onCommit={(qty) => void updateQty(item.id, qty)} />
+                            </td>
+                            <td className="td">
+                              {item.conflict ? (
+                                <span className="text-[11px] text-[#c0392b]">{item.conflict}</span>
+                              ) : item.note ? (
+                                <span className="text-[11px] text-slate-500">{item.note}</span>
+                              ) : (
+                                <span className="text-[11px] text-slate-300">—</span>
+                              )}
+                            </td>
+                            <td className="td text-center">
+                              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500">
+                                {SOURCE_LABEL[item.sourceKind]}
+                              </span>
+                            </td>
+                            <td className="td text-center">
+                              <button
+                                type="button"
+                                className="text-[11px] text-slate-400 hover:text-[#c0392b]"
+                                onClick={() => void removeItem(item.id)}
+                              >
+                                删除
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )
+                    )}
+                    <tr className="bg-[#fafbfc]">
+                      <td className="td" colSpan={2}>
+                        合计
+                      </td>
+                      <td className="td text-slate-500">
+                        13 组 · {items.length} 行 · 共 {items.reduce((sum, item) => sum + item.qty, 0)} 件
+                      </td>
+                      <td className="td" colSpan={4} />
+                    </tr>
+                    <tr>
+                      <td className="td text-center text-slate-500">备注</td>
+                      <td className="td text-slate-700" colSpan={6}>
+                        {detail.order.note || <span className="text-slate-300">未填（点右上「编辑订单信息」可写）</span>}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
             </div>
 
@@ -275,7 +379,7 @@ export default function Purchase(): JSX.Element {
                 <span className="text-[11px] text-slate-400">{materialOpen ? '收起' : '展开'}</span>
               </button>
               {materialOpen ? (
-                <div className="max-h-[220px] overflow-auto border-t border-line">
+                <div className="max-h-[200px] overflow-auto border-t border-line">
                   <div className="sticky top-0 z-10 border-b border-line bg-white px-3 py-2">
                     <input
                       className="input h-7"
@@ -292,22 +396,20 @@ export default function Purchase(): JSX.Element {
                     <table className="w-full border-collapse">
                       <thead>
                         <tr>
-                          <th className="th w-[84px]">类别</th>
+                          <th className="th w-[92px]">组件</th>
                           <th className="th w-[170px]">规格</th>
                           <th className="th">名称</th>
-                          <th className="th w-[96px]">单台用量</th>
-                          <th className="th w-[56px]">单位</th>
+                          <th className="th w-[96px] text-center">单台用量</th>
                           <th className="th w-[110px]">来源</th>
                         </tr>
                       </thead>
                       <tbody>
                         {filteredMaterials.map((material) => (
                           <tr key={material.id}>
-                            <td className="td">{material.category}</td>
+                            <td className="td">{normCategory(material.category)}</td>
                             <td className="td">{material.spec}</td>
                             <td className="td">{material.name}</td>
-                            <td className="td">{material.qtyPerTower ?? '—'}</td>
-                            <td className="td">{material.unit || '件'}</td>
+                            <td className="td text-center">{material.qtyPerTower ?? '—'}</td>
                             <td className="td text-slate-400">{material.source || '—'}</td>
                           </tr>
                         ))}
@@ -365,7 +467,7 @@ export default function Purchase(): JSX.Element {
             </p>
           </div>
           <div>
-            <label className="label">客户 / 项目</label>
+            <label className="label">单位名称</label>
             <input
               className="input"
               placeholder="聚利泰合国际贸易有限公司"
@@ -374,7 +476,7 @@ export default function Purchase(): JSX.Element {
             />
           </div>
           <div>
-            <label className="label">台数</label>
+            <label className="label">数量（台）</label>
             <input
               className="input w-[120px]"
               inputMode="numeric"
@@ -383,6 +485,104 @@ export default function Purchase(): JSX.Element {
             />
           </div>
         </div>
+      </Modal>
+
+      <Modal
+        open={metaOpen}
+        title="订单信息"
+        width={520}
+        onClose={() => setMetaOpen(false)}
+        footer={
+          <>
+            <button type="button" className="btn" onClick={() => setMetaOpen(false)}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => {
+                if (metaForm) {
+                  void updateMeta({
+                    customer: metaForm.customer.trim() || null,
+                    towerQty: Number(metaForm.towerQty) || 1,
+                    shipDate: metaForm.shipDate.trim() || null,
+                    shipAddress: metaForm.shipAddress.trim() || null,
+                    contactPhone: metaForm.contactPhone.trim() || null,
+                    orderDate: metaForm.orderDate.trim() || null,
+                    note: metaForm.note.trim() || null
+                  })
+                }
+                setMetaOpen(false)
+              }}
+            >
+              保存
+            </button>
+          </>
+        }
+      >
+        {metaForm ? (
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="label">单位名称</label>
+              <input
+                className="input"
+                value={metaForm.customer}
+                onChange={(event) => setMetaForm((prev) => (prev ? { ...prev, customer: event.target.value } : prev))}
+              />
+            </div>
+            <div>
+              <label className="label">数量（台）</label>
+              <input
+                className="input"
+                inputMode="numeric"
+                value={metaForm.towerQty}
+                onChange={(event) => setMetaForm((prev) => (prev ? { ...prev, towerQty: event.target.value } : prev))}
+              />
+            </div>
+            <div>
+              <label className="label">发货日期</label>
+              <input
+                className="input"
+                placeholder="2026-12-20"
+                value={metaForm.shipDate}
+                onChange={(event) => setMetaForm((prev) => (prev ? { ...prev, shipDate: event.target.value } : prev))}
+              />
+            </div>
+            <div>
+              <label className="label">下单日期</label>
+              <input
+                className="input"
+                placeholder="2026-12-05"
+                value={metaForm.orderDate}
+                onChange={(event) => setMetaForm((prev) => (prev ? { ...prev, orderDate: event.target.value } : prev))}
+              />
+            </div>
+            <div className="col-span-2">
+              <label className="label">发货地址</label>
+              <input
+                className="input"
+                value={metaForm.shipAddress}
+                onChange={(event) => setMetaForm((prev) => (prev ? { ...prev, shipAddress: event.target.value } : prev))}
+              />
+            </div>
+            <div>
+              <label className="label">联系电话</label>
+              <input
+                className="input"
+                value={metaForm.contactPhone}
+                onChange={(event) => setMetaForm((prev) => (prev ? { ...prev, contactPhone: event.target.value } : prev))}
+              />
+            </div>
+            <div className="col-span-2">
+              <label className="label">备注（对应模板最后一行备注）</label>
+              <textarea
+                className="input h-20 py-1.5"
+                value={metaForm.note}
+                onChange={(event) => setMetaForm((prev) => (prev ? { ...prev, note: event.target.value } : prev))}
+              />
+            </div>
+          </div>
+        ) : null}
       </Modal>
 
       <Modal
@@ -402,12 +602,13 @@ export default function Purchase(): JSX.Element {
               onClick={() => {
                 const spec = itemForm.spec.trim()
                 void addItem({
-                  category: itemForm.category.trim() || '其他',
-                  name: itemForm.name.trim() || `${itemForm.category} ${spec}`,
+                  category: itemForm.category,
+                  name: `${itemForm.category} ${spec}`,
                   spec,
-                  unit: itemForm.unit.trim() || '件',
+                  unit: '件',
                   qty: Number(itemForm.qty) || 0,
-                  sourceKind: 'manual'
+                  sourceKind: 'manual',
+                  note: itemForm.note.trim() || undefined
                 })
                 setItemOpen(false)
               }}
@@ -419,36 +620,26 @@ export default function Purchase(): JSX.Element {
       >
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="label">类别</label>
-            <input
+            <label className="label">组件名称</label>
+            <select
               className="input"
               value={itemForm.category}
               onChange={(event) => setItemForm((prev) => ({ ...prev, category: event.target.value }))}
-            />
+            >
+              {CATEGORY_ORDER.map((category) => (
+                <option key={category} value={category}>
+                  {category}
+                </option>
+              ))}
+            </select>
           </div>
           <div>
-            <label className="label">规格</label>
+            <label className="label">型号规格</label>
             <input
               className="input"
               placeholder="3000*1250*1.8"
               value={itemForm.spec}
               onChange={(event) => setItemForm((prev) => ({ ...prev, spec: event.target.value }))}
-            />
-          </div>
-          <div className="col-span-2">
-            <label className="label">名称（可不填，自动用「类别 + 规格」）</label>
-            <input
-              className="input"
-              value={itemForm.name}
-              onChange={(event) => setItemForm((prev) => ({ ...prev, name: event.target.value }))}
-            />
-          </div>
-          <div>
-            <label className="label">单位</label>
-            <input
-              className="input"
-              value={itemForm.unit}
-              onChange={(event) => setItemForm((prev) => ({ ...prev, unit: event.target.value }))}
             />
           </div>
           <div>
@@ -458,6 +649,14 @@ export default function Purchase(): JSX.Element {
               inputMode="numeric"
               value={itemForm.qty}
               onChange={(event) => setItemForm((prev) => ({ ...prev, qty: event.target.value }))}
+            />
+          </div>
+          <div>
+            <label className="label">备注</label>
+            <input
+              className="input"
+              value={itemForm.note}
+              onChange={(event) => setItemForm((prev) => ({ ...prev, note: event.target.value }))}
             />
           </div>
         </div>
@@ -502,7 +701,7 @@ function QtyInput({ item, onCommit }: { item: PurchaseItem; onCommit: (qty: numb
 
   return (
     <input
-      className="input h-7 w-[76px] text-right"
+      className="input h-7 w-[76px] text-center"
       inputMode="numeric"
       value={shown}
       onFocus={() => {

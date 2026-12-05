@@ -68,6 +68,7 @@ export const CHANNELS = {
     create: 'purchase:create',
     remove: 'purchase:remove',
     setStatus: 'purchase:setStatus',
+    updateMeta: 'purchase:updateMeta',
     addItem: 'purchase:addItem',
     updateItem: 'purchase:updateItem',
     removeItem: 'purchase:removeItem',

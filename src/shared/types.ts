@@ -309,9 +309,24 @@ export interface PurchaseOrder {
   status: PurchaseStatus
   sourceFiles: string[]
   note: string | null
+  shipDate: string | null
+  shipAddress: string | null
+  contactPhone: string | null
+  orderDate: string | null
   createdAt: string
   updatedAt: string
   itemCount: number
+}
+
+export interface PurchaseMetaPatch {
+  id: string
+  customer?: string | null
+  towerQty?: number
+  note?: string | null
+  shipDate?: string | null
+  shipAddress?: string | null
+  contactPhone?: string | null
+  orderDate?: string | null
 }
 
 export interface PurchaseOrderDetail {
@@ -435,6 +450,7 @@ export interface Api {
     create: (input: PurchaseCreateInput) => Promise<Result<PurchaseOrderDetail>>
     remove: (id: string) => Promise<Result<void>>
     setStatus: (id: string, status: PurchaseStatus) => Promise<Result<PurchaseOrder>>
+    updateMeta: (patch: PurchaseMetaPatch) => Promise<Result<PurchaseOrder>>
     addItem: (input: PurchaseItemInput) => Promise<Result<PurchaseItem>>
     updateItem: (patch: PurchaseItemPatch) => Promise<Result<PurchaseItem>>
     removeItem: (id: string) => Promise<Result<void>>

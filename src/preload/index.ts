@@ -29,6 +29,7 @@ import type {
   PurchaseItem,
   PurchaseItemInput,
   PurchaseItemPatch,
+  PurchaseMetaPatch,
   PurchaseOrder,
   PurchaseOrderDetail,
   PurchaseStatus,
@@ -131,6 +132,7 @@ const api: Api = {
     remove: (id: string) => invoke<void>(CHANNELS.purchase.remove, id),
     setStatus: (id: string, status: PurchaseStatus) =>
       invoke<PurchaseOrder>(CHANNELS.purchase.setStatus, { id, status }),
+    updateMeta: (patch: PurchaseMetaPatch) => invoke<PurchaseOrder>(CHANNELS.purchase.updateMeta, patch),
     addItem: (input: PurchaseItemInput) => invoke<PurchaseItem>(CHANNELS.purchase.addItem, input),
     updateItem: (patch: PurchaseItemPatch) => invoke<PurchaseItem>(CHANNELS.purchase.updateItem, patch),
     removeItem: (id: string) => invoke<void>(CHANNELS.purchase.removeItem, id),

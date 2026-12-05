@@ -9,6 +9,7 @@ import type {
   PurchaseItem,
   PurchaseItemInput,
   PurchaseItemPatch,
+  PurchaseMetaPatch,
   PurchaseOrder,
   PurchaseOrderDetail,
   PurchaseStatus
@@ -39,6 +40,10 @@ interface OrderRow {
   status: string
   source_files: string | null
   note: string | null
+  ship_date: string | null
+  ship_address: string | null
+  contact_phone: string | null
+  order_date: string | null
   created_at: string
   updated_at: string
   item_count: number
@@ -108,6 +113,10 @@ function mapOrder(row: OrderRow): PurchaseOrder {
     status: toStatus(row.status),
     sourceFiles: parseFiles(row.source_files),
     note: row.note,
+    shipDate: row.ship_date,
+    shipAddress: row.ship_address,
+    contactPhone: row.contact_phone,
+    orderDate: row.order_date,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     itemCount: row.item_count
@@ -280,14 +289,37 @@ export function removeOrder(id: string): void {
   db.prepare('DELETE FROM purchase_orders WHERE id = ?').run(id)
 }
 
-export function setOrderStatus(id: string, status: PurchaseStatus): PurchaseOrder {
-  const db = getDb()
+export function setOrderStatus(id: string, status: PurchaseStatus): PurchaseOrder {  const db = getDb()
   db.prepare('UPDATE purchase_orders SET status = ?, updated_at = ? WHERE id = ?').run(
     status,
     new Date().toISOString(),
     id
   )
   const order = getOrder(id)
+  if (!order) throw new Error('订单不存在')
+  return order
+}
+
+export function updateOrderMeta(patch: PurchaseMetaPatch): PurchaseOrder {
+  const db = getDb()
+  const row = db.prepare('SELECT * FROM purchase_orders WHERE id = ?').get(patch.id) as OrderRow | undefined
+  if (!row) throw new Error('订单不存在')
+  db.prepare(
+    `UPDATE purchase_orders SET customer = @customer, tower_qty = @qty, note = @note,
+     ship_date = @shipDate, ship_address = @shipAddress, contact_phone = @phone, order_date = @orderDate,
+     updated_at = @now WHERE id = @id`
+  ).run({
+    id: patch.id,
+    customer: patch.customer === undefined ? row.customer : patch.customer,
+    qty: patch.towerQty ?? row.tower_qty,
+    note: patch.note === undefined ? row.note : patch.note,
+    shipDate: patch.shipDate === undefined ? row.ship_date : patch.shipDate,
+    shipAddress: patch.shipAddress === undefined ? row.ship_address : patch.shipAddress,
+    phone: patch.contactPhone === undefined ? row.contact_phone : patch.contactPhone,
+    orderDate: patch.orderDate === undefined ? row.order_date : patch.orderDate,
+    now: new Date().toISOString()
+  })
+  const order = getOrder(patch.id)
   if (!order) throw new Error('订单不存在')
   return order
 }

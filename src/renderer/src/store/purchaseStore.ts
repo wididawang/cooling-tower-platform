@@ -3,6 +3,7 @@ import type {
   Material,
   PurchaseItem,
   PurchaseItemInput,
+  PurchaseMetaPatch,
   PurchaseOrder,
   PurchaseOrderDetail,
   PurchaseStatus
@@ -22,6 +23,7 @@ interface PurchaseState {
   createOrder: (input: { model: string; customer?: string; towerQty?: number }) => Promise<void>
   removeOrder: (id: string) => Promise<void>
   setStatus: (id: string, status: PurchaseStatus) => Promise<void>
+  updateMeta: (patch: Omit<PurchaseMetaPatch, 'id'>) => Promise<void>
   generateDraft: () => Promise<void>
   updateQty: (itemId: string, qty: number) => Promise<void>
   addItem: (input: Omit<PurchaseItemInput, 'orderId'>) => Promise<void>
@@ -104,6 +106,21 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
     await get().loadOrders()
     await reload(set, id)
     toastSuccess(status === 'confirmed' ? '订单已确认' : status === 'history' ? '已标记为历史订单，可作后续对照' : '已改回草稿')
+  },
+
+  updateMeta: async (patch) => {
+    const id = get().activeId
+    if (!id) return
+    const result = await window.api.purchase.updateMeta({ ...patch, id })
+    if (!result.ok) {
+      toastError(result.error)
+      return
+    }
+    const detail = get().detail
+    if (detail) set({ detail: { ...detail, order: result.data } })
+    const orders = await window.api.purchase.list()
+    if (orders.ok) set({ orders: orders.data })
+    toastSuccess('订单信息已保存')
   },
 
   generateDraft: async () => {

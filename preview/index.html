@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>采购清单 · 冷却塔技术平台</title>
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap" />
+<style>
+:root{
+  --ink:#1b2430;--sub:#5b6672;--line:#e4e2db;--bg:#f5f4f0;--card:#fff;
+  --teal:#0f5c63;--teal-soft:#e7f1f1;--red:#b03a2e;--amber:#8a6d3b;--amber-soft:#fdf6e7;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.55;
+  font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+header{position:sticky;top:0;z-index:10;background:rgba(245,244,240,.94);backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--line);padding:10px 16px;display:flex;align-items:center;gap:10px}
+.mark{width:28px;height:28px;border-radius:8px;flex:none;position:relative;overflow:hidden;
+  background:linear-gradient(135deg,#0d4c55,#2596a0)}
+.mark::before,.mark::after{content:"";position:absolute;left:50%;transform:translateX(-50%);
+  border-radius:50% 50% 40% 40%/60% 60% 40% 40%;background:rgba(255,255,255,.9)}
+.mark::before{width:11px;height:16px;bottom:5px;opacity:.55}
+.mark::after{width:6px;height:10px;bottom:10px}
+.brand b{font-size:14px}
+.brand span{display:block;font-size:11px;color:var(--sub);margin-top:-2px}
+.badge{margin-left:auto;font-size:11px;color:var(--teal);background:var(--teal-soft);
+  border-radius:999px;padding:3px 9px;white-space:nowrap}
+.wrap{padding:12px;max-width:1180px;margin:0 auto}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 10px;-webkit-overflow-scrolling:touch}
+.chip{flex:none;min-width:168px;text-align:left;background:var(--card);border:1px solid var(--line);
+  border-radius:10px;padding:8px 10px;cursor:pointer}
+.chip[aria-selected="true"]{border-color:var(--teal);box-shadow:0 0 0 2px var(--teal-soft)}
+.chip .m{display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px;white-space:nowrap}
+.chip .m em{flex:none;white-space:nowrap;font-style:normal;font-size:10px;font-weight:500;padding:1px 5px;border-radius:4px}
+.chip .c{font-size:11px;color:var(--sub);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip .code{font-size:11px;color:#9aa3ad;margin-top:1px}
+.em-draft{background:#fff4d6;color:#8a6d3b}
+.em-history{background:#eef2f5;color:#4a5763}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 12px 10px;margin-bottom:12px}
+.panel .top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.panel .top b{font-size:16px}
+.panel .top .st{font-size:11px;padding:2px 8px;border-radius:999px}
+.fields{display:grid;grid-template-columns:repeat(2,1fr);gap:2px 14px;margin-top:8px;font-size:12px;color:var(--sub)}
+.fields i{font-style:normal;color:#93a0ac}
+.acts{display:flex;gap:8px;overflow-x:auto;margin-top:10px;padding-bottom:2px}
+.btn{flex:none;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:9px;
+  padding:7px 12px;font-size:12.5px;font-family:inherit;cursor:pointer;white-space:nowrap}
+.btn.primary{background:var(--teal);border-color:var(--teal);color:#fff}
+.btn.ghost{color:var(--sub)}
+.tablecard{margin-top:12px;border:1px solid var(--line);border-radius:14px;background:var(--card);overflow:hidden}
+.tablecard .th{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.tablecard .th b{font-size:13px}
+.tablecard .th span{font-size:11px;color:var(--sub)}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{border-collapse:collapse;min-width:660px;width:100%;font-size:12.5px}
+th,td{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:middle}
+th{background:#faf9f6;color:#3a4652;font-weight:500;font-size:12px;white-space:nowrap}
+td.no{width:40px;text-align:center;color:#33414d;font-weight:600;background:#fbfbf9}
+td.cat{width:74px;font-weight:600;color:#26323d;background:#fbfbf9}
+td.spec{font-family:ui-monospace,Consolas,"Courier New",monospace;font-size:12px}
+td.qty{width:72px;text-align:right;font-weight:600}
+td.src{width:62px;color:var(--sub);font-size:11px;white-space:nowrap}
+td.note{color:var(--sub)}
+td.note.hit{color:var(--red)}
+.empty{color:#a4adb7}
+.add{color:var(--teal);font-size:11px;margin-left:6px;cursor:pointer}
+.total td{background:#faf9f6;font-weight:600}
+.note-row td{background:#fffdf7}
+.tip{margin:10px 0 0;font-size:11.5px;color:var(--sub);line-height:1.6}
+.modal{position:fixed;inset:0;background:rgba(16,22,28,.46);display:none;align-items:flex-end;justify-content:center;z-index:30;padding:0}
+.modal.on{display:flex}
+.sheet{background:#fff;border-radius:16px 16px 0 0;width:100%;max-width:620px;max-height:86vh;overflow:auto;padding:16px 16px 20px}
+.sheet h3{margin:0 0 4px;font-size:16px}
+.sheet p.hint{color:var(--sub);font-size:12px;margin:0 0 12px}
+.kv{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px}
+.kv label{display:block;font-size:11px;color:var(--sub);margin-bottom:3px}
+.kv input{width:100%;border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:13px;font-family:inherit}
+.notice{background:var(--amber-soft);border:1px solid #f0d9a8;color:var(--amber);border-radius:8px;padding:8px 10px;font-size:12px;margin-bottom:10px}
+.file{border:1px solid var(--line);border-radius:10px;padding:9px 10px;margin-bottom:8px}
+.file .h{display:flex;justify-content:space-between;gap:8px;font-size:12px}
+.file .h b{font-weight:500;color:#33414d;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file .h span{color:#9aa3ad;flex:none;font-size:11px}
+.file .r{font-size:11.5px;color:var(--sub);margin-top:3px}
+.file .s{font-size:11px;color:#9aa3ad;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sheet .foot{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
+.toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,10px);background:#1b2430;color:#fff;
+  border-radius:999px;padding:8px 16px;font-size:12px;opacity:0;pointer-events:none;transition:.25s;z-index:40;max-width:88vw}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+@media (max-width:560px){table{min-width:100%}th.src,td.src{display:none}th,td{padding:6px 6px;font-size:11.5px}td.cat{width:58px}td.no{width:32px}td.qty{width:52px}td.spec{font-size:10.5px;white-space:nowrap}td.note{white-space:normal;font-size:11px}.tablecard .th span{display:none}}`nfooter{text-align:center;color:#98a1ab;font-size:11px;padding:6px 12px 30px}
+@media (min-width:900px){
+  .wrap{display:grid;grid-template-columns:290px 1fr;gap:14px;align-items:start}
+  .chips{flex-direction:column;overflow:visible;padding:0}
+  .chip{min-width:0}
+  .right{min-width:0}
+  .fields{grid-template-columns:repeat(3,1fr)}
+  .tablecard{margin-top:12px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="mark"></div>
+  <div class="brand"><b>冷却塔技术平台</b><span>采购清单 · 单机版</span></div>
+  <div class="badge">手机预览版</div>
+</header>
+
+<div class="wrap">
+  <div id="chips" class="chips"></div>
+  <div class="right">
+    <section id="detail" class="panel"></section>
+    <section id="table" class="tablecard"></section>
+    <p class="tip" id="tip"></p>
+  </div>
+</div>
+
+<div class="modal" id="modal">
+  <div class="sheet" id="sheet"></div>
+</div>
+<div class="toast" id="toast"></div>
+<footer>数据取自桌面端真实库：5 张历史配置表 + 1 张演示草稿</footer>
+
+<script>
+const DATA = {"categories":["板件","风机","填料","冷却器","弯头","喷淋水泵","循环水泵","水箱","电控柜","五金件","电加热管","PVC板","进出管径"],"orders":[{"code":"H-500T-JLTH","model":"KBL-500T","customer":"聚利泰合国际贸易有限公司","towerQty":2,"status":"history","shipDate":null,"shipAddress":null,"contactPhone":null,"orderDate":"2026-11-30","note":"外壳及过水管路均为304不锈钢，不含泵组，含风机，喷淋控制柜","items":[{"seq":1,"category":"板件","spec":"3000*1250*1.8","unit":"件","qty":72,"source":"history","note":"304不锈钢","conflict":null},{"seq":2,"category":"板件","spec":"3100*1250*1.8","unit":"件","qty":12,"source":"history","note":null,"conflict":null},{"seq":3,"category":"板件","spec":"3200*1250*1.8","unit":"件","qty":4,"source":"history","note":null,"conflict":null},{"seq":4,"category":"板件","spec":"2800*1220*1","unit":"件","qty":22,"source":"history","note":null,"conflict":null},{"seq":5,"category":"风机","spec":"11#，5.5kw","unit":"件","qty":8,"source":"history","note":"三防铝合金风机","conflict":null},{"seq":6,"category":"填料","spec":"915*1854","unit":"件","qty":1160,"source":"history","note":"A/B面各580","conflict":null},{"seq":7,"category":"冷却器","spec":"5450","unit":"件","qty":624,"source":"history","note":"304不锈钢","conflict":null},{"seq":8,"category":"冷却器","spec":"5350","unit":"件","qty":624,"source":"history","note":null,"conflict":null},{"seq":9,"category":"弯头","spec":"Φ25*76","unit":"件","qty":936,"source":"history","note":null,"conflict":null},{"seq":10,"category":"PVC板","spec":"1047*350mm","unit":"件","qty":48,"source":"history","note":null,"conflict":null},{"seq":11,"category":"进出管径","spec":"设备进水DN200 ，304不锈钢","unit":"件","qty":1,"source":"history","note":null,"conflict":null}]},{"code":"H-400T-JY","model":"KBL-400T","customer":"江阴鑫之东科技有限公司","towerQty":1,"status":"history","shipDate":null,"shipAddress":null,"contactPhone":null,"orderDate":"2026-09-03","note":"冷却器过水管路材质为304不锈钢","items":[{"seq":1,"category":"板件","spec":"2800*1250*1.8","unit":"件","qty":26,"source":"history","note":"镀镁铝锌板（首钢）","conflict":null},{"seq":2,"category":"板件","spec":"3000*1250*1.8","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"seq":3,"category":"板件","spec":"2400*1250*1.8","unit":"件","qty":13,"source":"history","note":null,"conflict":null},{"seq":4,"category":"板件","spec":"2600*1220*1","unit":"件","qty":6,"source":"history","note":null,"conflict":null},{"seq":5,"category":"风机","spec":"11# 4kw","unit":"件","qty":4,"source":"history","note":"三防铝合金风机","conflict":null},{"seq":6,"category":"填料","spec":"915*1648","unit":"件","qty":280,"source":"history","note":"A/B面各140","conflict":null},{"seq":7,"category":"冷却器","spec":"5040","unit":"件","qty":200,"source":"history","note":"304不锈钢","conflict":null},{"seq":8,"category":"冷却器","spec":"4950","unit":"件","qty":200,"source":"history","note":null,"conflict":null},{"seq":9,"category":"弯头","spec":"Φ25*76","unit":"件","qty":300,"source":"history","note":null,"conflict":null},{"seq":10,"category":"喷淋水泵","spec":"东方或永一P=7.5kw,Q=143m³/h,H=10m","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"seq":11,"category":"循环水泵","spec":"东方或永一3台，2用1备P=90kw,Q=160m³/h,H=120m","unit":"件","qty":3,"source":"history","note":null,"conflict":null},{"seq":12,"category":"水箱","spec":"7.5T","unit":"件","qty":1,"source":"history","note":"304不锈钢水箱","conflict":null},{"seq":13,"category":"电控柜","spec":"西门子PLC控制，恒温控制，正泰电器，过载，液位报警，主泵变频(汇川或伟创)，备泵星三角","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"seq":14,"category":"进出管径","spec":"设备进水DN250 ，回水DN300, 304不锈钢","unit":"件","qty":1,"source":"history","note":null,"conflict":null}]},{"code":"H-400T-ZL","model":"KBL-8#（400T）","customer":"上海兆力电炉设备有限公司","towerQty":1,"status":"history","shipDate":null,"shipAddress":null,"contactPhone":null,"orderDate":"2026-10-14","note":"冷却中频炉炉体部分，过水管路304不锈钢，水泵电机二级能效，叶轮不锈钢，控制柜西门子PLC控制，元器件施耐德。","items":[{"seq":1,"category":"板件","spec":"2800*1250*1.8","unit":"件","qty":26,"source":"history","note":"一级镀镁铝锌板","conflict":null},{"seq":2,"category":"板件","spec":"3000*1250*1.8","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"seq":3,"category":"板件","spec":"2400*1250*1.8","unit":"件","qty":13,"source":"history","note":null,"conflict":null},{"seq":4,"category":"板件","spec":"2600*1220*0.8","unit":"件","qty":6,"source":"history","note":null,"conflict":null},{"seq":5,"category":"风机","spec":"11# 4kw","unit":"件","qty":4,"source":"history","note":"三防铝合金风机","conflict":null},{"seq":6,"category":"填料","spec":"915*1648","unit":"件","qty":280,"source":"history","note":"A/B面各140","conflict":null},{"seq":7,"category":"冷却器","spec":"5040","unit":"件","qty":216,"source":"history","note":"304不锈钢","conflict":null},{"seq":8,"category":"冷却器","spec":"4950","unit":"件","qty":216,"source":"history","note":null,"conflict":null},{"seq":9,"category":"弯头","spec":"Φ25*76","unit":"件","qty":324,"source":"history","note":null,"conflict":null},{"seq":10,"category":"喷淋水泵","spec":"7.5kw，143mm³/h，10m","unit":"件","qty":1,"source":"history","note":"电机二级能效","conflict":null},{"seq":11,"category":"循环水泵","spec":"30kw，150mm³/h,44m","unit":"件","qty":3,"source":"history","note":"2用1备，电机二级能效，叶轮不锈钢","conflict":null},{"seq":12,"category":"水箱","spec":"4T","unit":"件","qty":1,"source":"history","note":"（304不锈钢）除顶板外，其余板厚均为2.0mm，水箱上配置低液位、超低液位报警输出","conflict":null},{"seq":13,"category":"电控柜","spec":"西门子PLC控制元器件施耐德","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"seq":14,"category":"PVC板","spec":"1090*310mm","unit":"件","qty":16,"source":"history","note":null,"conflict":null},{"seq":15,"category":"进出管径","spec":"冷却器抱管DN125，设备进水DN200 ，304不锈钢","unit":"件","qty":1,"source":"history","note":null,"conflict":null}]},{"code":"H-300T-FZJC","model":"KBL-300T","customer":"福州景城贸易有限公司","towerQty":1,"status":"history","shipDate":null,"shipAddress":null,"contactPhone":null,"orderDate":"2026-12-04","note":null,"items":[{"seq":1,"category":"板件","spec":"2400*1250*1.8","unit":"件","qty":11,"source":"history","note":"塔体部分和水泵车间有现货，无需采购","conflict":null},{"seq":2,"category":"板件","spec":"2600*1220*1","unit":"件","qty":5,"source":"history","note":null,"conflict":null},{"seq":3,"category":"板件","spec":"2800*1250*1.8","unit":"件","qty":24,"source":"history","note":null,"conflict":null},{"seq":4,"category":"板件","spec":"3000*1250*1.8","unit":"件","qty":3,"source":"history","note":null,"conflict":null},{"seq":5,"category":"填料","spec":"915*1648","unit":"件","qty":280,"source":"history","note":null,"conflict":null},{"seq":6,"category":"冷却器","spec":"5040","unit":"件","qty":150,"source":"history","note":null,"conflict":null},{"seq":7,"category":"冷却器","spec":"4950","unit":"件","qty":150,"source":"history","note":null,"conflict":null},{"seq":8,"category":"弯头","spec":"Φ25*76","unit":"件","qty":225,"source":"history","note":null,"conflict":null},{"seq":9,"category":"PVC板","spec":"1070*310mm","unit":"件","qty":12,"source":"history","note":null,"conflict":null},{"seq":10,"category":"喷淋水泵","spec":"P=5.5KW,Q=217M³/H,H=6M","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"seq":11,"category":"循环水泵","spec":"P=37KW,Q=187M³/H,H=44M","unit":"件","qty":3,"source":"history","note":null,"conflict":null},{"seq":12,"category":"水箱","spec":"3T","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"seq":13,"category":"电控柜","spec":"1台","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"seq":14,"category":"风机","spec":"11# 3KW","unit":"件","qty":4,"source":"history","note":"三防铝合金风机","conflict":null},{"seq":15,"category":"进出管径","spec":"","unit":"件","qty":1,"source":"history","note":null,"conflict":null}]},{"code":"H-400T-JLTH","model":"KBL-400T","customer":"聚利泰合国际贸易有限公司","towerQty":1,"status":"history","shipDate":null,"shipAddress":null,"contactPhone":null,"orderDate":"2026-09-03","note":"冷却器过水管路材质为304不锈钢","items":[{"seq":1,"category":"板件","spec":"2800*1250*1.8","unit":"件","qty":26,"source":"history","note":"304不锈钢板","conflict":null},{"seq":2,"category":"板件","spec":"3000*1250*1.8","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"seq":3,"category":"板件","spec":"2400*1250*1.8","unit":"件","qty":13,"source":"history","note":null,"conflict":null},{"seq":4,"category":"板件","spec":"2600*1220*1","unit":"件","qty":6,"source":"history","note":null,"conflict":null},{"seq":5,"category":"风机","spec":"11# 4kw","unit":"件","qty":4,"source":"history","note":"三防铝合金风机","conflict":null},{"seq":6,"category":"填料","spec":"915*1648","unit":"件","qty":280,"source":"history","note":"A/B面各140","conflict":null},{"seq":7,"category":"冷却器","spec":"5040","unit":"件","qty":200,"source":"history","note":"304不锈钢","conflict":null},{"seq":8,"category":"冷却器","spec":"4950","unit":"件","qty":200,"source":"history","note":null,"conflict":null},{"seq":9,"category":"弯头","spec":"Φ25*76","unit":"件","qty":300,"source":"history","note":null,"conflict":null},{"seq":10,"category":"喷淋水泵","spec":"上海凯泉P=7.5kw,Q=143m³/h,H=10m","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"seq":11,"category":"循环水泵","spec":"上海凯泉3台，2用1备P=45kw,Q=200m³/h,H=50m","unit":"件","qty":3,"source":"history","note":null,"conflict":null},{"seq":12,"category":"水箱","spec":"4T","unit":"件","qty":1,"source":"history","note":"304不锈钢水箱","conflict":null},{"seq":13,"category":"电控柜","spec":"1台","unit":"件","qty":1,"source":"history","note":null,"conflict":null},{"seq":14,"category":"进出管径","spec":"设备进水DN250 ，回水DN300, 304不锈钢","unit":"件","qty":1,"source":"history","note":null,"conflict":null}]}],"draft":{"code":"PO-20261205-02","model":"KBL-400T","customer":null,"towerQty":1,"status":"draft","shipDate":null,"shipAddress":null,"contactPhone":null,"orderDate":"2026-12-05","note":null,"items":[{"category":"板件","spec":"2800*1250*1.8","unit":"件","qty":26,"source":"library","note":"塔型40#","conflict":null,"seq":1},{"category":"板件","spec":"3000*1250*1.8","unit":"件","qty":1,"source":"library","note":"塔型40#","conflict":null,"seq":2},{"category":"板件","spec":"2400*1250*1.8","unit":"件","qty":13,"source":"library","note":"塔型40#","conflict":null,"seq":3},{"category":"板件","spec":"2600*1220*1","unit":"件","qty":6,"source":"library","note":"塔型40#","conflict":null,"seq":4},{"category":"风机","spec":"11# 4KW","unit":"件","qty":4,"source":"library","note":null,"conflict":null,"seq":5},{"category":"填料","spec":"915*1648","unit":"件","qty":260,"source":"library","note":"A/B各130","conflict":"历史：H-400T-JLTH 280；H-400T-JY 280","seq":6},{"category":"冷却器","spec":"Φ25*4950","unit":"件","qty":216,"source":"library","note":null,"conflict":"历史：H-400T-JLTH 200；H-400T-JY 200","seq":7},{"category":"冷却器","spec":"Φ25*5040","unit":"件","qty":216,"source":"library","note":null,"conflict":"历史：H-400T-JLTH 200；H-400T-JY 200","seq":8},{"category":"弯头","spec":"Φ25*76","unit":"件","qty":324,"source":"library","note":null,"conflict":"历史：H-400T-JLTH 300；H-400T-JY 300","seq":9},{"category":"PVC板","spec":"1070*310mm","unit":"件","qty":16,"source":"library","note":null,"conflict":null,"seq":10}]},"analysis":{"model":"KBL-400T","towerQty":1,"customer":"","notes":["多份文件台数不一致：聚利泰合国际贸易有限公司配置表.400T..xlsx → 1 台；炉体冷却400T闭式冷却塔技术协议0304.doc → 3 台，请按实际订单核对"],"files":[{"name":"聚利泰合国际贸易有限公司配置表.400T..xlsx","ext":"XLSX","charCount":908,"model":"KBL-400T","qty":1,"snippet":"| 冷却塔订单配置表 | 型号： | KBL-400T | 数量: | 1台 单位名称：JULITAIHE"},{"name":"炉体冷却400T闭式冷却塔技术协议0304.doc","ext":"DOC","charCount":108431,"model":"KBL-400T","qty":3,"snippet":"冷却3套中频炉炉体部分，选用KBL-400T型 横流式 闭式冷却塔3台（过水管路均为304不锈钢）"}]}};
+
+const state = { index: -1 }
+
+const STATUS = {
+  draft: { label: '草稿', cls: 'em-draft' },
+  confirmed: { label: '已确认', cls: 'em-history' },
+  history: { label: '历史订单', cls: 'em-history' }
+}
+
+function esc(value) {
+  if (value === null || value === undefined || value === '') return ''
+  return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+function orders() {
+  return DATA.orders.concat([DATA.draft])
+}
+
+function renderChips() {
+  const box = document.getElementById('chips')
+  box.innerHTML = orders()
+    .map(function (order, index) {
+      const st = STATUS[order.status] || STATUS.draft
+      const line = (order.customer || '未填单位') + ' · ' + order.towerQty + ' 台 · ' + order.items.length + ' 项'
+      return (
+        '<button class="chip" type="button" data-i="' + index + '" aria-selected="' +
+        (index === state.index ? 'true' : 'false') + '">' +
+        '<div class="m"><span>' + esc(order.model) + '</span><em class="' + st.cls + '">' + st.label + '</em></div>' +
+        '<div class="c">' + esc(line) + '</div>' +
+        '<div class="code">' + esc(order.code) + '</div>' +
+        '</button>'
+      )
+    })
+    .join('')
+}
+
+function field(label, value) {
+  return '<span><i>' + label + '：</i>' + (esc(value) || '未填') + '</span>'
+}
+
+function renderDetail() {
+  const order = orders()[state.index]
+  const st = STATUS[order.status] || STATUS.draft
+  const conflict = order.items.filter(function (item) { return item.conflict }).length
+  const box = document.getElementById('detail')
+  box.innerHTML =
+    '<div class="top"><b>' + esc(order.model) + '</b>' +
+    '<span class="st ' + st.cls + '">' + st.label + '</span>' +
+    '<span style="color:#9aa3ad;font-size:12px">' + esc(order.code) + '</span>' +
+    (conflict ? '<span style="color:var(--red);font-size:11px;margin-left:auto">数量待核对 ' + conflict + ' 行</span>' : '') +
+    '</div>' +
+    '<div class="fields">' +
+    field('单位名称', order.customer) +
+    field('数量', order.towerQty + ' 台') +
+    field('发货日期', order.shipDate) +
+    field('联系电话', order.contactPhone) +
+    field('发货地址', order.shipAddress) +
+    field('下单日期', order.orderDate) +
+    '</div>' +
+    '<div class="acts">' +
+    '<button class="btn" type="button" data-act="analyze">分析合同 / 技术方案</button>' +
+    '<button class="btn primary" type="button" data-act="export">导出 Excel</button>' +
+    '<button class="btn" type="button" data-act="draft">按资料库生成草稿</button>' +
+    '<button class="btn ghost" type="button" data-act="meta">编辑订单信息</button>' +
+    '</div>'
+}
+
+function renderTable() {
+  const order = orders()[state.index]
+  const rows = []
+  DATA.categories.forEach(function (cat, catIndex) {
+    const items = order.items.filter(function (item) { return item.category === cat })
+    const span = Math.max(items.length, 1)
+    if (items.length === 0) {
+      rows.push(
+        '<tr>' +
+        '<td class="no">' + (catIndex + 1) + '</td>' +
+        '<td class="cat">' + cat + '</td>' +
+        '<td class="spec empty" colspan="3">未填<span class="add" data-add="' + cat + '">＋ 添加</span></td>' +
+        '<td class="src">—</td>' +
+        '</tr>'
+      )
+      return
+    }
+    items.forEach(function (item, i) {
+      rows.push(
+        '<tr>' +
+        (i === 0
+          ? '<td class="no" rowspan="' + span + '">' + (catIndex + 1) + '</td><td class="cat" rowspan="' + span + '">' + cat + '</td>'
+          : '') +
+        '<td class="spec">' + esc(item.spec) + '</td>' +
+        '<td class="qty">' + esc(item.qty) + '</td>' +
+        '<td class="note' + (item.conflict ? ' hit' : '') + '">' + (item.conflict ? esc(item.conflict) : esc(item.note) || '—') + '</td>' +
+        '<td class="src">' + (item.source === 'library' ? '资料库' : item.source === 'history' ? '历史' : '手工') + '</td>' +
+        '</tr>'
+      )
+    })
+  })
+  const total = order.items.reduce(function (sum, item) { return sum + Number(item.qty || 0) }, 0)
+  rows.push('<tr class="total"><td colspan="3">合计</td><td class="qty">' + total + '</td><td class="note">—</td><td class="src">—</td></tr>')
+  rows.push(
+    '<tr class="note-row"><td colspan="6"><i style="font-style:normal;color:var(--sub)">备注：</i>' +
+    (esc(order.note) || '<span class="empty">未填</span>') + '</td></tr>'
+  )
+
+  document.getElementById('table').innerHTML =
+    '<div class="th"><b>冷却塔订单配置表</b><span>数量可直接改 · 表格可左右滑动</span></div>' +
+    '<div class="scroll"><table><thead><tr><th>序号</th><th>组件名称</th><th>型号规格</th><th>数量</th><th>备注</th><th class="src">来源</th></tr></thead>' +
+    '<tbody>' + rows.join('') + '</tbody></table></div>'
+
+  document.getElementById('tip').innerHTML =
+    order.status === 'history'
+      ? '这是历史订单：只用来对照，不会被新订单改动。表里的数量就是当初实际下单的数字。'
+      : '草稿来源全是「资料库」：型号取单台标准用量 × 台数。备注里标红的是同型号历史订单的实际数量，只提示、不自动改数。'
+}
+
+function render() {
+  renderChips()
+  renderDetail()
+  renderTable()
+}
+
+function openAnalyze() {
+  const a = DATA.analysis
+  const sheet = document.getElementById('sheet')
+  sheet.innerHTML =
+    '<h3>合同 / 技术方案识别结果</h3>' +
+    '<p class="hint">本地规则，不联网、不接外部模型</p>' +
+    '<div class="kv">' +
+    '<div><label>型号</label><input value="' + esc(a.model) + '" readonly /></div>' +
+    '<div><label>台数</label><input value="' + a.towerQty + '" readonly /></div>' +
+    '<div><label>单位名称</label><input value="（可填）" readonly /></div>' +
+    '</div>' +
+    '<div class="notice">· ' + esc(a.notes[0]) + '</div>' +
+    a.files.map(function (file) {
+      return '<div class="file"><div class="h"><b>' + esc(file.name) + '</b><span>' + file.ext + ' · ' + file.charCount + ' 字</span></div>' +
+        '<div class="r">型号：' + esc(file.model) + ' · 台数：' + file.qty + '</div>' +
+        '<div class="s">「' + esc(file.snippet) + '」</div></div>'
+    }).join('') +
+    '<p class="hint">扫描件、特殊字体 PDF、写法特殊的老文档可能读不全，可以把原件发我解析后再导入。</p>' +
+    '<div class="foot"><button class="btn" type="button" data-close>取消</button>' +
+    '<button class="btn primary" type="button" data-act="create">用这个新建订单并生成草稿</button></div>'
+  document.getElementById('modal').classList.add('on')
+}
+
+let toastTimer = null
+function toast(text) {
+  const el = document.getElementById('toast')
+  el.textContent = text
+  el.classList.add('on')
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(function () { el.classList.remove('on') }, 2200)
+}
+
+/* 交互 */
+document.getElementById('chips').addEventListener('click', function (event) {
+  const chip = event.target.closest('.chip')
+  if (!chip) return
+  state.index = Number(chip.getAttribute('data-i'))
+  render()
+})
+
+document.addEventListener('click', function (event) {
+  const act = event.target.closest('[data-act]')
+  if (act) {
+    const name = act.getAttribute('data-act')
+    if (name === 'analyze') openAnalyze()
+    else if (name === 'export') toast('桌面端点这个会按模板存 xlsx 并自动打开；网页演示不导出文件')
+    else if (name === 'draft') toast('桌面端会按型号重新铺一遍草稿，手工行保留')
+    else if (name === 'meta') toast('桌面端可改单位名称、发货日期、地址、联系电话')
+    else if (name === 'create') {
+      document.getElementById('modal').classList.remove('on')
+      state.index = orders().length - 1
+      render()
+      toast('演示版：见最后一张草稿单')
+    }
+    return
+  }
+  if (event.target.closest('[data-close]')) document.getElementById('modal').classList.remove('on')
+  const add = event.target.closest('[data-add]')
+  if (add) toast('桌面端在这里就地加一行「' + add.getAttribute('data-add') + '」')
+})
+
+document.getElementById('modal').addEventListener('click', function (event) {
+  if (event.target === this) this.classList.remove('on')
+})
+
+state.index = 0
+render()
+state.index = orders().length - 1
+render()
+</script>
+</body>
+</html>

@@ -83,6 +83,13 @@ export default function Workspace(): JSX.Element {
   const loadPage = useWorkspaceStore((state) => state.loadPage)
 
   const [dragCard, setDragCard] = useState<string | null>(null)
+  const [detailCollapsed, setDetailCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('workspaceDetailCollapsed') === '1'
+    } catch {
+      return false
+    }
+  })
   const [collapsed, setCollapsed] = useState<string[]>(() => {
     try {
       const raw = window.localStorage.getItem('workspaceCollapsedCards')
@@ -121,6 +128,10 @@ export default function Workspace(): JSX.Element {
   useEffect(() => {
     window.localStorage.setItem('workspaceCollapsedCards', JSON.stringify(collapsed))
   }, [collapsed])
+
+  useEffect(() => {
+    window.localStorage.setItem('workspaceDetailCollapsed', detailCollapsed ? '1' : '0')
+  }, [detailCollapsed])
 
   const toggleCollapse = (id: string): void => {
     setCollapsed((previous) => (previous.includes(id) ? previous.filter((item) => item !== id) : [...previous, id]))
@@ -212,8 +223,12 @@ export default function Workspace(): JSX.Element {
         </button>
       </div>
 
-      {/* 第一个界面窗口：放大的查询卡片 */}
-      <div className="card shrink-0 px-4 py-3">
+      {/* 第一个界面窗口：大查询窗口 */}
+      <div
+        className={`card flex flex-col overflow-hidden px-4 py-3 ${
+          detailCollapsed ? 'shrink-0' : 'min-h-[300px] flex-[1.7]'
+        }`}
+      >
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[13px] font-medium text-slate-800">查询窗口</span>
           <span className="text-[11px] text-slate-400">输入型号或文件名，从所有卡片里找出对应的文件</span>
@@ -286,72 +301,106 @@ export default function Workspace(): JSX.Element {
           {allWindows && <span className="rounded bg-[#f1f3f5] px-1.5 py-0.5">范围：全部 {list.length} 个卡片</span>}
         </div>
 
-        {page.total > 0 ? (
-          <>
-            <div className="mt-2 max-h-[300px] overflow-auto rounded border border-line">
-                <table className="w-full border-collapse">
-                  <thead className="sticky top-0 z-10">
-                    <tr>
-                      <th className="th">文件名</th>
-                      <th className="th w-[128px]">类型</th>
-                      <th className="th w-[150px]">所在卡片</th>
-                      <th className="th w-[86px]">大小</th>
-                      <th className="th w-[146px]">修改时间</th>
-                      <th className="th w-[176px]">操作</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {page.items.map((file) => (
-                      <tr key={`${file.workspaceId}-${file.id}`} className="even:bg-[#fafbfc] hover:bg-[#f7f9fb]">
-                        <td className="td">
-                          <button
-                            type="button"
-                            className="block max-w-[420px] truncate text-left text-brand hover:underline"
-                            title={file.path}
-                            onClick={() => void openFile(file)}
-                          >
-                            <Highlight text={file.name} keyword={keyword} />
-                          </button>
-                        </td>
-                        <td className="td">
-                          <span className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] ${KIND_BADGE[file.kind]}`}>
-                            {FILE_KIND_LABELS[file.kind]}
-                            {file.ext ? ` · ${file.ext.toUpperCase()}` : ''}
-                          </span>
-                        </td>
-                        <td className="td text-slate-500">
-                          <span className="block max-w-[140px] truncate">{file.workspaceName}</span>
-                        </td>
-                        <td className="td text-slate-500">{formatBytes(file.sizeBytes)}</td>
-                        <td className="td whitespace-nowrap text-slate-500">{formatDateTime(file.modifiedAt)}</td>
-                        <td className="td">
-                          <div className="flex items-center gap-2 whitespace-nowrap text-[12px]">
-                            <button type="button" className="text-brand hover:underline" onClick={() => void openFile(file)}>
-                              打开
-                            </button>
-                            <button
-                              type="button"
-                              className="text-brand hover:underline"
-                              onClick={() => setFileAction({ file, mode: 'modify' })}
-                            >
-                              修改
-                            </button>
-                            <button
-                              type="button"
-                              className="text-[#a83333] hover:underline"
-                              onClick={() => setFileAction({ file, mode: 'delete' })}
-                            >
-                              删除
-                            </button>
-                          </div>
-                        </td>
+        {detailCollapsed ? (
+          <button
+            type="button"
+            className="mt-2 flex shrink-0 items-center gap-2 rounded border border-dashed border-line px-2 py-1.5 text-[11px] text-slate-500 hover:border-brand hover:text-brand"
+            onClick={() => setDetailCollapsed(false)}
+            title="展开文件明细"
+            data-detail-toggle="expand"
+          >
+            <span>文件明细已收起</span>
+            <span className="rounded bg-[#f1f3f5] px-1.5 py-0.5 text-slate-500">
+              {page.total.toLocaleString()} 个文件
+            </span>
+            {kind !== '' && <span>类型：{FILE_KIND_LABELS[kind]}</span>}
+            <span className="ml-auto">展开 ▸</span>
+          </button>
+        ) : (
+          <div className="mt-2 flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-line">
+            <div className="flex shrink-0 items-center gap-2 border-b border-line bg-[#fafbfc] px-2 py-1 text-[11px] text-slate-500">
+              <span className="font-medium text-slate-700">文件明细</span>
+              <span>{page.total.toLocaleString()} 个文件</span>
+              {kind !== '' && <span>类型：{FILE_KIND_LABELS[kind]}</span>}
+              {!allWindows && activeWindow && <span className="truncate">范围：{activeWindow.name}</span>}
+              <button
+                type="button"
+                className="ml-auto rounded px-1 text-[11px] text-slate-500 hover:text-brand"
+                onClick={() => setDetailCollapsed(true)}
+                title="收起文件明细"
+                aria-expanded="true"
+                data-detail-toggle="collapse"
+              >
+                收起 ▾
+              </button>
+            </div>
+
+            {page.total > 0 ? (
+              <>
+                <div className="min-h-0 flex-1 overflow-auto">
+                  <table className="w-full border-collapse">
+                    <thead className="sticky top-0 z-10">
+                      <tr>
+                        <th className="th">文件名</th>
+                        <th className="th w-[128px]">类型</th>
+                        <th className="th w-[150px]">所在卡片</th>
+                        <th className="th w-[86px]">大小</th>
+                        <th className="th w-[146px]">修改时间</th>
+                        <th className="th w-[176px]">操作</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {page.total > page.pageSize && (
-                <div className="mt-1.5 flex items-center gap-2 text-[12px] text-slate-500">
+                    </thead>
+                    <tbody>
+                      {page.items.map((file) => (
+                        <tr key={`${file.workspaceId}-${file.id}`} className="even:bg-[#fafbfc] hover:bg-[#f7f9fb]">
+                          <td className="td">
+                            <button
+                              type="button"
+                              className="block max-w-[420px] truncate text-left text-brand hover:underline"
+                              title={file.path}
+                              onClick={() => void openFile(file)}
+                            >
+                              <Highlight text={file.name} keyword={keyword} />
+                            </button>
+                          </td>
+                          <td className="td">
+                            <span className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] ${KIND_BADGE[file.kind]}`}>
+                              {FILE_KIND_LABELS[file.kind]}
+                              {file.ext ? ` · ${file.ext.toUpperCase()}` : ''}
+                            </span>
+                          </td>
+                          <td className="td text-slate-500">
+                            <span className="block max-w-[140px] truncate">{file.workspaceName}</span>
+                          </td>
+                          <td className="td text-slate-500">{formatBytes(file.sizeBytes)}</td>
+                          <td className="td whitespace-nowrap text-slate-500">{formatDateTime(file.modifiedAt)}</td>
+                          <td className="td">
+                            <div className="flex items-center gap-2 whitespace-nowrap text-[12px]">
+                              <button type="button" className="text-brand hover:underline" onClick={() => void openFile(file)}>
+                                打开
+                              </button>
+                              <button
+                                type="button"
+                                className="text-brand hover:underline"
+                                onClick={() => setFileAction({ file, mode: 'modify' })}
+                              >
+                                修改
+                              </button>
+                              <button
+                                type="button"
+                                className="text-[#a83333] hover:underline"
+                                onClick={() => setFileAction({ file, mode: 'delete' })}
+                              >
+                                删除
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-2 border-t border-line px-2 py-1 text-[12px] text-slate-500">
                   <span>
                     第 {page.page} / {totalPages} 页
                   </span>
@@ -366,14 +415,18 @@ export default function Workspace(): JSX.Element {
                   >
                     下一页
                   </button>
+                  <span className="ml-auto text-[11px] text-slate-400">
+                    每页 {page.pageSize} 条 · 共 {page.total.toLocaleString()} 条
+                  </span>
                 </div>
-              )}
-            </>
-        ) : (
-          <div className="mt-2 text-[12px] text-slate-400">
-            {hasQuery
-              ? '没有匹配的文件，换个写法（如 100t、100吨）或切到“全部卡片”再试'
-              : '这里还没有文件：把资料文件夹拖进下面的卡片，或在卡片里点“选文件夹”。'}
+              </>
+            ) : (
+              <div className="flex min-h-0 flex-1 items-center justify-center px-3 text-center text-[12px] text-slate-400">
+                {hasQuery
+                  ? '没有匹配的文件，换个写法（如 100t、100吨）或切到“全部卡片”再试'
+                  : '这里还没有文件：把资料文件夹拖进下面的卡片，或在卡片里点“选文件夹”。'}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -646,6 +699,7 @@ function WindowCard({
           onClick={onToggle}
           title={collapsed ? '展开这张卡片' : '收起这张卡片'}
           aria-expanded={!collapsed}
+          data-card-toggle="1"
         >
           <span className={`inline-block transition-transform duration-200 ${collapsed ? '-rotate-90' : 'rotate-0'}`}>
             ▾

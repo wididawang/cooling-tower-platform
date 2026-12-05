@@ -16,6 +16,7 @@ export default function Settings(): JSX.Element {
   const [settings, setSettings] = useState<SettingsData | null>(null)
   const [keepInput, setKeepInput] = useState('30')
   const [picking, setPicking] = useState(false)
+  const [pickingLibrary, setPickingLibrary] = useState(false)
   const [savingKeep, setSavingKeep] = useState(false)
 
   const refresh = useCallback(async (): Promise<void> => {
@@ -57,6 +58,28 @@ export default function Settings(): JSX.Element {
     await refresh()
   }
 
+  const pickLibraryRoot = async (): Promise<void> => {
+    setPickingLibrary(true)
+    const picked = await window.api.settings.pickLibraryRoot()
+    if (!picked.ok) {
+      setPickingLibrary(false)
+      toastError(picked.error)
+      return
+    }
+    if (!picked.data) {
+      setPickingLibrary(false)
+      return
+    }
+    const saved = await window.api.settings.set({ libraryRoot: picked.data })
+    setPickingLibrary(false)
+    if (!saved.ok) {
+      toastError(saved.error)
+      return
+    }
+    setSettings(saved.data)
+    toastSuccess('资料库目录已保存，到“资料库”页点重建索引即可')
+  }
+
   const saveBackupKeep = async (): Promise<void> => {
     const keep = Number.parseInt(keepInput, 10)
     if (!Number.isInteger(keep) || keep < 1 || keep > 365) {
@@ -95,6 +118,21 @@ export default function Settings(): JSX.Element {
           </button>
           <span className="text-[12px] text-slate-400">
             新建项目时在这个目录下建 &lt;项目编号&gt; 和 7 个规范子目录；改这里不会搬动已有资料。
+          </span>
+        </div>
+      </div>
+
+      <div className="card px-4 py-3">
+        <div className="mb-2 text-[13px] font-medium text-slate-700">资料库根目录</div>
+        <div className="mb-2 break-all rounded border border-line bg-[#f9fafb] px-3 py-2 font-mono text-[12px] text-slate-700">
+          {settings?.libraryRoot ?? '—'}
+        </div>
+        <div className="flex items-center gap-3">
+          <button type="button" className="btn" disabled={pickingLibrary} onClick={() => void pickLibraryRoot()}>
+            {pickingLibrary ? '选择中…' : '选择文件夹'}
+          </button>
+          <span className="text-[12px] text-slate-400">
+            资料库只索引这里已有的文件，不复制、不搬动；扫描后可按“闭式 / 开式”分类查。
           </span>
         </div>
       </div>

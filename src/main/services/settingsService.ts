@@ -1,7 +1,8 @@
 import { mkdir, rm, writeFile } from 'fs/promises'
+import { existsSync } from 'fs'
 import path from 'path'
 import { app } from 'electron'
-import { DEFAULT_BACKUP_KEEP, DEFAULT_ROOT_DIR } from '../../shared/constants'
+import { DEFAULT_BACKUP_KEEP, DEFAULT_LIBRARY_ROOT, DEFAULT_ROOT_DIR } from '../../shared/constants'
 import type { Settings, SettingsPatch } from '../../shared/types'
 import { getAllSettings, setSetting } from '../repo/settingsRepo'
 import { logger } from '../utils/logger'
@@ -9,6 +10,7 @@ import { AppError } from '../utils/result'
 
 const KEY_ROOT_DIR = 'rootDir'
 const KEY_BACKUP_KEEP = 'backupKeep'
+const KEY_LIBRARY_ROOT = 'libraryRoot'
 
 function parseBackupKeep(stored: string | undefined): number {
   const value = Number.parseInt(stored ?? '', 10)
@@ -19,7 +21,10 @@ export function getSettings(): Settings {
   const stored = getAllSettings()
   const storedRootDir = stored[KEY_ROOT_DIR]?.trim()
   const rootDir = storedRootDir && storedRootDir.length > 0 ? storedRootDir : DEFAULT_ROOT_DIR
-  return { rootDir, backupKeep: parseBackupKeep(stored[KEY_BACKUP_KEEP]) }
+  const storedLibraryRoot = stored[KEY_LIBRARY_ROOT]?.trim()
+  const libraryRoot =
+    storedLibraryRoot && storedLibraryRoot.length > 0 ? storedLibraryRoot : DEFAULT_LIBRARY_ROOT
+  return { rootDir, libraryRoot, backupKeep: parseBackupKeep(stored[KEY_BACKUP_KEEP]) }
 }
 
 /**
@@ -55,6 +60,13 @@ export async function updateSettings(patch: SettingsPatch): Promise<Settings> {
       throw new AppError('备份保留份数需为 1 到 365 之间的整数')
     }
     setSetting(KEY_BACKUP_KEEP, String(patch.backupKeep))
+  }
+  if (patch.libraryRoot !== undefined) {
+    const libraryRoot = patch.libraryRoot.trim()
+    if (!libraryRoot) throw new AppError('资料库目录不能为空')
+    if (!path.isAbsolute(libraryRoot)) throw new AppError('资料库目录必须是绝对路径，例如 G:\\lc')
+    if (!existsSync(libraryRoot)) throw new AppError('该目录不存在，请选择一个已存在的文件夹')
+    setSetting(KEY_LIBRARY_ROOT, libraryRoot)
   }
   return getSettings()
 }

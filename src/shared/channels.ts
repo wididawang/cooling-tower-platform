@@ -28,7 +28,19 @@ export const CHANNELS = {
   settings: {
     get: 'settings:get',
     set: 'settings:set',
-    pickRootDir: 'settings:pickRootDir'
+    pickRootDir: 'settings:pickRootDir',
+    pickLibraryRoot: 'settings:pickLibraryRoot'
+  },
+  library: {
+    scan: 'library:scan',
+    stats: 'library:stats',
+    query: 'library:query',
+    tree: 'library:tree',
+    setCategory: 'library:setCategory',
+    setDirCategory: 'library:setDirCategory',
+    reveal: 'library:reveal',
+    open: 'library:open',
+    exportIndex: 'library:exportIndex'
   }
 } as const
 
@@ -37,3 +49,4 @@ export type ProjectChannel = (typeof CHANNELS.project)[keyof typeof CHANNELS.pro
 export type AttachmentChannel = (typeof CHANNELS.attachment)[keyof typeof CHANNELS.attachment]
 export type DrawingChannel = (typeof CHANNELS.drawing)[keyof typeof CHANNELS.drawing]
 export type SettingsChannel = (typeof CHANNELS.settings)[keyof typeof CHANNELS.settings]
+export type LibraryChannel = (typeof CHANNELS.library)[keyof typeof CHANNELS.library]

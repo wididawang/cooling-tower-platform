@@ -10,6 +10,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { to: '/', label: '仪表盘', end: true },
   { to: '/projects', label: '项目台账' },
+  { to: '/library', label: '资料库' },
   { to: '/parts', label: '板件清单' },
   { to: '/cut-batches', label: '切割批次' },
   { to: '/bom', label: '采购清单' },

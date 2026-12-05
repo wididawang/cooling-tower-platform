@@ -11,6 +11,13 @@ import type {
   Drawing,
   DrawingInput,
   DrawingUpdateInput,
+  LibraryCategory,
+  LibraryDirNode,
+  LibraryExportResult,
+  LibraryPage,
+  LibraryQuery,
+  LibraryScanResult,
+  LibraryStats,
   Project,
   ProjectInput,
   ProjectListQuery,
@@ -56,7 +63,21 @@ const api: Api = {
   settings: {
     get: () => invoke<Settings>(CHANNELS.settings.get),
     set: (patch: SettingsPatch) => invoke<Settings>(CHANNELS.settings.set, { patch }),
-    pickRootDir: () => invoke<string | null>(CHANNELS.settings.pickRootDir)
+    pickRootDir: () => invoke<string | null>(CHANNELS.settings.pickRootDir),
+    pickLibraryRoot: () => invoke<string | null>(CHANNELS.settings.pickLibraryRoot)
+  },
+  library: {
+    scan: () => invoke<LibraryScanResult>(CHANNELS.library.scan),
+    stats: () => invoke<LibraryStats>(CHANNELS.library.stats),
+    query: (query: LibraryQuery) => invoke<LibraryPage>(CHANNELS.library.query, query),
+    tree: (parent: string) => invoke<LibraryDirNode[]>(CHANNELS.library.tree, parent),
+    setCategory: (filePath: string, category: LibraryCategory) =>
+      invoke<LibraryStats>(CHANNELS.library.setCategory, { path: filePath, category }),
+    setDirCategory: (dir: string, category: LibraryCategory) =>
+      invoke<number>(CHANNELS.library.setDirCategory, { dir, category }),
+    reveal: (filePath: string) => invoke<void>(CHANNELS.library.reveal, filePath),
+    open: (filePath: string) => invoke<void>(CHANNELS.library.open, filePath),
+    exportIndex: () => invoke<LibraryExportResult>(CHANNELS.library.exportIndex)
   }
 }
 

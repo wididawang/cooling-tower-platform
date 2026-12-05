@@ -31,7 +31,7 @@ export function registerAppIpc(): void {
   handle(CHANNELS.app.openPath, z.string().trim().min(1, '路径不能为空'), async (absPath): Promise<void> => {
     // 只允许打开平台自己的数据目录、备份目录、项目资料目录，避免被用来打开任意路径
     const target = path.resolve(absPath)
-    const allowedRoots = [getDataDir(), getBackupDir(), getSettings().rootDir]
+    const allowedRoots = [getDataDir(), getBackupDir(), getSettings().rootDir, getSettings().libraryRoot]
     const allowed = allowedRoots.some((root) => isInside(root, target))
     if (!allowed) throw new AppError('只允许打开平台数据目录或项目资料目录')
     try {

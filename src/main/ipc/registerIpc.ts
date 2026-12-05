@@ -7,6 +7,7 @@ import { fail, ok, toErrorMessage } from '../utils/result'
 import { registerAppIpc } from './appIpc'
 import { registerAttachmentIpc } from './attachmentIpc'
 import { registerDrawingIpc } from './drawingIpc'
+import { registerLibraryIpc } from './libraryIpc'
 import { registerProjectIpc } from './projectIpc'
 import { registerSettingsIpc } from './settingsIpc'
 
@@ -39,6 +40,7 @@ export function registerAllIpc(): void {
   registerProjectIpc()
   registerAttachmentIpc()
   registerDrawingIpc()
+  registerLibraryIpc()
   registerSettingsIpc()
   logger.info('IPC 通道注册完成')
 }

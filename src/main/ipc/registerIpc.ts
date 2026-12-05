@@ -9,6 +9,7 @@ import { registerAttachmentIpc } from './attachmentIpc'
 import { registerDrawingIpc } from './drawingIpc'
 import { registerLibraryIpc } from './libraryIpc'
 import { registerProjectIpc } from './projectIpc'
+import { registerPurchaseIpc } from './purchaseIpc'
 import { registerSettingsIpc } from './settingsIpc'
 import { registerWorkspaceIpc } from './workspaceIpc'
 
@@ -42,6 +43,7 @@ export function registerAllIpc(): void {
   registerAttachmentIpc()
   registerDrawingIpc()
   registerLibraryIpc()
+  registerPurchaseIpc()
   registerWorkspaceIpc()
   registerSettingsIpc()
   logger.info('IPC 通道注册完成')

@@ -18,10 +18,20 @@ import type {
   LibraryQuery,
   LibraryScanResult,
   LibraryStats,
+  Material,
+  MaterialQuery,
+  MaterialUpsertInput,
   Project,
   ProjectInput,
   ProjectListQuery,
   ProjectUpdateInput,
+  PurchaseCreateInput,
+  PurchaseItem,
+  PurchaseItemInput,
+  PurchaseItemPatch,
+  PurchaseOrder,
+  PurchaseOrderDetail,
+  PurchaseStatus,
   Result,
   Settings,
   SettingsPatch,
@@ -107,6 +117,24 @@ const api: Api = {
         return []
       }
     }
+  },
+  material: {
+    list: (query?: MaterialQuery) => invoke<Material[]>(CHANNELS.material.list, query),
+    models: () => invoke<string[]>(CHANNELS.material.models),
+    upsert: (input: MaterialUpsertInput) => invoke<Material>(CHANNELS.material.upsert, input),
+    remove: (id: string) => invoke<void>(CHANNELS.material.remove, id)
+  },
+  purchase: {
+    list: () => invoke<PurchaseOrder[]>(CHANNELS.purchase.list),
+    detail: (id: string) => invoke<PurchaseOrderDetail>(CHANNELS.purchase.detail, id),
+    create: (input: PurchaseCreateInput) => invoke<PurchaseOrderDetail>(CHANNELS.purchase.create, input),
+    remove: (id: string) => invoke<void>(CHANNELS.purchase.remove, id),
+    setStatus: (id: string, status: PurchaseStatus) =>
+      invoke<PurchaseOrder>(CHANNELS.purchase.setStatus, { id, status }),
+    addItem: (input: PurchaseItemInput) => invoke<PurchaseItem>(CHANNELS.purchase.addItem, input),
+    updateItem: (patch: PurchaseItemPatch) => invoke<PurchaseItem>(CHANNELS.purchase.updateItem, patch),
+    removeItem: (id: string) => invoke<void>(CHANNELS.purchase.removeItem, id),
+    generateDraft: (id: string) => invoke<PurchaseOrderDetail>(CHANNELS.purchase.generateDraft, id)
   }
 }
 

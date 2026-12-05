@@ -55,6 +55,23 @@ export const CHANNELS = {
     query: 'workspace:query',
     open: 'workspace:open',
     reveal: 'workspace:reveal'
+  },
+  material: {
+    list: 'material:list',
+    models: 'material:models',
+    upsert: 'material:upsert',
+    remove: 'material:remove'
+  },
+  purchase: {
+    list: 'purchase:list',
+    detail: 'purchase:detail',
+    create: 'purchase:create',
+    remove: 'purchase:remove',
+    setStatus: 'purchase:setStatus',
+    addItem: 'purchase:addItem',
+    updateItem: 'purchase:updateItem',
+    removeItem: 'purchase:removeItem',
+    generateDraft: 'purchase:generateDraft'
   }
 } as const
 
@@ -65,3 +82,5 @@ export type DrawingChannel = (typeof CHANNELS.drawing)[keyof typeof CHANNELS.dra
 export type SettingsChannel = (typeof CHANNELS.settings)[keyof typeof CHANNELS.settings]
 export type LibraryChannel = (typeof CHANNELS.library)[keyof typeof CHANNELS.library]
 export type WorkspaceChannel = (typeof CHANNELS.workspace)[keyof typeof CHANNELS.workspace]
+export type MaterialChannel = (typeof CHANNELS.material)[keyof typeof CHANNELS.material]
+export type PurchaseChannel = (typeof CHANNELS.purchase)[keyof typeof CHANNELS.purchase]

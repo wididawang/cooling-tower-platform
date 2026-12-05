@@ -1,0 +1,93 @@
+# 冷却塔技术平台（P0 骨架）
+
+单机 Windows 桌面程序，管理"合同/方案 → 三维建模 → 拆板件/导 CAD → 激光切割 → 采购 → 组装"这条链的主账本。
+
+本期（P0）只做骨架：工程结构、数据库与迁移机制、项目台账（增删改查）、仪表盘、每日自动备份、项目目录规范落地、设置页。板件/切割/采购/组装只放占位页。
+
+## 环境要求
+
+- Windows 10/11 x64
+- Node.js 18 及以上（建议 20 LTS）
+- `better-sqlite3` 是原生模块，`npm install` 结束时会自动为 Electron 重建（postinstall）
+
+### 本机没有 C++ 生成工具时（postinstall 报 "Could not find any Visual Studio installation"）
+
+有两条路，二选一：
+
+1. 装 Visual Studio Build Tools 的“使用 C++ 的桌面开发”工作负载，然后 `npm run rebuild`；
+2. 直接用官方预编译包（不需要编译器），以 Electron 33.4.11 为例：
+
+```bash
+npm install --ignore-scripts
+node node_modules/electron/install.js
+cd node_modules/better-sqlite3
+npx prebuild-install -r electron -t 33.4.11 -a x64
+```
+
+`prebuild-install` 会下载 `better_sqlite3.node` 并放到 `build/Release/`，之后 `npm run dev` 即可正常运行。
+仓库里如果留了 `better_sqlite3.node`，也可以直接手工复制进 `node_modules/better-sqlite3/build/Release/`。
+
+## 命令
+
+```bash
+npm install          # 安装依赖（postinstall 会自动为 Electron 重建原生模块）
+npm run dev          # 开发运行
+npm run typecheck    # 主进程 + 渲染层类型检查
+npm run build        # 编译到 out/
+npm run build:win    # 编译并打 Windows NSIS 安装包，产物在 release/
+```
+
+### 打包时的两个坑
+
+1. electron-builder 会解压 `winCodeSign` 工具包，里面含 macOS 的符号链接，**普通权限下解压会失败**（报 `Cannot create symbolic link`）。用管理员身份运行一次打包命令，或在 Windows 设置里打开“开发者模式”即可，之后就缓存好了。
+2. 首次打包要从 GitHub 下 Electron 运行时和 NSIS 工具，国内容易超时。`electron-builder.yml` 里已把 Electron 运行时指向 npmmirror；NSIS/工具包再补一个环境变量：
+
+```bash
+set ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/
+npm run build:win
+```
+
+## 数据落位
+
+| 内容 | 位置 |
+| --- | --- |
+| 数据库 | `%APPDATA%\CoolingPlatform\data\app.db`（WAL 模式） |
+| 备份 | `%APPDATA%\CoolingPlatform\backups\app-YYYYMMDD-HHmmss.db`（默认保留 30 份） |
+| 日志 | `%APPDATA%\CoolingPlatform\logs\app-YYYY-MM-DD.log` |
+| 项目资料 | 由设置页决定，默认 `D:\冷却塔资料\<项目编号>\` |
+
+项目目录规范（新建项目时自动创建）：
+
+```
+<资料根目录>/<项目编号>/
+ ├─ 01_合同与技术方案/
+ ├─ 02_三维图纸/
+ ├─ 03_拆解清单/
+ ├─ 04_CAD切割文件/
+ ├─ 05_采购清单/
+ ├─ 06_组装记录/
+ └─ 99_归档/
+```
+
+## 代码结构要点
+
+- `src/main` 只处理文件、数据库、系统能力；渲染层不碰 `fs`、不引 `node:`。
+- IPC 通道名集中在 `src/shared/channels.ts`，主进程 / preload / 界面三处共用同一常量。
+- 每个 IPC handler 用 zod 校验入参，统一返回 `{ ok: true, data } | { ok: false, error }`，异常一律在主进程捕获并写日志，不外抛。
+- 迁移：启动时扫描 `src/main/db/migrations/*.sql`，按文件名排序，比对 `schema_migrations` 只执行未执行的版本，可重复启动。
+- 删除项目为软删除（写 `deleted_at`），不会删除磁盘上的任何文件。
+
+## 加功能的固定流程（三件套）
+
+1. `shared/types.ts` 加类型
+2. `main/services/xxx.ts` + `main/ipc/xxx.ts` 加实现与通道
+3. `shared/channels.ts` 加通道常量，`preload/index.ts` 加白名单方法，界面调 `window.api.xxx`
+
+## 已知限制
+
+- P0 的自动/手动备份只包含数据库快照，不包含项目资料目录（`files/`）；启用附件功能后需要把附件目录一并纳入备份。
+- 资料根目录默认 `D:\冷却塔资料`；机器没有 D 盘时，新建项目会自动回退到"文档\冷却塔资料"并在设置页体现。
+
+## 本期明确不做
+
+板件清单 / 切割批次 / 采购清单 / 组装核对的实际功能、Excel 导出、Inventor/CAD 集成、登录权限、云同步、自动更新、项目编号修改。

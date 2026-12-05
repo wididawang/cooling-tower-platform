@@ -1,0 +1,31 @@
+appId: com.kelde.coolingplatform
+productName: 冷却塔技术平台
+directories:
+  buildResources: build
+  output: release
+files:
+  - out/**/*
+  - src/main/db/migrations/*.sql
+  - package.json
+asar: true
+# 国内网络直连 GitHub 常常超时，Electron 运行时改走镜像；离线打包可提前把 zip 放进缓存
+electronDownload:
+  mirror: https://npmmirror.com/mirrors/electron/
+# 原生模块在 npm install 的 postinstall（install-app-deps）阶段已完成 Electron 版本重建，
+# 打包时不再重复重建，避免第二次要求 C++ 工具链；若手动换过 Node 版本请先 npm run rebuild
+npmRebuild: false
+asarUnpack:
+  - '**/node_modules/better-sqlite3/**'
+win:
+  icon: build/icon.ico
+  target:
+    - nsis
+  artifactName: cooling-platform-${version}-setup.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 冷却塔技术平台

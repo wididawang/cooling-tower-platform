@@ -1,0 +1,59 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background-color: #f5f6f8;
+    color: #1f2937;
+    font-family: 'Microsoft YaHei', 'Segoe UI', 'PingFang SC', system-ui, sans-serif;
+    font-size: 13px;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-card border border-line bg-white;
+  }
+
+  .btn {
+    @apply inline-flex h-8 items-center justify-center rounded border border-line bg-white px-3 text-[13px] text-slate-700 hover:border-brand hover:text-brand disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-primary {
+    @apply inline-flex h-8 items-center justify-center rounded border border-brand bg-brand px-3 text-[13px] font-medium text-white hover:bg-[#184c8d] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-danger {
+    @apply inline-flex h-8 items-center justify-center rounded border border-[#c0392b] bg-[#c0392b] px-3 text-[13px] font-medium text-white hover:bg-[#a93226] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .input {
+    @apply h-8 w-full rounded border border-line bg-white px-2 text-[13px] text-slate-800 outline-none placeholder:text-slate-400 focus:border-brand;
+  }
+
+  .label {
+    @apply mb-1 block text-[12px] text-slate-500;
+  }
+
+  .th {
+    @apply border-b border-line bg-[#f2f4f7] px-3 py-2 text-left text-[12px] font-medium text-slate-500;
+  }
+
+  .td {
+    @apply border-b border-[#eef0f3] px-3 py-1.5 text-[12px] text-slate-700;
+  }
+}

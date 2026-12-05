@@ -1,0 +1,12 @@
+import { RouterProvider } from 'react-router-dom'
+import Toast from './components/Toast'
+import { router } from './router'
+
+export default function App(): JSX.Element {
+  return (
+    <>
+      <RouterProvider router={router} />
+      <Toast />
+    </>
+  )
+}

@@ -5,6 +5,8 @@ import type { Result } from '../../shared/types'
 import { logger } from '../utils/logger'
 import { fail, ok, toErrorMessage } from '../utils/result'
 import { registerAppIpc } from './appIpc'
+import { registerAttachmentIpc } from './attachmentIpc'
+import { registerDrawingIpc } from './drawingIpc'
 import { registerProjectIpc } from './projectIpc'
 import { registerSettingsIpc } from './settingsIpc'
 
@@ -35,6 +37,8 @@ export function handle<S extends z.ZodTypeAny, R>(
 export function registerAllIpc(): void {
   registerAppIpc()
   registerProjectIpc()
+  registerAttachmentIpc()
+  registerDrawingIpc()
   registerSettingsIpc()
   logger.info('IPC 通道注册完成')
 }

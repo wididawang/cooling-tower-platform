@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { PROJECT_STATUSES } from '../../../shared/constants'
 import type { Project, ProjectStatus } from '../../../shared/types'
 import EmptyState from '../components/EmptyState'
@@ -44,6 +45,7 @@ function formatDateTime(iso: string): string {
 }
 
 export default function Projects(): JSX.Element {
+  const navigate = useNavigate()
   const items = useProjectStore((state) => state.items)
   const loading = useProjectStore((state) => state.loading)
   const keyword = useProjectStore((state) => state.keyword)
@@ -205,7 +207,15 @@ export default function Projects(): JSX.Element {
             <tbody>
               {items.map((project) => (
                 <tr key={project.id} className="h-9 even:bg-[#fafbfc] hover:bg-[#f7f9fb]">
-                  <td className="td font-mono text-slate-800">{project.code}</td>
+                  <td className="td font-mono text-slate-800">
+                    <button
+                      type="button"
+                      className="text-brand hover:underline"
+                      onClick={() => navigate(`/projects/${project.id}`)}
+                    >
+                      {project.code}
+                    </button>
+                  </td>
                   <td className="td">{project.name}</td>
                   <td className="td">{project.customer ?? '—'}</td>
                   <td className="td">{project.towerType ?? '—'}</td>
@@ -217,6 +227,13 @@ export default function Projects(): JSX.Element {
                   <td className="td text-slate-500">{formatDateTime(project.updatedAt)}</td>
                   <td className="td">
                     <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        className="text-brand hover:underline"
+                        onClick={() => navigate(`/projects/${project.id}`)}
+                      >
+                        详情
+                      </button>
                       <button type="button" className="text-brand hover:underline" onClick={() => openEdit(project)}>
                         编辑
                       </button>

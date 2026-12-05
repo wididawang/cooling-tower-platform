@@ -16,6 +16,12 @@ export function listProjects(query: ProjectListQuery): Project[] {
   return projectRepo.listProjects(query)
 }
 
+export function getProject(id: string): Project {
+  const project = projectRepo.findById(id)
+  if (!project) throw new AppError('项目不存在或已删除')
+  return project
+}
+
 export async function createProject(input: ProjectInput): Promise<Project> {
   const code = input.code.trim()
   const name = input.name.trim()

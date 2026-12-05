@@ -3,7 +3,14 @@ import { CHANNELS } from '../shared/channels'
 import type {
   Api,
   AppInfo,
+  Attachment,
+  AttachmentAddInput,
+  AttachmentCategory,
+  AttachmentRevInput,
   BackupInfo,
+  Drawing,
+  DrawingInput,
+  DrawingUpdateInput,
   Project,
   ProjectInput,
   ProjectListQuery,
@@ -27,9 +34,24 @@ const api: Api = {
   },
   project: {
     list: (query?: ProjectListQuery) => invoke<Project[]>(CHANNELS.project.list, query),
+    get: (id: string) => invoke<Project>(CHANNELS.project.get, id),
     create: (input: ProjectInput) => invoke<Project>(CHANNELS.project.create, input),
     update: (input: ProjectUpdateInput) => invoke<Project>(CHANNELS.project.update, input),
     remove: (id: string) => invoke<void>(CHANNELS.project.remove, id)
+  },
+  attachment: {
+    list: (projectId: string, category?: AttachmentCategory) =>
+      invoke<Attachment[]>(CHANNELS.attachment.list, { projectId, category }),
+    add: (input: AttachmentAddInput) => invoke<Attachment[]>(CHANNELS.attachment.add, input),
+    remove: (id: string) => invoke<Attachment>(CHANNELS.attachment.remove, id),
+    reveal: (id: string) => invoke<void>(CHANNELS.attachment.reveal, id),
+    setRev: (input: AttachmentRevInput) => invoke<Attachment>(CHANNELS.attachment.setRev, input)
+  },
+  drawing: {
+    list: (projectId: string) => invoke<Drawing[]>(CHANNELS.drawing.list, projectId),
+    create: (input: DrawingInput) => invoke<Drawing>(CHANNELS.drawing.create, input),
+    update: (input: DrawingUpdateInput) => invoke<Drawing>(CHANNELS.drawing.update, input),
+    remove: (id: string) => invoke<void>(CHANNELS.drawing.remove, id)
   },
   settings: {
     get: () => invoke<Settings>(CHANNELS.settings.get),

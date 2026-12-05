@@ -47,6 +47,66 @@ export interface ProjectListQuery {
   status?: ProjectStatus
 }
 
+/** 附件分类：决定文件落到项目哪个子目录 */
+export type AttachmentCategory = 'contract' | 'scheme' | 'drawing3d' | 'cad' | 'excel' | 'photo' | 'other'
+
+export interface Attachment {
+  id: string
+  projectId: string
+  category: AttachmentCategory
+  fileName: string
+  /** 相对项目根目录的路径，换机器/换盘符后仍然有效 */
+  relPath: string
+  /** 由主进程按项目根目录拼出来的绝对路径，方便直接打开 */
+  absPath: string
+  ext: string | null
+  sizeBytes: number | null
+  sha256: string | null
+  rev: string | null
+  createdAt: string
+  /** 归档时间，非空表示已从列表移除 */
+  archivedAt: string | null
+}
+
+export interface AttachmentAddInput {
+  projectId: string
+  category: AttachmentCategory
+}
+
+export interface AttachmentRevInput {
+  id: string
+  rev: string | null
+}
+
+export interface Drawing {
+  id: string
+  projectId: string
+  drawingNo: string
+  name: string | null
+  rev: string | null
+  filePath: string | null
+  createdAt: string
+}
+
+export interface DrawingInput {
+  projectId: string
+  drawingNo: string
+  name?: string
+  rev?: string
+  filePath?: string
+}
+
+export interface DrawingPatch {
+  name?: string | null
+  rev?: string | null
+  filePath?: string | null
+}
+
+export interface DrawingUpdateInput {
+  id: string
+  patch: DrawingPatch
+}
+
 export interface AppInfo {
   version: string
   dbPath: string
@@ -77,8 +137,22 @@ export interface Api {
   }
   project: {
     list: (query?: ProjectListQuery) => Promise<Result<Project[]>>
+    get: (id: string) => Promise<Result<Project>>
     create: (input: ProjectInput) => Promise<Result<Project>>
     update: (input: ProjectUpdateInput) => Promise<Result<Project>>
+    remove: (id: string) => Promise<Result<void>>
+  }
+  attachment: {
+    list: (projectId: string, category?: AttachmentCategory) => Promise<Result<Attachment[]>>
+    add: (input: AttachmentAddInput) => Promise<Result<Attachment[]>>
+    remove: (id: string) => Promise<Result<Attachment>>
+    reveal: (id: string) => Promise<Result<void>>
+    setRev: (input: AttachmentRevInput) => Promise<Result<Attachment>>
+  }
+  drawing: {
+    list: (projectId: string) => Promise<Result<Drawing[]>>
+    create: (input: DrawingInput) => Promise<Result<Drawing>>
+    update: (input: DrawingUpdateInput) => Promise<Result<Drawing>>
     remove: (id: string) => Promise<Result<void>>
   }
   settings: {

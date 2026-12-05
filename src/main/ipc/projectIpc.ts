@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { CHANNELS } from '../../shared/channels'
 import { PROJECT_CODE_MAX_LENGTH, PROJECT_CODE_PATTERN } from '../../shared/constants'
 import type { Project } from '../../shared/types'
-import { createProject, listProjects, removeProject, updateProject } from '../services/projectService'
+import { createProject, getProject, listProjects, removeProject, updateProject } from '../services/projectService'
 import { handle } from './registerIpc'
 
 const statusSchema = z.enum(['设计中', '切割中', '组装中', '已交付', '已暂停'])
@@ -45,6 +45,8 @@ const updateSchema = z.object({
 
 export function registerProjectIpc(): void {
   handle(CHANNELS.project.list, listSchema, (query): Project[] => listProjects(query ?? {}))
+
+  handle(CHANNELS.project.get, z.string().min(1, '项目 ID 不能为空'), (id): Project => getProject(id))
 
   handle(CHANNELS.project.create, createSchema, (input): Promise<Project> => createProject(input))
 

@@ -1,4 +1,4 @@
-import type { ProjectStatus } from './types'
+import type { AttachmentCategory, ProjectStatus } from './types'
 
 export const APP_NAME = '冷却塔技术平台'
 
@@ -20,6 +20,45 @@ export const PROJECT_SUB_DIRS: readonly string[] = [
   '06_组装记录',
   '99_归档'
 ]
+
+/** 归档目录：附件"删除"只是移动到这里并按时间戳改名，不真删 */
+export const ARCHIVE_DIR = '99_归档'
+
+/** 附件分类，顺序即界面上的分组顺序 */
+export const ATTACHMENT_CATEGORIES: readonly AttachmentCategory[] = [
+  'contract',
+  'scheme',
+  'drawing3d',
+  'cad',
+  'excel',
+  'photo',
+  'other'
+]
+
+export const ATTACHMENT_CATEGORY_LABELS: Record<AttachmentCategory, string> = {
+  contract: '合同',
+  scheme: '技术方案',
+  drawing3d: '三维图纸',
+  cad: 'CAD 切割文件',
+  excel: '拆解清单',
+  photo: '照片',
+  other: '其它'
+}
+
+/** 分类与项目子目录的固定映射，决定上传的文件落到哪里 */
+export const ATTACHMENT_CATEGORY_DIRS: Record<AttachmentCategory, string> = {
+  contract: '01_合同与技术方案',
+  scheme: '01_合同与技术方案',
+  drawing3d: '02_三维图纸',
+  cad: '04_CAD切割文件',
+  excel: '03_拆解清单',
+  photo: '06_组装记录',
+  other: ARCHIVE_DIR
+}
+
+export function isAttachmentCategory(value: string): value is AttachmentCategory {
+  return ATTACHMENT_CATEGORIES.some((item) => item === value)
+}
 
 export const PROJECT_STATUSES: readonly ProjectStatus[] = [
   '设计中',

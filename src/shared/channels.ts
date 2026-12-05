@@ -7,9 +7,23 @@ export const CHANNELS = {
   },
   project: {
     list: 'project:list',
+    get: 'project:get',
     create: 'project:create',
     update: 'project:update',
     remove: 'project:remove'
+  },
+  attachment: {
+    list: 'attachment:list',
+    add: 'attachment:add',
+    remove: 'attachment:remove',
+    reveal: 'attachment:reveal',
+    setRev: 'attachment:setRev'
+  },
+  drawing: {
+    list: 'drawing:list',
+    create: 'drawing:create',
+    update: 'drawing:update',
+    remove: 'drawing:remove'
   },
   settings: {
     get: 'settings:get',
@@ -20,4 +34,6 @@ export const CHANNELS = {
 
 export type AppChannel = (typeof CHANNELS.app)[keyof typeof CHANNELS.app]
 export type ProjectChannel = (typeof CHANNELS.project)[keyof typeof CHANNELS.project]
+export type AttachmentChannel = (typeof CHANNELS.attachment)[keyof typeof CHANNELS.attachment]
+export type DrawingChannel = (typeof CHANNELS.drawing)[keyof typeof CHANNELS.drawing]
 export type SettingsChannel = (typeof CHANNELS.settings)[keyof typeof CHANNELS.settings]

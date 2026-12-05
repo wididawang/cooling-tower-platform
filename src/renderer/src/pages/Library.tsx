@@ -334,12 +334,12 @@ export default function Library(): JSX.Element {
                   <thead className="sticky top-0 z-10">
                     <tr>
                       <th className="th">文件名</th>
-                      <th className="th w-[130px]">分类</th>
-                      <th className="th w-[60px]">类型</th>
-                      <th className="th w-[80px]">大小</th>
-                      <th className="th w-[120px]">修改时间</th>
+                      <th className="th w-[112px]">分类</th>
+                      <th className="th w-[62px]">类型</th>
+                      <th className="th w-[92px]">大小</th>
+                      <th className="th w-[130px]">修改时间</th>
                       <th className="th">所在目录</th>
-                      <th className="th w-[150px]">操作</th>
+                      <th className="th w-[170px]">操作</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -348,7 +348,7 @@ export default function Library(): JSX.Element {
                         <td className="td">
                           <button
                             type="button"
-                            className="block max-w-[320px] truncate text-left text-brand hover:underline"
+                            className="block max-w-[300px] truncate text-left text-brand hover:underline"
                             title={file.path}
                             onClick={() => void openFile(file)}
                           >
@@ -357,7 +357,7 @@ export default function Library(): JSX.Element {
                         </td>
                         <td className="td">
                           <div className="flex items-center gap-1">
-                            <span className={`rounded px-1.5 py-0.5 text-[11px] ${CATEGORY_BADGE[file.category]}`}>
+                            <span className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] ${CATEGORY_BADGE[file.category]}`}>
                               {LIBRARY_CATEGORY_LABELS[file.category]}
                             </span>
                             {file.categorySource === 'manual' && (
@@ -369,17 +369,17 @@ export default function Library(): JSX.Element {
                         <td className="td text-slate-500">{formatBytes(file.sizeBytes)}</td>
                         <td className="td text-slate-500">{formatDateTime(file.modifiedAt)}</td>
                         <td className="td">
-                          <span className="block max-w-[260px] truncate text-slate-400" title={file.dir}>
+                          <span className="block max-w-[220px] truncate text-slate-400" title={file.dir}>
                             {file.dir.replace(rootPath, '') || '\\'}
                           </span>
                         </td>
                         <td className="td">
-                          <div className="flex items-center gap-2 text-[12px]">
+                          <div className="flex items-center gap-2 whitespace-nowrap text-[12px]">
                             <button type="button" className="text-brand hover:underline" onClick={() => void revealFile(file)}>
                               定位
                             </button>
                             <button type="button" className="text-brand hover:underline" onClick={() => void copyPath(file)}>
-                              复制路径
+                              复制
                             </button>
                             <select
                               className="h-6 rounded border border-line bg-white px-1 text-[11px] text-slate-600"

@@ -22,8 +22,11 @@ interface WorkspaceState {
   select: (id: string) => Promise<void>
   createWindow: () => Promise<void>
   rename: (patch: { name?: string; note?: string | null }) => Promise<void>
+  renameById: (id: string, patch: { name?: string; note?: string | null }) => Promise<void>
   removeWindow: () => Promise<void>
+  removeById: (id: string) => Promise<void>
   addPaths: (paths: string[]) => Promise<void>
+  addPathsTo: (id: string, paths: string[]) => Promise<void>
   pickAndAdd: (mode: 'file' | 'directory') => Promise<void>
   removeRoot: (rootPath: string) => Promise<void>
   rescan: () => Promise<void>
@@ -92,28 +95,42 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   rename: async (patch) => {
     const id = get().activeId
     if (!id) return
+    await get().renameById(id, patch)
+  },
+
+  renameById: async (id, patch) => {
     const result = await window.api.workspace.rename(id, patch)
     if (!result.ok) {
       toastError(result.error)
       return
     }
     await get().loadList()
-    const detail = await window.api.workspace.detail(id)
-    if (detail.ok) set({ detail: detail.data })
+    if (get().activeId === id) {
+      const detail = await window.api.workspace.detail(id)
+      if (detail.ok) set({ detail: detail.data })
+    }
   },
 
   removeWindow: async () => {
     const id = get().activeId
     if (!id) return
+    await get().removeById(id)
+  },
+
+  removeById: async (id) => {
     const result = await window.api.workspace.remove(id)
     if (!result.ok) {
       toastError(result.error)
       return
     }
-    const rest = get().list.filter((item) => item.id !== id)
-    set({ activeId: null, detail: null, page: EMPTY_PAGE })
+    const wasActive = get().activeId === id
+    set({ page: EMPTY_PAGE })
+    if (wasActive) set({ activeId: null, detail: null })
     await get().loadList()
-    if (rest.length > 0) await get().select(rest[0].id)
+    if (wasActive) {
+      const rest = get().list
+      if (rest.length > 0) await get().select(rest[0].id)
+    }
   },
 
   addPaths: async (paths) => {
@@ -128,6 +145,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       await get().loadList()
       set({ activeId: id })
     }
+    await get().addPathsTo(id, paths)
+  },
+
+  addPathsTo: async (id, paths) => {
     set({ busy: true })
     const result = await window.api.workspace.addPaths(id, paths)
     set({ busy: false })
@@ -135,9 +156,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       toastError(result.error)
       return
     }
-    set({ detail: result.data })
     await get().loadList()
-    set({ kind: '' })
+    if (get().activeId === id) set({ detail: result.data })
     await get().loadPage()
   },
 

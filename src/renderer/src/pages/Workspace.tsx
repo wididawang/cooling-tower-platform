@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { FILE_KIND_LABELS, FILE_KINDS, searchKeywordVariants } from '../../../shared/constants'
-import type { FileKind, WorkspaceFile } from '../../../shared/types'
+import type { FileKind, Workspace, WorkspaceFile } from '../../../shared/types'
 import EmptyState from '../components/EmptyState'
 import Modal from '../components/Modal'
 import { useWorkspaceStore } from '../store/workspaceStore'
@@ -47,9 +47,15 @@ function Highlight({ text, keyword }: { text: string; keyword: string }): JSX.El
   )
 }
 
-function baseName(target: string): string {
-  const parts = target.split(/[\\/]/)
-  return parts[parts.length - 1] || target
+interface RenameTarget {
+  id: string
+  name: string
+  note: string
+}
+
+interface FileAction {
+  file: WorkspaceFile
+  mode: 'modify' | 'delete'
 }
 
 export default function Workspace(): JSX.Element {
@@ -64,9 +70,9 @@ export default function Workspace(): JSX.Element {
   const busy = useWorkspaceStore((state) => state.busy)
   const select = useWorkspaceStore((state) => state.select)
   const createWindow = useWorkspaceStore((state) => state.createWindow)
-  const rename = useWorkspaceStore((state) => state.rename)
-  const removeWindow = useWorkspaceStore((state) => state.removeWindow)
-  const addPaths = useWorkspaceStore((state) => state.addPaths)
+  const renameById = useWorkspaceStore((state) => state.renameById)
+  const removeById = useWorkspaceStore((state) => state.removeById)
+  const addPathsTo = useWorkspaceStore((state) => state.addPathsTo)
   const pickAndAdd = useWorkspaceStore((state) => state.pickAndAdd)
   const removeRoot = useWorkspaceStore((state) => state.removeRoot)
   const rescan = useWorkspaceStore((state) => state.rescan)
@@ -76,10 +82,10 @@ export default function Workspace(): JSX.Element {
   const setPage = useWorkspaceStore((state) => state.setPage)
   const loadPage = useWorkspaceStore((state) => state.loadPage)
 
-  const [dragging, setDragging] = useState(false)
-  const [renameOpen, setRenameOpen] = useState(false)
-  const [nameDraft, setNameDraft] = useState('')
-  const [noteDraft, setNoteDraft] = useState('')
+  const [dragCard, setDragCard] = useState<string | null>(null)
+  const [renameTarget, setRenameTarget] = useState<RenameTarget | null>(null)
+  const [sourceTarget, setSourceTarget] = useState<string | null>(null)
+  const [fileAction, setFileAction] = useState<FileAction | null>(null)
 
   useEffect(() => {
     const boot = async (): Promise<void> => {
@@ -103,24 +109,30 @@ export default function Workspace(): JSX.Element {
     return () => window.clearTimeout(timer)
   }, [keyword, kind, allWindows, activeId, loadPage])
 
-  const counts = useMemo(() => {
-    if (!allWindows) return detail?.workspace.byKind ?? null
-    const total = {} as Record<FileKind, number>
-    for (const item of FILE_KINDS) total[item] = 0
+  const totals = useMemo(() => {
+    const all = {} as Record<FileKind, number>
+    for (const item of FILE_KINDS) all[item] = 0
+    let total = 0
     for (const window of list) {
-      for (const item of FILE_KINDS) total[item] += window.byKind[item] ?? 0
+      for (const item of FILE_KINDS) {
+        all[item] += window.byKind[item] ?? 0
+        total += window.byKind[item] ?? 0
+      }
     }
-    return total
-  }, [allWindows, detail, list])
+    return { all, total }
+  }, [list])
 
-  const scopeTotal = useMemo(() => {
-    if (!counts) return 0
-    return FILE_KINDS.reduce((sum, item) => sum + counts[item], 0)
-  }, [counts])
+  const activeWindow = useMemo(() => list.find((item) => item.id === activeId) ?? null, [list, activeId])
 
-  const handleDrop = async (event: React.DragEvent<HTMLDivElement>): Promise<void> => {
+  const focusAnd = async (id: string, action: () => Promise<void>): Promise<void> => {
+    await select(id)
+    await action()
+  }
+
+  const handleCardDrop = async (id: string, event: React.DragEvent<HTMLDivElement>): Promise<void> => {
     event.preventDefault()
-    setDragging(false)
+    event.stopPropagation()
+    setDragCard(null)
     const files = Array.from(event.dataTransfer.files ?? [])
     if (files.length === 0) return
     const paths = window.api.workspace.pathsFromDrop(files)
@@ -128,26 +140,8 @@ export default function Workspace(): JSX.Element {
       toastError('系统没能读出拖入项的路径，请改用“选文件夹”按钮')
       return
     }
-    await addPaths(paths)
-    toastSuccess(`已添加 ${paths.length} 项，并扫描完成`)
-  }
-
-  const openRenameModal = (): void => {
-    if (!detail) return
-    setNameDraft(detail.workspace.name)
-    setNoteDraft(detail.workspace.note ?? '')
-    setRenameOpen(true)
-  }
-
-  const saveRename = async (): Promise<void> => {
-    const name = nameDraft.trim()
-    if (!name) {
-      toastError('窗口名称不能为空')
-      return
-    }
-    await rename({ name, note: noteDraft.trim() === '' ? null : noteDraft.trim() })
-    setRenameOpen(false)
-    toastSuccess('窗口已更新')
+    await addPathsTo(id, paths)
+    toastSuccess(`已加入 ${paths.length} 项并扫描完成`)
   }
 
   const openFile = async (file: WorkspaceFile): Promise<void> => {
@@ -165,334 +159,278 @@ export default function Workspace(): JSX.Element {
     toastSuccess('路径已复制')
   }
 
-  const confirmRemoveWindow = (): void => {
-    if (!detail) return
-    if (!window.confirm(`删除窗口「${detail.workspace.name}」？只删登记记录，G 盘文件不动。`)) return
-    void removeWindow()
+  const confirmFileAction = async (): Promise<void> => {
+    if (!fileAction) return
+    await revealFile(fileAction.file)
+    setFileAction(null)
+  }
+
+  const saveRename = async (): Promise<void> => {
+    if (!renameTarget) return
+    const name = renameTarget.name.trim()
+    if (!name) {
+      toastError('卡片名称不能为空')
+      return
+    }
+    await renameById(renameTarget.id, { name, note: renameTarget.note.trim() || null })
+    setRenameTarget(null)
+    toastSuccess('卡片已更新')
   }
 
   const totalPages = Math.max(1, Math.ceil(page.total / page.pageSize))
-  const showKindList = counts !== null
+  const hasQuery = keyword.trim().length > 0 || kind !== ''
 
   return (
-    <div
-      className="relative flex h-full min-h-0 flex-col gap-3"
-      onDragOver={(event) => {
-        if (event.dataTransfer.types.includes('Files')) {
-          event.preventDefault()
-          setDragging(true)
-        }
-      }}
-      onDragLeave={(event) => {
-        if (event.currentTarget.contains(event.relatedTarget as Node)) return
-        setDragging(false)
-      }}
-      onDrop={(event) => void handleDrop(event)}
-    >
+    <div className="flex h-full min-h-0 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="text-[15px] font-semibold text-slate-800">冷却塔项目文件</h1>
         <span className="text-[11px] text-slate-400">可以查询不同型号的冷却塔的所有文件</span>
-        <div className="ml-auto flex items-center gap-2">
-          <button type="button" className="btn" disabled={busy} onClick={() => void pickAndAdd('directory')}>
-            添加文件夹
-          </button>
-          <button type="button" className="btn-primary" onClick={() => void createWindow()}>
-            新建窗口
-          </button>
-        </div>
+        <span className="ml-auto rounded bg-[#f1f3f5] px-2 py-0.5 text-[11px] text-slate-500">
+          只读：不会改动原文件
+        </span>
+        <button type="button" className="btn-primary" onClick={() => void createWindow()}>
+          新建卡片窗口
+        </button>
       </div>
 
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        {list.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className={`flex shrink-0 items-center gap-2 rounded-md border px-3 py-1.5 text-[12px] ${
-              item.id === activeId
-                ? 'border-brand bg-[#eef4fb] text-brand'
-                : 'border-line text-slate-600 hover:border-brand'
-            }`}
-            onClick={() => void select(item.id)}
-          >
-            <span className="max-w-[180px] truncate">{item.name}</span>
-            <span className={`rounded px-1 text-[11px] ${item.id === activeId ? 'bg-white/70 text-brand' : 'bg-[#f1f3f5] text-slate-500'}`}>
-              {item.fileCount}
+      {/* 第一个界面窗口：放大的查询卡片 */}
+      <div className="card shrink-0 px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[13px] font-medium text-slate-800">查询窗口</span>
+          <span className="text-[11px] text-slate-400">输入型号或文件名，从所有卡片里找出对应的文件</span>
+          <div className="ml-auto flex items-center gap-1">
+            <button
+              type="button"
+              className={`rounded border px-2 py-1 text-[12px] ${
+                allWindows ? 'border-line text-slate-600 hover:border-brand' : 'border-brand bg-[#eef4fb] text-brand'
+              }`}
+              disabled={!activeWindow}
+              onClick={() => setAllWindows(false)}
+            >
+              当前卡片{activeWindow ? `：${activeWindow.name}` : ''}
+            </button>
+            <button
+              type="button"
+              className={`rounded border px-2 py-1 text-[12px] ${
+                allWindows ? 'border-brand bg-[#eef4fb] text-brand' : 'border-line text-slate-600 hover:border-brand'
+              }`}
+              onClick={() => setAllWindows(true)}
+            >
+              全部卡片
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-2 flex items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
+              <svg width="16" height="16" viewBox="0 0 12 12" fill="none">
+                <circle cx="5" cy="5" r="3.6" stroke="currentColor" strokeWidth="1.2" />
+                <path d="M8 8l3 3" stroke="currentColor" strokeWidth="1.2" />
+              </svg>
             </span>
-          </button>
-        ))}
-        {list.length === 0 && <span className="text-[12px] text-slate-400">还没有窗口，先点“新建窗口”</span>}
-      </div>
-
-      {!detail ? (
-        <div className="card min-h-0 flex-1">
-          <EmptyState
-            title="新建一个窗口，把文件拖进来"
-            description="一个窗口放一个型号或一个订单的资料。把 G 盘上的文件夹、Inventor 零件、CAD 图纸、Excel 直接拖进这里，软件只登记路径并分类，不会复制或改动原有文件。"
-            action={
-              <div className="flex gap-2">
-                <button type="button" className="btn-primary" onClick={() => void createWindow()}>
-                  新建窗口
-                </button>
-                <button type="button" className="btn" onClick={() => void pickAndAdd('directory')}>
-                  选文件夹
-                </button>
-              </div>
-            }
-          />
-        </div>
-      ) : (
-        <div className="flex min-h-0 flex-1 gap-3">
-          <div className="card flex w-[268px] shrink-0 flex-col overflow-hidden">
-            <div className="border-b border-line px-3 py-2">
-              <div className="flex items-center gap-1">
-                <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-slate-800" title={detail.workspace.name}>
-                  {detail.workspace.name}
-                </span>
-                <button type="button" className="text-[11px] text-brand hover:underline" onClick={openRenameModal}>
-                  重命名
-                </button>
-                <button type="button" className="text-[11px] text-slate-400 hover:text-[#a83333]" onClick={confirmRemoveWindow}>
-                  删除
-                </button>
-              </div>
-              {detail.workspace.note && (
-                <div className="mt-0.5 text-[11px] leading-relaxed text-slate-400">{detail.workspace.note}</div>
-              )}
-            </div>
-
-            <div className="px-3 py-2">
-              <div
-                className={`rounded-md border border-dashed px-2 py-3 text-center text-[12px] ${
-                  dragging ? 'border-brand bg-[#eef4fb] text-brand' : 'border-line text-slate-400'
-                }`}
-              >
-                {dragging ? '松手就加进来' : '把文件或文件夹拖到这里'}
-                <div className="mt-1 text-[11px]">只登记路径，文件仍在原位置</div>
-              </div>
-              <div className="mt-2 flex gap-2">
-                <button type="button" className="btn h-7 flex-1" disabled={busy} onClick={() => void pickAndAdd('directory')}>
-                  选文件夹
-                </button>
-                <button type="button" className="btn h-7 flex-1" disabled={busy} onClick={() => void pickAndAdd('file')}>
-                  选文件
-                </button>
-              </div>
+            <input
+              className="input h-11 w-full pl-9 text-[14px]"
+              placeholder="输入型号检索，例如 100T、100吨、塔体总装"
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+            />
+            {keyword && (
               <button
                 type="button"
-                className="btn mt-2 h-7 w-full"
-                disabled={busy || detail.roots.length === 0}
-                onClick={() => void rescan()}
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-1 text-[13px] text-slate-400 hover:text-slate-700"
+                onClick={() => setKeyword('')}
               >
-                {busy ? '处理中…' : '重新扫描'}
+                ✕
               </button>
-            </div>
-
-            <div className="min-h-0 flex-1 overflow-auto border-t border-line px-2 py-2">
-              <div className="mb-1 px-1 text-[11px] text-slate-400">已添加的位置（{detail.roots.length}）</div>
-              {detail.roots.length === 0 ? (
-                <div className="px-1 text-[12px] leading-relaxed text-slate-400">还没有文件，拖进来或选个文件夹。</div>
-              ) : (
-                detail.roots.map((root) => (
-                  <div key={root.id} className="group flex items-center gap-1 rounded px-1 py-1 hover:bg-slate-50">
-                    <span className="w-3 shrink-0 text-[10px] text-slate-400">{root.isDir ? '▣' : '▤'}</span>
-                    <span className="min-w-0 flex-1 truncate text-[12px] text-slate-600" title={root.path}>
-                      {baseName(root.path)}
-                    </span>
-                    <button
-                      type="button"
-                      className="shrink-0 text-[11px] text-slate-400 opacity-0 hover:text-[#a83333] group-hover:opacity-100"
-                      onClick={() => void removeRoot(root.path)}
-                    >
-                      移除
-                    </button>
-                  </div>
-                ))
-              )}
-
-              {showKindList && (
-                <>
-                  <div className="mt-3 mb-1 px-1 text-[11px] text-slate-400">按类型拆分</div>
-                  <button
-                    type="button"
-                    className={`flex w-full items-center justify-between rounded px-2 py-1 text-[12px] ${
-                      kind === '' ? 'bg-[#eef4fb] text-brand' : 'text-slate-600 hover:bg-slate-50'
-                    }`}
-                    onClick={() => setKind('')}
-                  >
-                    <span>全部文件</span>
-                    <span className="text-[11px] text-slate-400">{scopeTotal.toLocaleString()}</span>
-                  </button>
-                  {FILE_KINDS.filter((item) => (counts?.[item] ?? 0) > 0).map((item) => (
-                    <button
-                      key={item}
-                      type="button"
-                      className={`flex w-full items-center justify-between rounded px-2 py-1 text-[12px] ${
-                        kind === item ? 'bg-[#eef4fb] text-brand' : 'text-slate-600 hover:bg-slate-50'
-                      }`}
-                      onClick={() => setKind(item)}
-                    >
-                      <span className="flex items-center gap-1.5">
-                        <span className={`rounded px-1 py-0.5 text-[10px] ${KIND_BADGE[item]}`}>{FILE_KIND_LABELS[item]}</span>
-                        {item === 'inventor' && <span className="text-[10px] text-slate-400">ipt/iam/idw</span>}
-                        {item === 'cad' && <span className="text-[10px] text-slate-400">dwg/dxf</span>}
-                        {item === 'sheet' && <span className="text-[10px] text-slate-400">xlsx/xls/csv</span>}
-                      </span>
-                      <span className="text-[11px] text-slate-400">{counts?.[item] ?? 0}</span>
-                    </button>
-                  ))}
-                </>
-              )}
-            </div>
+            )}
           </div>
+          <span className="shrink-0 text-[12px] text-slate-400">
+            {loading ? '检索中…' : hasQuery ? `命中 ${page.total.toLocaleString()} 个文件` : `共 ${page.total.toLocaleString()} 个文件`}
+          </span>
+        </div>
 
-          <div className="card flex min-w-0 flex-1 flex-col overflow-hidden">
-            <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
-              <div className="relative">
-                <input
-                  className="input w-[280px] pl-7"
-                  placeholder="搜型号 / 文件名，如 100T"
-                  value={keyword}
-                  onChange={(event) => setKeyword(event.target.value)}
-                />
-                <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-slate-400">
-                  <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-                    <circle cx="5" cy="5" r="3.6" stroke="currentColor" strokeWidth="1.2" />
-                    <path d="M8 8l3 3" stroke="currentColor" strokeWidth="1.2" />
-                  </svg>
-                </span>
-                {keyword && (
-                  <button
-                    type="button"
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[12px] text-slate-400 hover:text-slate-700"
-                    onClick={() => setKeyword('')}
-                  >
-                    ✕
-                  </button>
-                )}
-              </div>
-              <span className="text-[11px] text-slate-400">100T 同时认 100t / 100-T / 100吨</span>
-              <label className="ml-auto flex cursor-pointer items-center gap-1 text-[12px] text-slate-500">
-                <input
-                  type="checkbox"
-                  checked={allWindows}
-                  onChange={(event) => setAllWindows(event.target.checked)}
-                />
-                搜全部窗口
-              </label>
-              <span className="text-[12px] text-slate-400">
-                {loading ? '检索中…' : `命中 ${page.total.toLocaleString()} 个文件`}
-              </span>
-            </div>
+        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+          <span>100T 同时认 100t / 100-T / 100吨</span>
+          {kind !== '' && (
+            <button
+              type="button"
+              className="rounded bg-[#eef4fb] px-1.5 py-0.5 text-brand"
+              onClick={() => setKind('')}
+            >
+              类型：{FILE_KIND_LABELS[kind]} ✕
+            </button>
+          )}
+          {!allWindows && activeWindow && (
+            <span className="rounded bg-[#f1f3f5] px-1.5 py-0.5">范围：{activeWindow.name}</span>
+          )}
+          {allWindows && <span className="rounded bg-[#f1f3f5] px-1.5 py-0.5">范围：全部 {list.length} 个卡片</span>}
+        </div>
 
-            {page.items.length === 0 ? (
-              <EmptyState
-                title={keyword ? `窗口里没有和「${keyword}」相关的文件` : '这个窗口还没有文件'}
-                description={
-                  keyword
-                    ? '换个型号写法（如 100t、100吨），或勾上“搜全部窗口”再到别的窗口里找。'
-                    : '把冷却塔的资料文件夹拖进左侧，或点“选文件夹”，软件会自动按 Inventor / CAD / 表格分类。'
-                }
-              />
-            ) : (
-              <>
-                <div className="min-h-0 flex-1 overflow-auto">
-                  <table className="w-full border-collapse">
-                    <thead className="sticky top-0 z-10">
-                      <tr>
-                        <th className="th">文件名</th>
-                        <th className="th w-[104px]">类型</th>
-                        {allWindows && <th className="th w-[140px]">窗口</th>}
-                        <th className="th w-[88px]">大小</th>
-                        <th className="th w-[126px]">修改时间</th>
-                        <th className="th">所在目录</th>
-                        <th className="th w-[128px]">操作</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {page.items.map((file) => (
-                        <tr key={`${file.workspaceId}-${file.id}`} className="even:bg-[#fafbfc] hover:bg-[#f7f9fb]">
-                          <td className="td">
+        {page.total > 0 ? (
+          <>
+            <div className="mt-2 max-h-[300px] overflow-auto rounded border border-line">
+                <table className="w-full border-collapse">
+                  <thead className="sticky top-0 z-10">
+                    <tr>
+                      <th className="th">文件名</th>
+                      <th className="th w-[128px]">类型</th>
+                      <th className="th w-[150px]">所在卡片</th>
+                      <th className="th w-[86px]">大小</th>
+                      <th className="th w-[146px]">修改时间</th>
+                      <th className="th w-[176px]">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {page.items.map((file) => (
+                      <tr key={`${file.workspaceId}-${file.id}`} className="even:bg-[#fafbfc] hover:bg-[#f7f9fb]">
+                        <td className="td">
+                          <button
+                            type="button"
+                            className="block max-w-[420px] truncate text-left text-brand hover:underline"
+                            title={file.path}
+                            onClick={() => void openFile(file)}
+                          >
+                            <Highlight text={file.name} keyword={keyword} />
+                          </button>
+                        </td>
+                        <td className="td">
+                          <span className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] ${KIND_BADGE[file.kind]}`}>
+                            {FILE_KIND_LABELS[file.kind]}
+                            {file.ext ? ` · ${file.ext.toUpperCase()}` : ''}
+                          </span>
+                        </td>
+                        <td className="td text-slate-500">
+                          <span className="block max-w-[140px] truncate">{file.workspaceName}</span>
+                        </td>
+                        <td className="td text-slate-500">{formatBytes(file.sizeBytes)}</td>
+                        <td className="td whitespace-nowrap text-slate-500">{formatDateTime(file.modifiedAt)}</td>
+                        <td className="td">
+                          <div className="flex items-center gap-2 whitespace-nowrap text-[12px]">
+                            <button type="button" className="text-brand hover:underline" onClick={() => void openFile(file)}>
+                              打开
+                            </button>
                             <button
                               type="button"
-                              className="block max-w-[300px] truncate text-left text-brand hover:underline"
-                              title={file.path}
-                              onClick={() => void openFile(file)}
+                              className="text-brand hover:underline"
+                              onClick={() => setFileAction({ file, mode: 'modify' })}
                             >
-                              <Highlight text={file.name} keyword={keyword} />
+                              修改
                             </button>
-                          </td>
-                          <td className="td">
-                            <span className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] ${KIND_BADGE[file.kind]}`}>
-                              {FILE_KIND_LABELS[file.kind]}
-                              {file.ext ? ` · ${file.ext.toUpperCase()}` : ''}
-                            </span>
-                          </td>
-                          {allWindows && (
-                            <td className="td">
-                              <span className="block max-w-[130px] truncate text-slate-500" title={file.workspaceName}>
-                                {file.workspaceName}
-                              </span>
-                            </td>
-                          )}
-                          <td className="td text-slate-500">{formatBytes(file.sizeBytes)}</td>
-                          <td className="td text-slate-500">{formatDateTime(file.modifiedAt)}</td>
-                          <td className="td">
-                            <span className="block max-w-[220px] truncate text-slate-400" title={file.dir}>
-                              {baseName(file.dir) || file.dir}                            </span>
-                          </td>
-                          <td className="td">
-                            <div className="flex items-center gap-2 whitespace-nowrap text-[12px]">
-                              <button type="button" className="text-brand hover:underline" onClick={() => void revealFile(file)}>
-                                定位
-                              </button>
-                              <button type="button" className="text-brand hover:underline" onClick={() => void copyPath(file)}>
-                                复制路径
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="flex items-center gap-3 border-t border-line px-3 py-2 text-[12px] text-slate-500">
+                            <button
+                              type="button"
+                              className="text-[#a83333] hover:underline"
+                              onClick={() => setFileAction({ file, mode: 'delete' })}
+                            >
+                              删除
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {page.total > page.pageSize && (
+                <div className="mt-1.5 flex items-center gap-2 text-[12px] text-slate-500">
                   <span>
                     第 {page.page} / {totalPages} 页
                   </span>
-                  <button type="button" className="btn h-7" disabled={page.page <= 1} onClick={() => setPage(page.page - 1)}>
+                  <button type="button" className="btn h-6" disabled={page.page <= 1} onClick={() => setPage(page.page - 1)}>
                     上一页
                   </button>
                   <button
                     type="button"
-                    className="btn h-7"
+                    className="btn h-6"
                     disabled={page.page >= totalPages}
                     onClick={() => setPage(page.page + 1)}
                   >
                     下一页
                   </button>
-                  <span className="ml-auto text-[11px] text-slate-400">点文件名用系统默认程序打开，不会改动文件</span>
                 </div>
-              </>
-            )}
+              )}
+            </>
+        ) : (
+          <div className="mt-2 text-[12px] text-slate-400">
+            {hasQuery
+              ? '没有匹配的文件，换个写法（如 100t、100吨）或切到“全部卡片”再试'
+              : '这里还没有文件：把资料文件夹拖进下面的卡片，或在卡片里点“选文件夹”。'}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
-      {dragging && (
-        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-md border-2 border-dashed border-brand bg-[#eef4fb]/70 text-[13px] text-brand">
-          松手把文件加进「{detail?.workspace.name ?? '新窗口'}」
-        </div>
-      )}
+      {/* 第二个界面窗口：等分的卡片窗口 */}
+      <div className="flex shrink-0 items-center gap-2">
+        <span className="text-[13px] font-medium text-slate-800">项目卡片</span>
+        <span className="text-[11px] text-slate-400">
+          共 {list.length} 个卡片 · {totals.total.toLocaleString()} 个文件，把文件拖进卡片就会自动分类
+        </span>
+      </div>
 
+      <div className="min-h-0 flex-1 overflow-auto">
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-3">
+          {list.map((card) => (
+            <WindowCard
+              key={card.id}
+              card={card}
+              active={card.id === activeId}
+              dragging={dragCard === card.id}
+              busy={busy}
+              onSelect={() => void select(card.id)}
+              onRename={() => setRenameTarget({ id: card.id, name: card.name, note: card.note ?? '' })}
+              onDelete={() => {
+                if (!window.confirm(`删除卡片「${card.name}」？只删登记记录，G 盘文件不动。`)) return
+                void removeById(card.id)
+              }}
+              onOpenSources={() => {
+                setSourceTarget(card.id)
+                if (card.id !== activeId) void select(card.id)
+              }}
+              onPickFolder={() => void focusAnd(card.id, () => pickAndAdd('directory'))}
+              onPickFile={() => void focusAnd(card.id, () => pickAndAdd('file'))}
+              onRescan={() => void focusAnd(card.id, () => rescan())}
+              onDragEnter={() => setDragCard(card.id)}
+              onDragLeave={() => setDragCard((current) => (current === card.id ? null : current))}
+              onDrop={(event) => void handleCardDrop(card.id, event)}
+              onKindClick={(next) => {
+                setKeyword('')
+                setKind(next)
+                setAllWindows(false)
+                void select(card.id)
+              }}
+            />
+          ))}
+
+          <button
+            type="button"
+            className="card flex h-[320px] flex-col items-center justify-center gap-2 border-dashed text-slate-400 hover:border-brand hover:text-brand"
+            onClick={() => void createWindow()}
+          >
+            <span className="text-[26px] leading-none">＋</span>
+            <span className="text-[12px]">新建卡片窗口</span>
+            <span className="text-[11px]">一个卡片放一个型号的资料</span>
+          </button>
+        </div>
+
+        {list.length === 0 && (
+          <div className="mt-3">
+            <EmptyState
+              title="还没有卡片"
+              description="点“新建卡片窗口”建一张，或者直接把 G 盘上的资料文件夹拖进卡片里。软件只登记路径并分类，不改动原文件。"
+            />
+          </div>
+        )}
+      </div>
+
+      {/* 改名 */}
       <Modal
-        open={renameOpen}
-        title="窗口信息"
+        open={renameTarget !== null}
+        title="卡片信息"
         width={460}
-        onClose={() => setRenameOpen(false)}
+        onClose={() => setRenameTarget(null)}
         footer={
           <>
-            <button type="button" className="btn" onClick={() => setRenameOpen(false)}>
+            <button type="button" className="btn" onClick={() => setRenameTarget(null)}>
               取消
             </button>
             <button type="button" className="btn-primary" onClick={() => void saveRename()}>
@@ -503,20 +441,239 @@ export default function Workspace(): JSX.Element {
       >
         <div className="space-y-3">
           <div>
-            <div className="label mb-1">窗口名称</div>
-            <input className="input" value={nameDraft} onChange={(event) => setNameDraft(event.target.value)} placeholder="如：100T 闭式塔" />
+            <div className="label mb-1">卡片名称</div>
+            <input
+              className="input"
+              value={renameTarget?.name ?? ''}
+              onChange={(event) =>
+                setRenameTarget((current) => (current ? { ...current, name: event.target.value } : current))
+              }
+              placeholder="如：100T 闭式塔"
+            />
           </div>
           <div>
             <div className="label mb-1">备注</div>
             <textarea
               className="input h-20 resize-none"
-              value={noteDraft}
-              onChange={(event) => setNoteDraft(event.target.value)}
-              placeholder="如：2026 年安哥拉订单，含图纸和配置单"
+              value={renameTarget?.note ?? ''}
+              onChange={(event) =>
+                setRenameTarget((current) => (current ? { ...current, note: event.target.value } : current))
+              }
+              placeholder="如：2026 年出口项目，含图纸和配置单"
             />
           </div>
         </div>
       </Modal>
+
+      {/* 来源管理 */}
+      <Modal
+        open={sourceTarget !== null}
+        title="卡片里的文件来源"
+        width={520}
+        onClose={() => setSourceTarget(null)}
+        footer={
+          <button type="button" className="btn" onClick={() => setSourceTarget(null)}>
+            关闭
+          </button>
+        }
+      >
+        <div className="space-y-2">
+          <div className="text-[12px] text-slate-400">
+            这些是登记进来的原始路径，文件本身还在原位置。移除只影响卡片统计，不删文件。
+          </div>
+          <div className="space-y-1">
+            {(activeId === sourceTarget ? detail?.roots ?? [] : []).map((root) => (
+              <div key={root.id} className="flex items-center gap-2 rounded border border-line px-2 py-1.5">
+                <span className="text-[11px] text-slate-400">{root.isDir ? '文件夹' : '文件'}</span>
+                <span className="min-w-0 flex-1 truncate text-[12px] text-slate-600" title={root.path}>
+                  {root.path}
+                </span>
+                <button
+                  type="button"
+                  className="text-[11px] text-[#a83333] hover:underline"
+                  onClick={() => void removeRoot(root.path)}
+                >
+                  移除
+                </button>
+              </div>
+            ))}
+            {(activeId === sourceTarget ? detail?.roots.length ?? 0 : 0) === 0 && (
+              <div className="text-[12px] text-slate-400">这个卡片还没有添加来源。</div>
+            )}
+          </div>
+        </div>
+      </Modal>
+
+      {/* 修改 / 删除：只读，确认后跳原目录 */}
+      <Modal
+        open={fileAction !== null}
+        title={fileAction?.mode === 'delete' ? '确认删除这个文件？' : '确认修改这个文件？'}
+        width={470}
+        onClose={() => setFileAction(null)}
+        footer={
+          <>
+            <button type="button" className="btn" onClick={() => setFileAction(null)}>
+              取消
+            </button>
+            <button type="button" className="btn-primary" onClick={() => void confirmFileAction()}>
+              打开原文件目录
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-2 text-[12px] leading-relaxed text-slate-600">
+          <div className="rounded bg-[#fff8e6] px-2 py-1.5 text-[#8a5a00]">
+            本平台对原文件只读：不会替你改内容、改名或删除，也不会改动库里的记录文件本身。
+          </div>
+          <div className="flex items-start gap-2 rounded border border-line px-2 py-1.5">
+            <span className="min-w-0 flex-1 break-all text-slate-500">{fileAction?.file.path}</span>
+            <button
+              type="button"
+              className="shrink-0 text-[11px] text-brand hover:underline"
+              onClick={() => {
+                if (fileAction) void copyPath(fileAction.file)
+              }}
+            >
+              复制路径
+            </button>
+          </div>
+          <div>
+            {fileAction?.mode === 'delete'
+              ? '确认后帮你打开这个文件所在的目录，请在资源管理器里自行删除。'
+              : '确认后帮你打开这个文件所在的目录，请在资源管理器里用对应软件修改。'}
+          </div>
+        </div>
+      </Modal>
+    </div>
+  )
+}
+
+interface WindowCardProps {
+  card: Workspace
+  active: boolean
+  dragging: boolean
+  busy: boolean
+  onSelect: () => void
+  onRename: () => void
+  onDelete: () => void
+  onOpenSources: () => void
+  onPickFolder: () => void
+  onPickFile: () => void
+  onRescan: () => void
+  onDragEnter: () => void
+  onDragLeave: () => void
+  onDrop: (event: React.DragEvent<HTMLDivElement>) => void
+  onKindClick: (kind: FileKind | '') => void
+}
+
+function WindowCard({
+  card,
+  active,
+  dragging,
+  busy,
+  onSelect,
+  onRename,
+  onDelete,
+  onOpenSources,
+  onPickFolder,
+  onPickFile,
+  onRescan,
+  onDragEnter,
+  onDragLeave,
+  onDrop,
+  onKindClick
+}: WindowCardProps): JSX.Element {
+  const kinds = FILE_KINDS.filter((item) => (card.byKind[item] ?? 0) > 0)
+
+  return (
+    <div
+      className={`card group flex h-[320px] flex-col overflow-hidden transition-colors ${
+        dragging ? 'border-brand bg-[#f5f9fe]' : active ? 'border-brand' : ''
+      }`}
+      onDragOver={(event) => {
+        if (event.dataTransfer.types.includes('Files')) {
+          event.preventDefault()
+          onDragEnter()
+        }
+      }}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+    >
+      <div className="flex items-center gap-1 border-b border-line px-2.5 py-1.5">
+        <button type="button" className="min-w-0 flex-1 truncate text-left text-[13px] font-medium text-slate-800" onClick={onSelect} title={card.name}>
+          {card.name}
+        </button>
+        <span className="shrink-0 rounded bg-[#f1f3f5] px-1.5 py-0.5 text-[11px] text-slate-500">{card.fileCount}</span>
+        <button type="button" className="shrink-0 text-[11px] text-slate-400 hover:text-brand" onClick={onRename} title="重命名">
+          ✎
+        </button>
+        <button type="button" className="shrink-0 text-[11px] text-slate-400 hover:text-[#a83333]" onClick={onDelete} title="删除卡片">
+          ✕
+        </button>
+      </div>
+
+      <div className="px-2.5 pt-2">
+        <div
+          className={`rounded border border-dashed px-2 py-1.5 text-center text-[11px] ${
+            dragging ? 'border-brand text-brand' : 'border-line text-slate-400'
+          }`}
+        >
+          {dragging ? '松手就扫描' : '拖文件或文件夹到这里'}
+        </div>
+        <div className="mt-1.5 flex items-center gap-1 text-[11px]">
+          <button type="button" className="btn h-6 flex-1 px-1 text-[11px]" disabled={busy} onClick={onPickFolder}>
+            选文件夹
+          </button>
+          <button type="button" className="btn h-6 flex-1 px-1 text-[11px]" disabled={busy} onClick={onPickFile}>
+            选文件
+          </button>
+          <button type="button" className="btn h-6 px-1.5 text-[11px]" disabled={busy} onClick={onRescan} title="重新扫描">
+            重扫
+          </button>
+          <button type="button" className="btn h-6 px-1.5 text-[11px]" onClick={onOpenSources} title="文件来源">
+            来源
+          </button>
+        </div>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-auto px-2.5 py-2">
+        {card.fileCount === 0 ? (
+          <div className="flex h-full items-center justify-center text-center text-[11px] leading-relaxed text-slate-400">
+            还没有文件。
+            <br />
+            拖一个型号的资料文件夹进来，自动分好类型。
+          </div>
+        ) : (
+          <div className="grid grid-cols-3 gap-1.5">
+            <button
+              type="button"
+              className="rounded border border-line px-1.5 py-1.5 text-left hover:border-brand"
+              onClick={() => onKindClick('')}
+            >
+              <div className="text-[11px] text-slate-400">全部文件</div>
+              <div className="text-[15px] font-semibold text-slate-700">{card.fileCount}</div>
+            </button>
+            {kinds.map((item) => (
+              <button
+                key={item}
+                type="button"
+                className="rounded border border-line px-1.5 py-1.5 text-left hover:border-brand"
+                onClick={() => onKindClick(item)}
+              >
+                <div className="flex items-center gap-1">
+                  <span className={`rounded px-1 py-0.5 text-[10px] ${KIND_BADGE[item]}`}>{FILE_KIND_LABELS[item]}</span>
+                </div>
+                <div className="mt-0.5 text-[15px] font-semibold text-slate-700">{card.byKind[item] ?? 0}</div>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="flex items-center gap-2 border-t border-line px-2.5 py-1 text-[11px] text-slate-400">
+        <span className="truncate">{card.note || '未写备注'}</span>
+        <span className="ml-auto shrink-0">只读</span>
+      </div>
     </div>
   )
 }

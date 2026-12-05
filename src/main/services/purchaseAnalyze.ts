@@ -1,8 +1,13 @@
 import { readFile } from 'fs/promises'
 import path from 'path'
 import zlib from 'zlib'
-import ExcelJS from 'exceljs'
 import type { AnalysisCandidate, AnalysisFileResult } from '../../shared/types'
+
+// exceljs 体积大，按需加载
+function loadExcelJs(): typeof import('exceljs') {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  return require('exceljs') as typeof import('exceljs')
+}
 
 /** docx 解包用 jszip（exceljs 的传递依赖，已提升到顶层 node_modules） */
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -13,6 +18,7 @@ const JSZip = require('jszip') as {
 const MAX_TEXT = 200000
 
 async function readXlsx(file: string): Promise<string> {
+  const ExcelJS = loadExcelJs()
   const wb = new ExcelJS.Workbook()
   await wb.xlsx.readFile(file)
   const parts: string[] = []

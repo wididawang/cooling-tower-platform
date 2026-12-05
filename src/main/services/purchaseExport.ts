@@ -1,7 +1,14 @@
-import ExcelJS from 'exceljs'
+import type ExcelJSType from 'exceljs'
 import type { PurchaseOrderDetail } from '../../shared/types'
 import { getOrderDetail } from '../repo/purchaseRepo'
 import { CATEGORY_ORDER, normalizeCategory } from './purchaseService'
+
+// exceljs 体积大、加载慢，只在真正导出时按需加载，避免拖慢启动
+type ExcelJSModule = typeof import('exceljs')
+function loadExcelJs(): ExcelJSModule {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  return require('exceljs') as ExcelJSModule
+}
 
 const THIN = { style: 'thin' as const, color: { argb: 'FFBFBFBF' } }
 const BORDER = { top: THIN, left: THIN, bottom: THIN, right: THIN }
@@ -10,7 +17,8 @@ const BORDER = { top: THIN, left: THIN, bottom: THIN, right: THIN }
  * 按用户给的「冷却塔订单配置表」模板结构导出 xlsx：
  * 标题、抬头两行、表头、13 个组件分组（序号/组件名纵向合并）、合计、备注、下单日期。
  */
-export async function buildOrderWorkbook(detail: PurchaseOrderDetail): Promise<ExcelJS.Workbook> {
+export async function buildOrderWorkbook(detail: PurchaseOrderDetail): Promise<import('exceljs').Workbook> {
+  const ExcelJS = loadExcelJs()
   const { order, items } = detail
   const wb = new ExcelJS.Workbook()
   const ws = wb.addWorksheet('Sheet1', {
@@ -27,7 +35,7 @@ export async function buildOrderWorkbook(detail: PurchaseOrderDetail): Promise<E
     { width: 34 }
   ]
 
-  const row = (index: number): ExcelJS.Row => ws.getRow(index)
+  const row = (index: number): ExcelJSType.Row => ws.getRow(index)
 
   // 标题
   ws.mergeCells('A1:G1')

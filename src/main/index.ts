@@ -13,6 +13,7 @@ app.setAppUserModelId('com.kelde.coolingplatform')
 
 async function bootstrap(): Promise<void> {
   await app.whenReady()
+  logger.info('应用已就绪，开始初始化')
 
   if (app.isPackaged) {
     Menu.setApplicationMenu(null)
@@ -69,3 +70,4 @@ if (!app.requestSingleInstanceLock()) {
 
   void bootstrap()
 }
+logger.info('进程启动')

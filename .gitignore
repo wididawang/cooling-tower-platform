@@ -7,7 +7,3 @@ dist/
 .idea/
 .DS_Store
 Thumbs.db
-
-# 本地验证脚手架
-harness_*.cjs
-harness_*.js

@@ -83,6 +83,15 @@ export default function Workspace(): JSX.Element {
   const loadPage = useWorkspaceStore((state) => state.loadPage)
 
   const [dragCard, setDragCard] = useState<string | null>(null)
+  const [collapsed, setCollapsed] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('workspaceCollapsedCards')
+      const parsed: unknown = raw ? JSON.parse(raw) : []
+      return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
+    } catch {
+      return []
+    }
+  })
   const [renameTarget, setRenameTarget] = useState<RenameTarget | null>(null)
   const [sourceTarget, setSourceTarget] = useState<string | null>(null)
   const [fileAction, setFileAction] = useState<FileAction | null>(null)
@@ -109,6 +118,14 @@ export default function Workspace(): JSX.Element {
     return () => window.clearTimeout(timer)
   }, [keyword, kind, allWindows, activeId, loadPage])
 
+  useEffect(() => {
+    window.localStorage.setItem('workspaceCollapsedCards', JSON.stringify(collapsed))
+  }, [collapsed])
+
+  const toggleCollapse = (id: string): void => {
+    setCollapsed((previous) => (previous.includes(id) ? previous.filter((item) => item !== id) : [...previous, id]))
+  }
+
   const totals = useMemo(() => {
     const all = {} as Record<FileKind, number>
     for (const item of FILE_KINDS) all[item] = 0
@@ -123,6 +140,7 @@ export default function Workspace(): JSX.Element {
   }, [list])
 
   const activeWindow = useMemo(() => list.find((item) => item.id === activeId) ?? null, [list, activeId])
+  const allCollapsed = list.length > 0 && list.every((item) => collapsed.includes(item.id))
 
   const focusAnd = async (id: string, action: () => Promise<void>): Promise<void> => {
     await select(id)
@@ -141,6 +159,7 @@ export default function Workspace(): JSX.Element {
       return
     }
     await addPathsTo(id, paths)
+    setCollapsed((previous) => previous.filter((item) => item !== id))
     toastSuccess(`已加入 ${paths.length} 项并扫描完成`)
   }
 
@@ -365,15 +384,31 @@ export default function Workspace(): JSX.Element {
         <span className="text-[11px] text-slate-400">
           共 {list.length} 个卡片 · {totals.total.toLocaleString()} 个文件，把文件拖进卡片就会自动分类
         </span>
+        <button
+          type="button"
+          className="btn ml-auto h-6 px-2 text-[11px]"
+          disabled={list.length === 0}
+          onClick={() => {
+            if (allCollapsed) {
+              setCollapsed([])
+            } else {
+              setCollapsed(list.map((item) => item.id))
+            }
+          }}
+        >
+          {allCollapsed ? '全部展开' : '全部收起'}
+        </button>
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto">
-        <div className="grid grid-cols-2 gap-3 xl:grid-cols-3">
+        <div className="columns-2 gap-3 xl:columns-3">
           {list.map((card) => (
             <WindowCard
               key={card.id}
               card={card}
               active={card.id === activeId}
+              collapsed={collapsed.includes(card.id)}
+              onToggle={() => toggleCollapse(card.id)}
               dragging={dragCard === card.id}
               busy={busy}
               onSelect={() => void select(card.id)}
@@ -403,7 +438,7 @@ export default function Workspace(): JSX.Element {
 
           <button
             type="button"
-            className="card flex h-[320px] flex-col items-center justify-center gap-2 border-dashed text-slate-400 hover:border-brand hover:text-brand"
+            className="card mb-3 flex h-[320px] w-full break-inside-avoid flex-col items-center justify-center gap-2 border-dashed text-slate-400 hover:border-brand hover:text-brand"
             onClick={() => void createWindow()}
           >
             <span className="text-[26px] leading-none">＋</span>
@@ -551,6 +586,8 @@ export default function Workspace(): JSX.Element {
 interface WindowCardProps {
   card: Workspace
   active: boolean
+  collapsed: boolean
+  onToggle: () => void
   dragging: boolean
   busy: boolean
   onSelect: () => void
@@ -569,6 +606,8 @@ interface WindowCardProps {
 function WindowCard({
   card,
   active,
+  collapsed,
+  onToggle,
   dragging,
   busy,
   onSelect,
@@ -587,9 +626,10 @@ function WindowCard({
 
   return (
     <div
-      className={`card group flex h-[320px] flex-col overflow-hidden transition-colors ${
+      className={`card group mb-3 flex w-full break-inside-avoid flex-col overflow-hidden transition-[height,border-color,background-color] duration-200 ease-out ${
         dragging ? 'border-brand bg-[#f5f9fe]' : active ? 'border-brand' : ''
       }`}
+      style={{ height: collapsed ? 44 : 320 }}
       onDragOver={(event) => {
         if (event.dataTransfer.types.includes('Files')) {
           event.preventDefault()
@@ -599,81 +639,124 @@ function WindowCard({
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
-      <div className="flex items-center gap-1 border-b border-line px-2.5 py-1.5">
-        <button type="button" className="min-w-0 flex-1 truncate text-left text-[13px] font-medium text-slate-800" onClick={onSelect} title={card.name}>
+      <div className="flex shrink-0 items-center gap-1 border-b border-line px-2 py-1.5">
+        <button
+          type="button"
+          className="flex h-6 w-5 shrink-0 items-center justify-center rounded text-[12px] text-slate-400 hover:bg-slate-100 hover:text-brand"
+          onClick={onToggle}
+          title={collapsed ? '展开这张卡片' : '收起这张卡片'}
+          aria-expanded={!collapsed}
+        >
+          <span className={`inline-block transition-transform duration-200 ${collapsed ? '-rotate-90' : 'rotate-0'}`}>
+            ▾
+          </span>
+        </button>
+        <button
+          type="button"
+          className="min-w-0 shrink-0 max-w-[150px] truncate text-left text-[13px] font-medium text-slate-800"
+          onClick={onSelect}
+          title={card.name}
+        >
           {card.name}
         </button>
+        {collapsed && (
+          <button
+            type="button"
+            className="min-w-0 flex-1 truncate text-left text-[11px] text-slate-400"
+            onClick={onToggle}
+            title="展开查看类型"
+          >
+            {kinds.length === 0
+              ? '空卡片'
+              : kinds.map((item) => `${FILE_KIND_LABELS[item]} ${card.byKind[item] ?? 0}`).join(' · ')}
+          </button>
+        )}
+        {!collapsed && <span className="min-w-0 flex-1" />}
         <span className="shrink-0 rounded bg-[#f1f3f5] px-1.5 py-0.5 text-[11px] text-slate-500">{card.fileCount}</span>
-        <button type="button" className="shrink-0 text-[11px] text-slate-400 hover:text-brand" onClick={onRename} title="重命名">
+        <button
+          type="button"
+          className="shrink-0 px-0.5 text-[11px] text-slate-400 opacity-0 transition-opacity hover:text-brand group-hover:opacity-100"
+          onClick={onRename}
+          title="重命名"
+        >
           ✎
         </button>
-        <button type="button" className="shrink-0 text-[11px] text-slate-400 hover:text-[#a83333]" onClick={onDelete} title="删除卡片">
+        <button
+          type="button"
+          className="shrink-0 px-0.5 text-[11px] text-slate-400 opacity-0 transition-opacity hover:text-[#a83333] group-hover:opacity-100"
+          onClick={onDelete}
+          title="删除卡片"
+        >
           ✕
         </button>
       </div>
 
-      <div className="px-2.5 pt-2">
-        <div
-          className={`rounded border border-dashed px-2 py-1.5 text-center text-[11px] ${
-            dragging ? 'border-brand text-brand' : 'border-line text-slate-400'
-          }`}
-        >
-          {dragging ? '松手就扫描' : '拖文件或文件夹到这里'}
-        </div>
-        <div className="mt-1.5 flex items-center gap-1 text-[11px]">
-          <button type="button" className="btn h-6 flex-1 px-1 text-[11px]" disabled={busy} onClick={onPickFolder}>
-            选文件夹
-          </button>
-          <button type="button" className="btn h-6 flex-1 px-1 text-[11px]" disabled={busy} onClick={onPickFile}>
-            选文件
-          </button>
-          <button type="button" className="btn h-6 px-1.5 text-[11px]" disabled={busy} onClick={onRescan} title="重新扫描">
-            重扫
-          </button>
-          <button type="button" className="btn h-6 px-1.5 text-[11px]" onClick={onOpenSources} title="文件来源">
-            来源
-          </button>
-        </div>
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-auto px-2.5 py-2">
-        {card.fileCount === 0 ? (
-          <div className="flex h-full items-center justify-center text-center text-[11px] leading-relaxed text-slate-400">
-            还没有文件。
-            <br />
-            拖一个型号的资料文件夹进来，自动分好类型。
-          </div>
-        ) : (
-          <div className="grid grid-cols-3 gap-1.5">
-            <button
-              type="button"
-              className="rounded border border-line px-1.5 py-1.5 text-left hover:border-brand"
-              onClick={() => onKindClick('')}
+      {!collapsed && (
+        <>
+          <div className="px-2.5 pt-2">
+            <div
+              className={`rounded border border-dashed px-2 py-1.5 text-center text-[11px] ${
+                dragging ? 'border-brand text-brand' : 'border-line text-slate-400'
+              }`}
             >
-              <div className="text-[11px] text-slate-400">全部文件</div>
-              <div className="text-[15px] font-semibold text-slate-700">{card.fileCount}</div>
-            </button>
-            {kinds.map((item) => (
-              <button
-                key={item}
-                type="button"
-                className="rounded border border-line px-1.5 py-1.5 text-left hover:border-brand"
-                onClick={() => onKindClick(item)}
-              >
-                <div className="flex items-center gap-1">
-                  <span className={`rounded px-1 py-0.5 text-[10px] ${KIND_BADGE[item]}`}>{FILE_KIND_LABELS[item]}</span>
-                </div>
-                <div className="mt-0.5 text-[15px] font-semibold text-slate-700">{card.byKind[item] ?? 0}</div>
+              {dragging ? '松手就扫描' : '拖文件或文件夹到这里'}
+            </div>
+            <div className="mt-1.5 flex items-center gap-1 text-[11px]">
+              <button type="button" className="btn h-6 flex-1 px-1 text-[11px]" disabled={busy} onClick={onPickFolder}>
+                选文件夹
               </button>
-            ))}
+              <button type="button" className="btn h-6 flex-1 px-1 text-[11px]" disabled={busy} onClick={onPickFile}>
+                选文件
+              </button>
+              <button type="button" className="btn h-6 px-1.5 text-[11px]" disabled={busy} onClick={onRescan} title="重新扫描">
+                重扫
+              </button>
+              <button type="button" className="btn h-6 px-1.5 text-[11px]" onClick={onOpenSources} title="文件来源">
+                来源
+              </button>
+            </div>
           </div>
-        )}
-      </div>
 
-      <div className="flex items-center gap-2 border-t border-line px-2.5 py-1 text-[11px] text-slate-400">
-        <span className="truncate">{card.note || '未写备注'}</span>
-        <span className="ml-auto shrink-0">只读</span>
-      </div>
+          <div className="min-h-0 flex-1 overflow-auto px-2.5 py-2">
+            {card.fileCount === 0 ? (
+              <div className="flex h-full items-center justify-center text-center text-[11px] leading-relaxed text-slate-400">
+                还没有文件。
+                <br />
+                拖一个型号的资料文件夹进来，自动分好类型。
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  className="rounded border border-line px-1.5 py-1.5 text-left hover:border-brand"
+                  onClick={() => onKindClick('')}
+                >
+                  <div className="text-[11px] text-slate-400">全部文件</div>
+                  <div className="text-[15px] font-semibold text-slate-700">{card.fileCount}</div>
+                </button>
+                {kinds.map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    className="rounded border border-line px-1.5 py-1.5 text-left hover:border-brand"
+                    onClick={() => onKindClick(item)}
+                  >
+                    <div className="flex items-center gap-1">
+                      <span className={`rounded px-1 py-0.5 text-[10px] ${KIND_BADGE[item]}`}>{FILE_KIND_LABELS[item]}</span>
+                    </div>
+                    <div className="mt-0.5 text-[15px] font-semibold text-slate-700">{card.byKind[item] ?? 0}</div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 border-t border-line px-2.5 py-1 text-[11px] text-slate-400">
+            <span className="truncate">{card.note || '未写备注'}</span>
+            <span className="ml-auto shrink-0">只读</span>
+          </div>
+        </>
+      )}
     </div>
   )
 }

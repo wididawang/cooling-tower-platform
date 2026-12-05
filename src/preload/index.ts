@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { CHANNELS } from '../shared/channels'
 import type {
   Api,
@@ -24,7 +24,11 @@ import type {
   ProjectUpdateInput,
   Result,
   Settings,
-  SettingsPatch
+  SettingsPatch,
+  Workspace,
+  WorkspaceDetail,
+  WorkspaceFilePage,
+  WorkspaceQuery
 } from '../shared/types'
 
 function invoke<T>(channel: string, payload?: unknown): Promise<Result<T>> {
@@ -78,6 +82,31 @@ const api: Api = {
     reveal: (filePath: string) => invoke<void>(CHANNELS.library.reveal, filePath),
     open: (filePath: string) => invoke<void>(CHANNELS.library.open, filePath),
     exportIndex: () => invoke<LibraryExportResult>(CHANNELS.library.exportIndex)
+  },
+  workspace: {
+    list: () => invoke<Workspace[]>(CHANNELS.workspace.list),
+    detail: (id: string) => invoke<WorkspaceDetail>(CHANNELS.workspace.detail, id),
+    create: (name?: string) => invoke<Workspace>(CHANNELS.workspace.create, name),
+    rename: (id: string, patch: { name?: string; note?: string | null }) =>
+      invoke<Workspace>(CHANNELS.workspace.rename, { id, patch }),
+    remove: (id: string) => invoke<void>(CHANNELS.workspace.remove, id),
+    addPaths: (workspaceId: string, paths: string[]) =>
+      invoke<WorkspaceDetail>(CHANNELS.workspace.addPaths, { workspaceId, paths }),
+    pickAndAdd: (workspaceId: string, mode: 'file' | 'directory') =>
+      invoke<WorkspaceDetail | null>(CHANNELS.workspace.pickAndAdd, { workspaceId, mode }),
+    removeRoot: (workspaceId: string, rootPath: string) =>
+      invoke<WorkspaceDetail>(CHANNELS.workspace.removeRoot, { workspaceId, rootPath }),
+    rescan: (workspaceId: string) => invoke<WorkspaceDetail>(CHANNELS.workspace.rescan, workspaceId),
+    query: (query: WorkspaceQuery) => invoke<WorkspaceFilePage>(CHANNELS.workspace.query, query),
+    open: (id: number) => invoke<void>(CHANNELS.workspace.open, id),
+    reveal: (id: number) => invoke<void>(CHANNELS.workspace.reveal, id),
+    pathsFromDrop: (files: File[]) => {
+      try {
+        return files.map((file) => webUtils.getPathForFile(file)).filter((item) => item.length > 0)
+      } catch {
+        return []
+      }
+    }
   }
 }
 

@@ -41,6 +41,20 @@ export const CHANNELS = {
     reveal: 'library:reveal',
     open: 'library:open',
     exportIndex: 'library:exportIndex'
+  },
+  workspace: {
+    list: 'workspace:list',
+    detail: 'workspace:detail',
+    create: 'workspace:create',
+    rename: 'workspace:rename',
+    remove: 'workspace:remove',
+    addPaths: 'workspace:addPaths',
+    pickAndAdd: 'workspace:pickAndAdd',
+    removeRoot: 'workspace:removeRoot',
+    rescan: 'workspace:rescan',
+    query: 'workspace:query',
+    open: 'workspace:open',
+    reveal: 'workspace:reveal'
   }
 } as const
 
@@ -50,3 +64,4 @@ export type AttachmentChannel = (typeof CHANNELS.attachment)[keyof typeof CHANNE
 export type DrawingChannel = (typeof CHANNELS.drawing)[keyof typeof CHANNELS.drawing]
 export type SettingsChannel = (typeof CHANNELS.settings)[keyof typeof CHANNELS.settings]
 export type LibraryChannel = (typeof CHANNELS.library)[keyof typeof CHANNELS.library]
+export type WorkspaceChannel = (typeof CHANNELS.workspace)[keyof typeof CHANNELS.workspace]

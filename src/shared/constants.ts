@@ -1,4 +1,4 @@
-import type { AttachmentCategory, LibraryCategory, ProjectStatus } from './types'
+import type { AttachmentCategory, FileKind, LibraryCategory, ProjectStatus } from './types'
 
 export const APP_NAME = '冷却塔技术平台'
 
@@ -149,4 +149,103 @@ export function guessLibraryCategory(relativePath: string): LibraryCategory {
   if (CLOSED_KEYWORDS.some((keyword) => text.includes(keyword))) return 'closed'
   if (OPEN_KEYWORDS.some((keyword) => text.includes(keyword))) return 'open'
   return 'other'
+}
+
+/** 项目文件窗口的类型顺序，界面按这个顺序排 */
+export const FILE_KINDS: readonly FileKind[] = [
+  'inventor',
+  'cad',
+  'sheet',
+  'doc',
+  'pdf',
+  'image',
+  'model3d',
+  'archive',
+  'other'
+]
+
+export const FILE_KIND_LABELS: Record<FileKind, string> = {
+  inventor: 'Inventor',
+  cad: 'CAD',
+  sheet: '表格',
+  doc: 'Word',
+  pdf: 'PDF',
+  image: '图片',
+  model3d: '三维模型',
+  archive: '压缩包',
+  other: '其他'
+}
+
+/** 后缀 -> 类型。Inventor 的 ipt/iam/idw/ipn 单独拎出来，和 CAD 的 dwg/dxf 分开 */
+export const FILE_KIND_BY_EXT: Record<string, FileKind> = {
+  ipt: 'inventor',
+  iam: 'inventor',
+  idw: 'inventor',
+  ipn: 'inventor',
+  ipj: 'inventor',
+  ide: 'inventor',
+  dwg: 'cad',
+  dxf: 'cad',
+  dwt: 'cad',
+  dgn: 'cad',
+  xlsx: 'sheet',
+  xls: 'sheet',
+  xlsm: 'sheet',
+  csv: 'sheet',
+  et: 'sheet',
+  doc: 'doc',
+  docx: 'doc',
+  wps: 'doc',
+  rtf: 'doc',
+  pdf: 'pdf',
+  png: 'image',
+  jpg: 'image',
+  jpeg: 'image',
+  bmp: 'image',
+  gif: 'image',
+  tif: 'image',
+  tiff: 'image',
+  webp: 'image',
+  stp: 'model3d',
+  step: 'model3d',
+  igs: 'model3d',
+  iges: 'model3d',
+  x_t: 'model3d',
+  sldprt: 'model3d',
+  sldasm: 'model3d',
+  '3dm': 'model3d',
+  obj: 'model3d',
+  zip: 'archive',
+  rar: 'archive',
+  '7z': 'archive',
+  gz: 'archive'
+}
+
+export function classifyFileKind(ext: string | null): FileKind {
+  if (!ext) return 'other'
+  return FILE_KIND_BY_EXT[ext.toLowerCase().replace('.', '')] ?? 'other'
+}
+
+export function isFileKind(value: string): value is FileKind {
+  return FILE_KINDS.some((item) => item === value)
+}
+
+/**
+ * 智能检索的关键词变体：输入 100T 时，同时认 100t、100-T、100_T、100吨，
+ * 免得用户记不清文件名里到底写的是哪一种。
+ */
+export function searchKeywordVariants(keyword: string): string[] {
+  const base = keyword.trim()
+  if (!base) return []
+  const variants = new Set<string>([base])
+  const matched = /^(\d+(?:\.\d+)?)\s*[Tt]$/.exec(base)
+  if (matched) {
+    const number = matched[1]
+    variants.add(`${number}T`)
+    variants.add(`${number}吨`)
+    variants.add(`${number}-T`)
+    variants.add(`${number}_T`)
+    variants.add(`${number}T-`)
+  }
+  return [...variants]
 }

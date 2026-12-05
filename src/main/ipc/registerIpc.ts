@@ -10,6 +10,7 @@ import { registerDrawingIpc } from './drawingIpc'
 import { registerLibraryIpc } from './libraryIpc'
 import { registerProjectIpc } from './projectIpc'
 import { registerSettingsIpc } from './settingsIpc'
+import { registerWorkspaceIpc } from './workspaceIpc'
 
 /**
  * 统一包装：zod 校验入参 -> 调业务 -> Result 包装 -> 异常兜底。
@@ -41,6 +42,7 @@ export function registerAllIpc(): void {
   registerAttachmentIpc()
   registerDrawingIpc()
   registerLibraryIpc()
+  registerWorkspaceIpc()
   registerSettingsIpc()
   logger.info('IPC 通道注册完成')
 }

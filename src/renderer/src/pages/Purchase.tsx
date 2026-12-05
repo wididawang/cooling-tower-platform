@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { ItemSource, PurchaseItem, PurchaseOrder, PurchaseStatus } from '../../../shared/types'
+import type { AnalysisCandidate, ItemSource, PurchaseItem, PurchaseOrder, PurchaseStatus } from '../../../shared/types'
 import EmptyState from '../components/EmptyState'
 import Modal from '../components/Modal'
 import { usePurchaseStore } from '../store/purchaseStore'
@@ -94,6 +94,9 @@ export default function Purchase(): JSX.Element {
     setStatus,
     updateMeta,
     generateDraft,
+    exportXlsx,
+    analyzeFiles,
+    createFromAnalysis,
     updateQty,
     addItem,
     removeItem,
@@ -113,6 +116,9 @@ export default function Purchase(): JSX.Element {
   const [metaForm, setMetaForm] = useState<MetaForm | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [materialOpen, setMaterialOpen] = useState(false)
+  const [analysis, setAnalysis] = useState<AnalysisCandidate | null>(null)
+  const [analysisForm, setAnalysisForm] = useState({ model: '', towerQty: '1', customer: '' })
+  const [analysisBusy, setAnalysisBusy] = useState(false)
 
   const items = detail?.items ?? []
   const conflictCount = items.filter((item) => item.conflict).length
@@ -193,25 +199,50 @@ export default function Purchase(): JSX.Element {
         ) : (
           <>
             <div className="card shrink-0 px-4 py-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[15px] font-semibold text-slate-800">{detail.order.model}</span>
-                    <span className={`rounded px-1.5 py-0.5 text-[11px] ${STATUS_STYLE[detail.order.status]}`}>
-                      {STATUS_LABEL[detail.order.status]}
-                    </span>
-                    <span className="text-[12px] text-slate-400">{detail.order.code}</span>
-                  </div>
-                  <div className="mt-1 text-[12px] text-slate-500">
-                    单位名称：{detail.order.customer || '未填'} · 数量：{detail.order.towerQty} 台 · 发货日期：
-                    {detail.order.shipDate || '未填'} · 联系电话：{detail.order.contactPhone || '未填'}
-                  </div>
-                  <div className="mt-0.5 text-[12px] text-slate-500">
-                    发货地址：{detail.order.shipAddress || '未填'} · 下单日期：{detail.order.orderDate || '未填'} · 明细：
-                    {items.length} 行{conflictCount > 0 ? ` · 数量待核对 ${conflictCount} 行` : ''}
-                  </div>
-                </div>
-                <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-[15px] font-semibold text-slate-800">{detail.order.model}</span>
+                <span className={`rounded px-1.5 py-0.5 text-[11px] ${STATUS_STYLE[detail.order.status]}`}>
+                  {STATUS_LABEL[detail.order.status]}
+                </span>
+                <span className="text-[12px] text-slate-400">{detail.order.code}</span>
+                {conflictCount > 0 ? (
+                  <span className="text-[11px] text-[#b03a2e]">· 数量待核对 {conflictCount} 行</span>
+                ) : null}
+              </div>
+              <div className="mt-1.5 grid grid-cols-4 gap-x-4 gap-y-1 text-[12px] text-slate-500">
+                <span className="truncate">单位名称：{detail.order.customer || '未填'}</span>
+                <span>数量：{detail.order.towerQty} 台</span>
+                <span>发货日期：{detail.order.shipDate || '未填'}</span>
+                <span className="truncate">联系电话：{detail.order.contactPhone || '未填'}</span>
+                <span className="col-span-2 truncate">发货地址：{detail.order.shipAddress || '未填'}</span>
+                <span>下单日期：{detail.order.orderDate || '未填'}</span>
+                <span>明细：{items.length} 行</span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={analysisBusy}
+                    onClick={() => {
+                      void (async () => {
+                        setAnalysisBusy(true)
+                        const candidate = await analyzeFiles()
+                        setAnalysisBusy(false)
+                        if (!candidate) return
+                        setAnalysis(candidate)
+                        setAnalysisForm({
+                          model: candidate.model ?? '',
+                          towerQty: String(candidate.towerQty || 1),
+                          customer: ''
+                        })
+                      })()
+                    }}
+                  >
+                    {analysisBusy ? '识别中…' : '分析合同 / 技术方案'}
+                  </button>
+                  <button type="button" className="btn-primary" disabled={busy} onClick={() => void exportXlsx()}>
+                    导出 Excel
+                  </button>
                   <button
                     type="button"
                     className="btn"
@@ -245,7 +276,6 @@ export default function Purchase(): JSX.Element {
                     删除
                   </button>
                 </div>
-              </div>
             </div>
 
             <div className="card flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -422,6 +452,111 @@ export default function Purchase(): JSX.Element {
           </>
         )}
       </section>
+
+      <Modal
+        open={analysis !== null}
+        title="合同 / 技术方案识别结果"
+        width={620}
+        onClose={() => setAnalysis(null)}
+        footer={
+          <>
+            <button type="button" className="btn" onClick={() => setAnalysis(null)}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={!analysisForm.model.trim()}
+              onClick={() => {
+                if (!analysis) return
+                void createFromAnalysis(
+                  {
+                    ...analysis,
+                    model: analysisForm.model.trim().toUpperCase(),
+                    towerQty: Number(analysisForm.towerQty) || 1
+                  },
+                  analysisForm.customer
+                )
+                setAnalysis(null)
+              }}
+            >
+              用这个新建订单并生成草稿
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="label">型号</label>
+              <input
+                className="input"
+                value={analysisForm.model}
+                onChange={(event) => setAnalysisForm((prev) => ({ ...prev, model: event.target.value }))}
+              />
+            </div>
+            <div>
+              <label className="label">台数</label>
+              <input
+                className="input"
+                inputMode="numeric"
+                value={analysisForm.towerQty}
+                onChange={(event) => setAnalysisForm((prev) => ({ ...prev, towerQty: event.target.value }))}
+              />
+            </div>
+            <div>
+              <label className="label">单位名称</label>
+              <input
+                className="input"
+                value={analysisForm.customer}
+                onChange={(event) => setAnalysisForm((prev) => ({ ...prev, customer: event.target.value }))}
+              />
+            </div>
+          </div>
+
+          {analysis && analysis.notes.length > 0 ? (
+            <div className="rounded border border-[#f0d9a8] bg-[#fffaf0] px-3 py-2 text-[12px] text-[#8a6d3b]">
+              {analysis.notes.map((note) => (
+                <div key={note}>· {note}</div>
+              ))}
+            </div>
+          ) : null}
+
+          <div className="space-y-2">
+            {analysis?.files.map((file) => (
+              <div key={file.path} className="rounded border border-line px-3 py-2">
+                <div className="flex items-center justify-between">
+                  <span className="truncate text-[12px] font-medium text-slate-700">{file.name}</span>
+                  <span className="ml-2 shrink-0 text-[11px] text-slate-400">
+                    {file.ext.replace('.', '').toUpperCase()} · {file.charCount} 字
+                  </span>
+                </div>
+                <div className="mt-1 text-[11px] text-slate-500">
+                  型号：{file.model ?? '未识别'} · 台数：{file.towerQty ?? '未识别'}
+                  {file.circulation ? ` · 循环水量：${file.circulation}` : ''}
+                </div>
+                {file.snippets.length > 0 ? (
+                  <div className="mt-1 space-y-0.5 text-[11px] text-slate-400">
+                    {file.snippets.map((snippet) => (
+                      <div key={snippet} className="truncate">
+                        「{snippet}」
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+                {file.warnings.length > 0 && !file.model && !file.towerQty ? (
+                  <div className="mt-1 text-[11px] text-[#c0392b]">{file.warnings.join('；')}</div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+
+          <p className="text-[11px] leading-5 text-slate-400">
+            识别是本地规则（不联网、不调用外部模型）：能读 xlsx / docx / pdf 的文字，抓型号和台数。扫描件、
+            老 .doc 或写法特殊时读不全，可把文件发我解析后再导入。
+          </p>
+        </div>
+      </Modal>
 
       <Modal
         open={createOpen}

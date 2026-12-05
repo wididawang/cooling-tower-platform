@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { CHANNELS } from '../shared/channels'
 import type {
   Api,
+  AnalysisCandidate,
   AppInfo,
   Attachment,
   AttachmentAddInput,
@@ -136,7 +137,9 @@ const api: Api = {
     addItem: (input: PurchaseItemInput) => invoke<PurchaseItem>(CHANNELS.purchase.addItem, input),
     updateItem: (patch: PurchaseItemPatch) => invoke<PurchaseItem>(CHANNELS.purchase.updateItem, patch),
     removeItem: (id: string) => invoke<void>(CHANNELS.purchase.removeItem, id),
-    generateDraft: (id: string) => invoke<PurchaseOrderDetail>(CHANNELS.purchase.generateDraft, id)
+    generateDraft: (id: string) => invoke<PurchaseOrderDetail>(CHANNELS.purchase.generateDraft, id),
+    exportXlsx: (id: string) => invoke<string | null>(CHANNELS.purchase.exportXlsx, id),
+    analyzeFiles: () => invoke<AnalysisCandidate | null>(CHANNELS.purchase.analyzeFiles)
   }
 }
 

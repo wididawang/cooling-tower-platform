@@ -1,7 +1,11 @@
+import { BrowserWindow, dialog, shell } from 'electron'
 import { z } from 'zod'
 import { CHANNELS } from '../../shared/channels'
-import type { Material, PurchaseItem, PurchaseOrder, PurchaseOrderDetail } from '../../shared/types'
+import type { AnalysisCandidate, Material, PurchaseItem, PurchaseOrder, PurchaseOrderDetail } from '../../shared/types'
 import { generateDraft } from '../services/purchaseService'
+import { exportOrderFile } from '../services/purchaseExport'
+import { analyzeFiles } from '../services/purchaseAnalyze'
+import { recordAnalysisRun } from '../repo/purchaseRepo'
 import {
   addItem,
   createOrder,
@@ -104,4 +108,37 @@ export function registerPurchaseIpc(): void {
   handle(CHANNELS.purchase.updateItem, itemPatchSchema, (patch): PurchaseItem => updateItem(patch))
   handle(CHANNELS.purchase.removeItem, idSchema, (id): void => removeItem(id))
   handle(CHANNELS.purchase.generateDraft, idSchema, (id): PurchaseOrderDetail => generateDraft(id))
+
+  // 选合同/技术方案，按规则识别型号与台数（离线，不调外部模型）
+  handle(CHANNELS.purchase.analyzeFiles, z.undefined(), async (): Promise<AnalysisCandidate | null> => {
+    const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const picked = await dialog.showOpenDialog(window, {
+      title: '选择合同或技术方案',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: '合同 / 技术方案', extensions: ['pdf', 'doc', 'docx', 'xlsx', 'xlsm', 'txt'] },
+        { name: '全部文件', extensions: ['*'] }
+      ]
+    })
+    if (picked.canceled || picked.filePaths.length === 0) return null
+    const candidate = await analyzeFiles(picked.filePaths)
+    recordAnalysisRun(picked.filePaths.join(';'), candidate.model, candidate.notes.join('；'))
+    return candidate
+  })
+
+  // 按模板导出 xlsx：先让用户选保存位置，导完直接打开
+  handle(CHANNELS.purchase.exportXlsx, idSchema, async (id): Promise<string | null> => {
+    const detail = getOrderDetail(id)
+    const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const defaultName = `${detail.order.model.replace(/[\\/:*?"<>|]/g, '_')}-配置表-${detail.order.code}.xlsx`
+    const picked = await dialog.showSaveDialog(window, {
+      title: '导出采购配置表',
+      defaultPath: defaultName,
+      filters: [{ name: 'Excel', extensions: ['xlsx'] }]
+    })
+    if (picked.canceled || !picked.filePath) return null
+    const saved = await exportOrderFile(id, picked.filePath)
+    void shell.openPath(saved)
+    return saved
+  })
 }

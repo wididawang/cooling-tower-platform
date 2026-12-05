@@ -428,6 +428,14 @@ export function listHistoryOrders(model: string): PurchaseOrderDetail[] {
   return rows.map((row) => ({ order: mapOrder(row), items: listItems(row.id) }))
 }
 
+export function recordAnalysisRun(inputPath: string, model: string | null, summary: string): void {
+  const db = getDb()
+  db.prepare(
+    `INSERT INTO analysis_runs (id, order_id, input_path, mode, status, summary, created_at)
+     VALUES (?, NULL, ?, 'rule', 'done', ?, ?)`
+  ).run(randomUUID(), inputPath, `${model ?? '未识别'}｜${summary}`, new Date().toISOString())
+}
+
 export interface HistoryItemRow {
   orderCode: string
   customer: string | null

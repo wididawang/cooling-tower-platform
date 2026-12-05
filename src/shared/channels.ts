@@ -72,7 +72,9 @@ export const CHANNELS = {
     addItem: 'purchase:addItem',
     updateItem: 'purchase:updateItem',
     removeItem: 'purchase:removeItem',
-    generateDraft: 'purchase:generateDraft'
+    generateDraft: 'purchase:generateDraft',
+    exportXlsx: 'purchase:exportXlsx',
+    analyzeFiles: 'purchase:analyzeFiles'
   }
 } as const
 

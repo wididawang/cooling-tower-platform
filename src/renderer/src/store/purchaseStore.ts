@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type {
+  AnalysisCandidate,
   Material,
   PurchaseItem,
   PurchaseItemInput,
@@ -25,6 +26,9 @@ interface PurchaseState {
   setStatus: (id: string, status: PurchaseStatus) => Promise<void>
   updateMeta: (patch: Omit<PurchaseMetaPatch, 'id'>) => Promise<void>
   generateDraft: () => Promise<void>
+  exportXlsx: () => Promise<void>
+  analyzeFiles: () => Promise<AnalysisCandidate | null>
+  createFromAnalysis: (candidate: AnalysisCandidate, customer?: string) => Promise<void>
   updateQty: (itemId: string, qty: number) => Promise<void>
   addItem: (input: Omit<PurchaseItemInput, 'orderId'>) => Promise<void>
   removeItem: (itemId: string) => Promise<void>
@@ -142,6 +146,53 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
         ? `已按资料库生成 ${result.data.items.length} 行，其中 ${conflict.length} 行与历史订单数量不一致`
         : `已按资料库生成 ${result.data.items.length} 行`
     )
+  },
+
+  createFromAnalysis: async (candidate, customer) => {
+    if (!candidate.model) {
+      toastError('没识别出型号，先把型号填上再生成')
+      return
+    }
+    const result = await window.api.purchase.create({
+      model: candidate.model,
+      customer: customer?.trim() || undefined,
+      towerQty: candidate.towerQty || 1,
+      note: candidate.notes.join('；') || undefined
+    })
+    if (!result.ok) {
+      toastError(result.error)
+      return
+    }
+    const orders = await window.api.purchase.list()
+    set({
+      orders: orders.ok ? orders.data : get().orders,
+      activeId: result.data.order.id,
+      detail: result.data
+    })
+    await get().loadMaterials(result.data.order.model)
+    await get().generateDraft()
+  },
+
+  analyzeFiles: async () => {
+    const result = await window.api.purchase.analyzeFiles()
+    if (!result.ok) {
+      toastError(result.error)
+      return null
+    }
+    return result.data
+  },
+
+  exportXlsx: async () => {
+    const id = get().activeId
+    if (!id) return
+    set({ busy: true })
+    const result = await window.api.purchase.exportXlsx(id)
+    set({ busy: false })
+    if (!result.ok) {
+      toastError(result.error)
+      return
+    }
+    if (result.data) toastSuccess('已导出并打开 Excel')
   },
 
   updateQty: async (itemId, qty) => {

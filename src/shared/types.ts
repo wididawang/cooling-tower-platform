@@ -379,6 +379,26 @@ export interface PurchaseItemInput {
   conflict?: string
 }
 
+export interface AnalysisFileResult {
+  path: string
+  name: string
+  ext: string
+  charCount: number
+  model: string | null
+  towerQty: number | null
+  circulation: string | null
+  snippets: string[]
+  warnings: string[]
+}
+
+export interface AnalysisCandidate {
+  model: string | null
+  towerQty: number
+  circulation: string | null
+  files: AnalysisFileResult[]
+  notes: string[]
+}
+
 export interface Api {
   app: {
     info: () => Promise<Result<AppInfo>>
@@ -455,6 +475,8 @@ export interface Api {
     updateItem: (patch: PurchaseItemPatch) => Promise<Result<PurchaseItem>>
     removeItem: (id: string) => Promise<Result<void>>
     generateDraft: (id: string) => Promise<Result<PurchaseOrderDetail>>
+    exportXlsx: (id: string) => Promise<Result<string | null>>
+    analyzeFiles: () => Promise<Result<AnalysisCandidate | null>>
   }
 }
 

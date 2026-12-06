@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { AppInfo, Settings as SettingsData } from '@shared/types'
+import type { AppInfo, AppLogTail, BackupInfo, BackupInspect, RestoreStatus, Settings as SettingsData } from '@shared/types'
 import { toastError, toastSuccess } from '@renderer/store/toastStore'
+import { formatBytes, formatDateTime } from '@renderer/utils/format'
+
+function baseName(file: string): string {
+  const parts = file.split(/[\\/]/)
+  return parts[parts.length - 1] ?? file
+}
+
+function isPreRestoreBackup(file: string): boolean {
+  return /-pre-restore\.db$/.test(file)
+}
 
 function InfoRow({ label, value }: { label: string; value: string }): JSX.Element {
   return (
@@ -17,7 +27,39 @@ export default function Settings(): JSX.Element {
   const [keepInput, setKeepInput] = useState('30')
   const [picking, setPicking] = useState(false)
   const [pickingLibrary, setPickingLibrary] = useState(false)
+  const [pickingMaterial, setPickingMaterial] = useState(false)
   const [savingKeep, setSavingKeep] = useState(false)
+  const [backups, setBackups] = useState<BackupInfo[]>([])
+  const [pendingRestore, setPendingRestore] = useState<RestoreStatus | null>(null)
+  const [backingUp, setBackingUp] = useState(false)
+  const [confirmingFile, setConfirmingFile] = useState<string | null>(null)
+  const [inspecting, setInspecting] = useState<BackupInspect | null>(null)
+  const [confirmingRelaunch, setConfirmingRelaunch] = useState(false)
+  const [restoreBusy, setRestoreBusy] = useState(false)
+  const [logTail, setLogTail] = useState<AppLogTail | null>(null)
+  const [loadingLog, setLoadingLog] = useState(false)
+
+  const loadLog = useCallback(async (): Promise<void> => {
+    setLoadingLog(true)
+    const result = await window.api.app.logTail(200)
+    setLoadingLog(false)
+    if (!result.ok) {
+      toastError(result.error)
+      return
+    }
+    setLogTail(result.data)
+  }, [])
+
+  const refreshBackups = useCallback(async (): Promise<void> => {
+    const [listResult, statusResult] = await Promise.all([
+      window.api.app.backupList(),
+      window.api.app.restoreStatus()
+    ])
+    if (listResult.ok) setBackups(listResult.data)
+    else toastError(listResult.error)
+    if (statusResult.ok) setPendingRestore(statusResult.data)
+    else toastError(statusResult.error)
+  }, [])
 
   const refresh = useCallback(async (): Promise<void> => {
     const [infoResult, settingsResult] = await Promise.all([window.api.app.info(), window.api.settings.get()])
@@ -33,7 +75,67 @@ export default function Settings(): JSX.Element {
 
   useEffect(() => {
     void refresh()
-  }, [refresh])
+    void refreshBackups()
+    void loadLog()
+  }, [refresh, refreshBackups, loadLog])
+
+  const runBackup = async (): Promise<void> => {
+    setBackingUp(true)
+    const result = await window.api.app.backupNow()
+    setBackingUp(false)
+    if (!result.ok) {
+      toastError(result.error)
+      return
+    }
+    toastSuccess('备份完成')
+    await refreshBackups()
+  }
+
+  /** 点「恢复」先看这份备份里到底有多少数据，避免把空库备份当成回滚点 */
+  const previewRestore = async (item: BackupInfo): Promise<void> => {
+    setRestoreBusy(true)
+    const result = await window.api.app.restoreInspect(item.file)
+    setRestoreBusy(false)
+    if (!result.ok) {
+      toastError(result.error)
+      return
+    }
+    setInspecting(result.data)
+    setConfirmingFile(item.file)
+  }
+
+  const scheduleRestoreTo = async (item: BackupInfo): Promise<void> => {
+    setRestoreBusy(true)
+    const result = await window.api.app.restoreSchedule(item.file, item.createdAt)
+    setRestoreBusy(false)
+    setConfirmingFile(null)
+    setInspecting(null)
+    if (!result.ok) {
+      toastError(result.error)
+      return
+    }
+    setPendingRestore(result.data)
+    toastSuccess('已安排恢复，点「立即重启」后生效')
+  }
+
+  const cancelPendingRestore = async (): Promise<void> => {
+    setRestoreBusy(true)
+    const result = await window.api.app.restoreCancel()
+    setRestoreBusy(false)
+    if (!result.ok) {
+      toastError(result.error)
+      return
+    }
+    setPendingRestore(null)
+    setConfirmingRelaunch(false)
+    toastSuccess('已取消恢复')
+    await refreshBackups()
+  }
+
+  const relaunchNow = async (): Promise<void> => {
+    const result = await window.api.app.relaunch()
+    if (!result.ok) toastError(result.error)
+  }
 
   const pickRootDir = async (): Promise<void> => {
     setPicking(true)
@@ -80,6 +182,29 @@ export default function Settings(): JSX.Element {
     toastSuccess('资料库目录已保存，到“资料库”页点重建索引即可')
   }
 
+  const pickMaterialDir = async (): Promise<void> => {
+    setPickingMaterial(true)
+    const picked = await window.api.settings.pickMaterialDir()
+    if (!picked.ok) {
+      setPickingMaterial(false)
+      toastError(picked.error)
+      return
+    }
+    if (!picked.data) {
+      setPickingMaterial(false)
+      return
+    }
+    const saved = await window.api.settings.set({ materialExportDir: picked.data })
+    setPickingMaterial(false)
+    if (!saved.ok) {
+      toastError(saved.error)
+      return
+    }
+    setSettings(saved.data)
+    toastSuccess('单台用料保存目录已切换')
+    await refresh()
+  }
+
   const saveBackupKeep = async (): Promise<void> => {
     const keep = Number.parseInt(keepInput, 10)
     if (!Number.isInteger(keep) || keep < 1 || keep > 365) {
@@ -103,9 +228,15 @@ export default function Settings(): JSX.Element {
     if (!result.ok) toastError(result.error)
   }
 
+  const openLogDir = async (): Promise<void> => {
+    if (!logTail) return
+    const result = await window.api.app.openPath(logTail.dir)
+    if (!result.ok) toastError(result.error)
+  }
+
   return (
-    <div className="flex max-w-[860px] flex-col gap-4">
-      <h1 className="text-[15px] font-semibold text-slate-800">设置</h1>
+    <div className="flex max-w-[920px] flex-col gap-4">
+      <h1 className="page-title">设置</h1>
 
       <div className="card px-4 py-3">
         <div className="mb-2 text-[13px] font-medium text-slate-700">项目资料根目录</div>
@@ -138,8 +269,47 @@ export default function Settings(): JSX.Element {
       </div>
 
       <div className="card px-4 py-3">
-        <div className="mb-2 text-[13px] font-medium text-slate-700">自动备份</div>
+        <div className="mb-2 text-[13px] font-medium text-slate-700">单台用料 Excel 保存目录</div>
+        <div className="mb-2 break-all rounded border border-line bg-[#f9fafb] px-3 py-2 font-mono text-[12px] text-slate-700">
+          {settings?.materialExportDir ?? '—'}
+        </div>
         <div className="flex items-center gap-3">
+          <button
+            type="button"
+            className="btn"
+            disabled={pickingMaterial}
+            onClick={() => void pickMaterialDir()}
+          >
+            {pickingMaterial ? '选择中…' : '选择文件夹'}
+          </button>
+          <span className="text-[12px] text-slate-400">
+            每个塔型存一个 Excel，文件名就是塔型名；在「单台用料」页点卡片上的「保存」或顶部的「全部导出」写到这里。
+          </span>
+        </div>
+      </div>
+
+      <div className="card px-4 py-3">
+        <div className="mb-2 flex items-center gap-3">
+          <span className="text-[13px] font-medium text-slate-700">备份与恢复</span>
+          <span className="text-[12px] text-slate-400">
+            备份只含数据库（塔型库、物料、采购单、设置），不含项目图纸和附件文件。
+          </span>
+          {backups.length > 0 && (
+            <span className="text-[12px] text-slate-500">
+              共 {backups.length} 份 · 占用 {formatBytes(backups.reduce((sum, item) => sum + item.sizeBytes, 0))}
+            </span>
+          )}
+          <button
+            type="button"
+            className="btn ml-auto"
+            disabled={backingUp}
+            onClick={() => void runBackup()}
+          >
+            {backingUp ? '备份中…' : '立即备份'}
+          </button>
+        </div>
+
+        <div className="flex items-center gap-3 border-t border-[#eef0f3] pt-2">
           <span className="text-[12px] text-slate-500">保留份数</span>
           <input
             className="input w-[100px]"
@@ -159,6 +329,140 @@ export default function Settings(): JSX.Element {
             {savingKeep ? '保存中…' : '保存'}
           </button>
         </div>
+
+        {pendingRestore && (
+          <div className="mt-3 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
+            <div className="font-medium">已安排下次启动时恢复：{baseName(pendingRestore.file)}</div>
+            <div className="mt-1 leading-5 text-amber-800">
+              备份时间 {formatDateTime(pendingRestore.createdAt || pendingRestore.requestedAt)}，当前数据还没有被改动。
+              点「立即重启」后，程序会先把当前数据另存一份（pre-restore），再用这份备份替换。
+              <span className="font-medium">重启前这段时间里的改动不会进这个备份，重启后会被覆盖。</span>
+            </div>
+            <div className="mt-2 flex items-center gap-2">
+              {confirmingRelaunch ? (
+                <>
+                  <span className="text-rose-700">确定现在重启？重启后数据回到 {formatDateTime(pendingRestore.createdAt || pendingRestore.requestedAt)}。</span>
+                  <button type="button" className="btn-primary" disabled={restoreBusy} onClick={() => void relaunchNow()}>
+                    确定重启
+                  </button>
+                  <button type="button" className="btn" disabled={restoreBusy} onClick={() => setConfirmingRelaunch(false)}>
+                    再想想
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={restoreBusy}
+                    onClick={() => setConfirmingRelaunch(true)}
+                  >
+                    立即重启
+                  </button>
+                  <button type="button" className="btn" disabled={restoreBusy} onClick={() => void cancelPendingRestore()}>
+                    取消恢复
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div className="mt-3 max-h-[320px] overflow-y-auto border-t border-[#eef0f3]">
+          {backups.length === 0 ? (
+            <div className="py-2 text-[12px] text-slate-400">还没有备份，点右上角「立即备份」生成第一份。</div>
+          ) : (
+            backups.map((item) => {
+              const preview = inspecting && inspecting.file === item.file ? inspecting.summary : null
+              const nearlyEmpty = preview ? preview.cards === 0 && preview.materials === 0 && preview.orders === 0 : false
+              return (
+              <div
+                key={item.file}
+                className="flex items-center gap-3 border-b border-[#eef0f3] py-2 last:border-b-0"
+              >
+                <span className="font-mono text-[12px] text-slate-700">{formatDateTime(item.createdAt)}</span>
+                <span className="text-[12px] text-slate-500">{formatBytes(item.sizeBytes)}</span>
+                {item.sizeBytes < 1024 * 1024 && (
+                  <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-700">体积很小</span>
+                )}
+                {isPreRestoreBackup(item.file) && (
+                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500">恢复前自动备份</span>
+                )}
+                <span className="ml-auto flex items-center gap-2">
+                  {confirmingFile === item.file ? (
+                    <>
+                      <span className="text-[12px] text-rose-600">
+                        恢复会用这份备份覆盖当前数据
+                        {preview
+                          ? `（里面是 ${preview.cards} 个塔型 / ${preview.materials} 条物料 / ${preview.orders} 张采购单）`
+                          : ''}
+                        ，确定？
+                      </span>
+                      {nearlyEmpty && (
+                        <span className="text-[12px] font-medium text-rose-700">这份备份几乎是空的，恢复后数据会大幅减少</span>
+                      )}
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        disabled={restoreBusy}
+                        onClick={() => void scheduleRestoreTo(item)}
+                      >
+                        {restoreBusy ? '安排中…' : '确认恢复'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={restoreBusy}
+                        onClick={() => {
+                          setConfirmingFile(null)
+                          setInspecting(null)
+                        }}
+                      >
+                        取消
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={restoreBusy || pendingRestore !== null}
+                      onClick={() => void previewRestore(item)}
+                    >
+                      恢复
+                    </button>
+                  )}
+                </span>
+              </div>
+              )
+            })
+          )}
+        </div>
+      </div>
+
+      <div className="card px-4 py-3">
+        <div className="mb-2 flex items-center gap-3">
+          <span className="text-[13px] font-medium text-slate-700">运行日志</span>
+          <span className="text-[12px] text-slate-400">
+            打不开文件、导出失败、识别报错都记在这里，出问题把下面几行发给维护的人
+          </span>
+          <button
+            type="button"
+            className="btn ml-auto"
+            disabled={loadingLog}
+            onClick={() => void loadLog()}
+          >
+            {loadingLog ? '读取中…' : '刷新'}
+          </button>
+          <button type="button" className="btn" disabled={!logTail} onClick={() => void openLogDir()}>
+            打开日志文件夹
+          </button>
+        </div>
+        <div className="mb-1 text-[12px] text-slate-500">
+          {logTail && logTail.lines.length > 0
+            ? `${logTail.file} · 最近 ${logTail.lines.length} 行`
+            : '还没有日志'}
+        </div>
+        <pre className="max-h-[280px] overflow-auto whitespace-pre-wrap rounded border border-line bg-[#f9fafb] px-3 py-2 font-mono text-[11px] leading-5 text-slate-700">{logTail && logTail.lines.length > 0 ? logTail.lines.join('\n') : '暂无日志'}</pre>
       </div>
 
       <div className="card px-4 py-3">

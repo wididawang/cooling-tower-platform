@@ -1,4 +1,5 @@
-import { existsSync, readdirSync, statSync, mkdirSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, writeFileSync } from 'fs'
+import { readdir, stat } from 'fs/promises'
 import path from 'path'
 import { shell } from 'electron'
 import {
@@ -86,13 +87,17 @@ export async function scanLibrary(): Promise<LibraryScanResult> {
       totalBytes: 0
     })
 
+    // 每处理这么多条目就让出一次事件循环，扫描期间界面点别的地方不至于卡死
+    const YIELD_EVERY = 200
+    let sinceYield = 0
+
     while (stack.length > 0) {
       const dir = stack.pop()
       if (!dir) continue
       scanState.currentDir = dir
       let entries
       try {
-        entries = readdirSync(dir, { withFileTypes: true })
+        entries = await readdir(dir, { withFileTypes: true })
       } catch {
         continue
       }
@@ -130,7 +135,7 @@ export async function scanLibrary(): Promise<LibraryScanResult> {
         let size = 0
         let modified = new Date(0).toISOString()
         try {
-          const info = statSync(full)
+          const info = await stat(full)
           size = info.size
           modified = info.mtime.toISOString()
         } catch {
@@ -153,6 +158,11 @@ export async function scanLibrary(): Promise<LibraryScanResult> {
         row.directFiles += 1
         row.totalBytes += size
         scanState.scanned = files.length
+        sinceYield += 1
+        if (sinceYield >= YIELD_EVERY) {
+          sinceYield = 0
+          await new Promise((resolve) => setImmediate(resolve))
+        }
       }
       dirRows.set(dir, row)
     }
@@ -208,7 +218,7 @@ export function getLibraryStats(): LibraryStats {
 
 export function queryLibrary(query: LibraryQuery): LibraryPage {
   if (totals().totalFiles === 0) {
-    throw new AppError('索引是空的，先点“重建索引”扫一遍 G:\\lc')
+    throw new AppError(`索引是空的，先点“重建索引”扫一遍 ${getLibraryRoot()}`)
   }
   return listFiles(query)
 }
@@ -224,19 +234,26 @@ export function setFileCategory(filePath: string, category: LibraryCategory): Li
   return getLibraryStats()
 }
 
+/** Windows 路径不区分大小写，比较时统一转小写，免得 G:\lc 和 g:\LC 被当成两个目录 */
+function pathKey(value: string): string {
+  return process.platform === 'win32' ? path.resolve(value).toLowerCase() : path.resolve(value)
+}
+
 export function setDirCategory(dirPath: string, category: LibraryCategory): number {
-  const root = getLibraryRoot()
+  const root = pathKey(getLibraryRoot())
   const resolved = path.resolve(dirPath)
-  if (resolved !== path.resolve(root) && !resolved.startsWith(path.resolve(root) + path.sep)) {
+  const key = pathKey(resolved)
+  if (key !== root && !key.startsWith(root + path.sep)) {
     throw new AppError('只能归类资料库根目录下的文件夹')
   }
   return setDirCategoryRows(resolved, category)
 }
 
 function assertInsideLibrary(filePath: string): string {
-  const root = path.resolve(getLibraryRoot())
+  const root = pathKey(getLibraryRoot())
   const target = path.resolve(filePath)
-  if (target !== root && !target.startsWith(root + path.sep)) {
+  const key = pathKey(target)
+  if (key !== root && !key.startsWith(root + path.sep)) {
     throw new AppError('只能操作资料库目录下的文件')
   }
   if (!existsSync(target)) throw new AppError('文件已被移动或删除，请重建索引')

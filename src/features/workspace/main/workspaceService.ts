@@ -1,4 +1,5 @@
-import { existsSync, readdirSync, statSync } from 'fs'
+import { existsSync } from 'fs'
+import { readdir, stat } from 'fs/promises'
 import path from 'path'
 import { shell } from 'electron'
 import { classifyFileKind, LIBRARY_SKIP_DIR_NAMES, LIBRARY_SKIP_FILE_SUFFIXES } from '@shared/constants'
@@ -70,14 +71,18 @@ function isSkippedFile(name: string): boolean {
   return LIBRARY_SKIP_FILE_SUFFIXES.some((suffix) => lower.endsWith(suffix))
 }
 
-function collectFromDir(dir: string, output: WorkspaceFileInput[]): void {
+/** 大目录一次读成百上千个文件，隔一段就让出事件循环，别把主进程卡住 */
+const YIELD_EVERY = 200
+
+async function collectFromDir(dir: string, output: WorkspaceFileInput[]): Promise<void> {
   const stack: string[] = [dir]
+  let sinceYield = 0
   while (stack.length > 0) {
     const current = stack.pop()
     if (!current) continue
     let entries
     try {
-      entries = readdirSync(current, { withFileTypes: true })
+      entries = await readdir(current, { withFileTypes: true })
     } catch {
       continue
     }
@@ -94,7 +99,7 @@ function collectFromDir(dir: string, output: WorkspaceFileInput[]): void {
       let size = 0
       let modified = new Date(0).toISOString()
       try {
-        const info = statSync(full)
+        const info = await stat(full)
         size = info.size
         modified = info.mtime.toISOString()
       } catch {
@@ -110,22 +115,27 @@ function collectFromDir(dir: string, output: WorkspaceFileInput[]): void {
         modifiedAt: modified,
         kind: classifyFileKind(ext)
       })
+      sinceYield += 1
+      if (sinceYield >= YIELD_EVERY) {
+        sinceYield = 0
+        await new Promise((resolve) => setImmediate(resolve))
+      }
     }
   }
 }
 
-function scanRoots(workspaceId: string): void {
+async function scanRoots(workspaceId: string): Promise<void> {
   const roots = listRoots(workspaceId)
   clearFiles(workspaceId)
   const files: WorkspaceFileInput[] = []
   for (const root of roots) {
     if (!existsSync(root.path)) continue
     if (root.isDir) {
-      collectFromDir(root.path, files)
+      await collectFromDir(root.path, files)
       continue
     }
     try {
-      const info = statSync(root.path)
+      const info = await stat(root.path)
       const ext = path.extname(root.path).toLowerCase().replace('.', '') || null
       files.push({
         path: root.path,
@@ -145,38 +155,38 @@ function scanRoots(workspaceId: string): void {
 }
 
 /** 拖拽或选目录进来：只登记路径 + 扫一遍，文件原地不动 */
-export function addPaths(workspaceId: string, paths: string[]): WorkspaceDetail {
+export async function addPaths(workspaceId: string, paths: string[]): Promise<WorkspaceDetail> {
   assertWorkspace(workspaceId)
   const accepted = paths.map((item) => item.trim()).filter((item) => item.length > 0)
   if (accepted.length === 0) throw new AppError('没有可添加的文件或文件夹')
   let added = 0
   for (const item of accepted) {
     if (!existsSync(item)) continue
-    const info = statSync(item)
+    const info = await stat(item)
     insertRoot(workspaceId, item, info.isDirectory())
     added += 1
   }
   if (added === 0) throw new AppError('路径不存在或无法访问')
-  scanRoots(workspaceId)
+  await scanRoots(workspaceId)
   touchWorkspace(workspaceId)
   const detail = workspaceDetail(workspaceId)
   if (!detail) throw new AppError('该窗口不存在或已删除')
   return detail
 }
 
-export function removeRoot(workspaceId: string, rootPath: string): WorkspaceDetail {
+export async function removeRoot(workspaceId: string, rootPath: string): Promise<WorkspaceDetail> {
   assertWorkspace(workspaceId)
   deleteRoot(workspaceId, rootPath)
-  scanRoots(workspaceId)
+  await scanRoots(workspaceId)
   touchWorkspace(workspaceId)
   const detail = workspaceDetail(workspaceId)
   if (!detail) throw new AppError('该窗口不存在或已删除')
   return detail
 }
 
-export function rescanWorkspace(workspaceId: string): WorkspaceDetail {
+export async function rescanWorkspace(workspaceId: string): Promise<WorkspaceDetail> {
   assertWorkspace(workspaceId)
-  scanRoots(workspaceId)
+  await scanRoots(workspaceId)
   touchWorkspace(workspaceId)
   const detail = workspaceDetail(workspaceId)
   if (!detail) throw new AppError('该窗口不存在或已删除')

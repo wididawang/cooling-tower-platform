@@ -26,7 +26,10 @@ export function handle<S extends z.ZodTypeAny, R>(
     const parsed = schema.safeParse(raw)
     if (!parsed.success) {
       logger.warn(`IPC 入参校验失败：${channel}`, parsed.error.issues.map((issue) => issue.message).join('；'))
-      return fail('参数不合法')
+      // zod 里我们自己写的中文提示（如「台数只能填整数」）直接给用户看，英文默认文案统一收成「参数不合法」
+      const first = parsed.error.issues[0]
+      const message = first && /[\u4e00-\u9fa5]/.test(first.message) ? first.message : '参数不合法'
+      return fail(message)
     }
     try {
       return ok<R>(await handler(parsed.data))

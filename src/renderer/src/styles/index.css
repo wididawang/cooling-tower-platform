@@ -11,9 +11,9 @@
 
   body {
     margin: 0;
-    background-color: #f5f6f8;
-    color: #1f2937;
-    font-family: 'Microsoft YaHei', 'Segoe UI', 'PingFang SC', system-ui, sans-serif;
+    background-color: #f4f6f9;
+    color: #243043;
+    font-family: 'Microsoft YaHei UI', 'Microsoft YaHei', 'Segoe UI', 'PingFang SC', system-ui, sans-serif;
     font-size: 13px;
     -webkit-font-smoothing: antialiased;
     overflow: hidden;
@@ -22,27 +22,56 @@
   * {
     box-sizing: border-box;
   }
+
+  /* 选中文字用品牌色淡底，复制路径时能看清选区 */
+  ::selection {
+    background: rgba(29, 93, 177, 0.18);
+  }
+
+  /* 表格：鼠标停在某行上整行淡淡高亮，找规格时不容易看串行 */
+  table tbody tr:hover > td {
+    background-color: #f8fafd;
+  }
+
+  /* 系统级滚动条：细一点，避免 Windows 默认灰条太占地方 */
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #d3d8e0;
+    border-radius: 6px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #b9c0cb;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
 }
 
 @layer components {
   .card {
-    @apply rounded-card border border-line bg-white;
+    @apply rounded-card border border-line bg-white shadow-card;
   }
 
   .btn {
-    @apply inline-flex h-8 items-center justify-center rounded border border-line bg-white px-3 text-[13px] text-slate-700 hover:border-brand hover:text-brand disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex h-8 items-center justify-center gap-1 rounded-ctl border border-line bg-white px-3 text-[13px] text-slate-700 transition-colors hover:border-brand/50 hover:bg-brand-50 hover:text-brand disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .btn-primary {
-    @apply inline-flex h-8 items-center justify-center rounded border border-brand bg-brand px-3 text-[13px] font-medium text-white hover:bg-[#184c8d] disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex h-8 items-center justify-center gap-1 rounded-ctl border border-brand bg-brand px-3 text-[13px] font-medium text-white shadow-[0_1px_2px_rgba(29,93,177,0.28)] transition-colors hover:border-brand-dark hover:bg-brand-dark active:translate-y-[0.5px] disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .btn-danger {
-    @apply inline-flex h-8 items-center justify-center rounded border border-[#c0392b] bg-[#c0392b] px-3 text-[13px] font-medium text-white hover:bg-[#a93226] disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex h-8 items-center justify-center gap-1 rounded-ctl border border-[#c0392b] bg-[#c0392b] px-3 text-[13px] font-medium text-white shadow-[0_1px_2px_rgba(192,57,43,0.24)] transition-colors hover:border-[#a93226] hover:bg-[#a93226] disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .input {
-    @apply h-8 w-full rounded border border-line bg-white px-2 text-[13px] text-slate-800 outline-none placeholder:text-slate-400 focus:border-brand;
+    @apply h-8 w-full rounded-ctl border border-line bg-white px-2.5 text-[13px] text-slate-800 outline-none transition-shadow placeholder:text-slate-400 focus:border-brand focus:shadow-[0_0_0_3px_rgba(29,93,177,0.12)];
   }
 
   .label {
@@ -50,10 +79,50 @@
   }
 
   .th {
-    @apply border-b border-line bg-[#f2f4f7] px-3 py-2 text-left text-[12px] font-medium text-slate-500;
+    @apply border-b border-[#e8ecf3] bg-[#f8f9fb] px-3 py-2 text-left text-[12px] font-medium text-slate-500;
   }
 
   .td {
-    @apply border-b border-[#eef0f3] px-3 py-1.5 text-[12px] text-slate-700;
+    @apply border-b border-[#f0f2f7] px-3 py-2 text-[12px] text-slate-700;
+  }
+
+  /* 每个组件分组的第一行加一道稍深的分隔线，13 组表一眼能数清 */
+  .group-row > td {
+    border-top: 1px solid #e4eaf3;
+  }
+
+  /* 左侧导航：选中项是浅蓝底 + 左侧细竖条，鼠标划过只轻微变灰 */
+  .nav-link {
+    @apply relative flex items-center gap-2.5 rounded-ctl px-2.5 py-2 text-[13px] text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-800;
+  }
+
+  .nav-link svg {
+    @apply h-4 w-4 shrink-0 text-slate-400 transition-colors;
+  }
+
+  .nav-link:hover svg {
+    @apply text-slate-500;
+  }
+
+  .nav-link-active svg {
+    @apply text-brand;
+  }
+
+  .nav-link-active {
+    @apply bg-brand-50 font-medium text-brand;
+  }
+
+  .nav-link-active::before {
+    content: '';
+    @apply absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-r bg-brand;
+  }
+
+  /* 页面标题统一口径：大一号、稍紧的字距 */
+  .page-title {
+    @apply text-[16px] font-semibold tracking-[-0.2px] text-slate-800;
+  }
+
+  .pill {
+    @apply inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium;
   }
 }

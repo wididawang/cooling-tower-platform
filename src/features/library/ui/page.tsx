@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { LIBRARY_CATEGORY_LABELS } from '@shared/constants'
 import type { LibraryCategory, LibraryDirNode, LibraryFile } from '@shared/types'
 import EmptyState from '@renderer/components/EmptyState'
@@ -116,6 +116,18 @@ export default function Library(): JSX.Element {
     void loadRoot()
   }, [])
 
+  const pollRef = useRef<number | null>(null)
+  // 扫到一半切去别的页面，把进度轮询停掉，别在一个已经卸载的页面上一直问
+  useEffect(
+    () => () => {
+      if (pollRef.current !== null) {
+        window.clearInterval(pollRef.current)
+        pollRef.current = null
+      }
+    },
+    []
+  )
+
   const runScan = async (): Promise<void> => {
     setScanning(true)
     setScanHint('正在盘点目录…')
@@ -126,8 +138,10 @@ export default function Library(): JSX.Element {
         }
       })
     }, 1000)
+    pollRef.current = poll
     const result = await window.api.library.scan()
     window.clearInterval(poll)
+    pollRef.current = null
     setScanning(false)
     setScanHint('')
     if (!result.ok) {
@@ -198,7 +212,7 @@ export default function Library(): JSX.Element {
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-[15px] font-semibold text-slate-800">资料库</h1>
+        <h1 className="page-title">资料库</h1>
         <span className="rounded bg-[#f1f3f5] px-2 py-0.5 font-mono text-[11px] text-slate-500">{rootPath}</span>
         <span className="text-[11px] text-slate-400">文件留在原目录，界面只读不改</span>
         <div className="ml-auto flex items-center gap-2">
@@ -334,12 +348,12 @@ export default function Library(): JSX.Element {
                   <thead className="sticky top-0 z-10">
                     <tr>
                       <th className="th">文件名</th>
-                      <th className="th w-[112px]">分类</th>
-                      <th className="th w-[62px]">类型</th>
-                      <th className="th w-[92px]">大小</th>
-                      <th className="th w-[130px]">修改时间</th>
+                      <th className="th w-[104px]">分类</th>
+                      <th className="th w-[58px]">类型</th>
+                      <th className="th w-[78px]">大小</th>
+                      <th className="th w-[132px] whitespace-nowrap">修改时间</th>
                       <th className="th">所在目录</th>
-                      <th className="th w-[170px]">操作</th>
+                      <th className="th sticky right-0 z-20 w-[166px] border-l border-l-[#e8ecf3]">操作</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -366,14 +380,14 @@ export default function Library(): JSX.Element {
                           </div>
                         </td>
                         <td className="td text-slate-500">{file.ext ? file.ext.toUpperCase() : '—'}</td>
-                        <td className="td text-slate-500">{formatBytes(file.sizeBytes)}</td>
-                        <td className="td text-slate-500">{formatDateTime(file.modifiedAt)}</td>
+                        <td className="td whitespace-nowrap tabular-nums text-slate-500">{formatBytes(file.sizeBytes)}</td>
+                        <td className="td whitespace-nowrap tabular-nums text-slate-500">{formatDateTime(file.modifiedAt)}</td>
                         <td className="td">
                           <span className="block max-w-[220px] truncate text-slate-400" title={file.dir}>
                             {file.dir.replace(rootPath, '') || '\\'}
                           </span>
                         </td>
-                        <td className="td">
+                        <td className="td sticky right-0 z-10 border-l border-l-[#f0f2f7] bg-white">
                           <div className="flex items-center gap-2 whitespace-nowrap text-[12px]">
                             <button type="button" className="text-brand hover:underline" onClick={() => void revealFile(file)}>
                               定位

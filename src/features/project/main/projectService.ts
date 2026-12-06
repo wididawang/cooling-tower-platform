@@ -51,7 +51,8 @@ export async function createProject(input: ProjectInput): Promise<Project> {
     if (error instanceof Error && error.message.includes('UNIQUE')) {
       throw new AppError('编号已存在')
     }
-    throw new AppError(`保存项目失败：${error instanceof Error ? error.message : '未知错误'}`)
+    logger.error(`保存项目失败 ${project.code}`, error)
+    throw new AppError('保存项目失败，具体原因见日志')
   }
   logger.info(`新建项目 ${project.code}（${project.name}）`)
   return project

@@ -11,10 +11,16 @@ import { AppError } from '@main/utils/result'
 const KEY_ROOT_DIR = 'rootDir'
 const KEY_BACKUP_KEEP = 'backupKeep'
 const KEY_LIBRARY_ROOT = 'libraryRoot'
+const KEY_MATERIAL_DIR = 'materialExportDir'
 
 function parseBackupKeep(stored: string | undefined): number {
   const value = Number.parseInt(stored ?? '', 10)
   return Number.isInteger(value) && value > 0 ? value : DEFAULT_BACKUP_KEEP
+}
+
+/** 单台用料 Excel 默认存到「文档\冷却塔单台用料」，用户可在设置里改到共享盘 */
+function defaultMaterialDir(): string {
+  return path.join(app.getPath('documents'), '冷却塔单台用料')
 }
 
 export function getSettings(): Settings {
@@ -24,7 +30,10 @@ export function getSettings(): Settings {
   const storedLibraryRoot = stored[KEY_LIBRARY_ROOT]?.trim()
   const libraryRoot =
     storedLibraryRoot && storedLibraryRoot.length > 0 ? storedLibraryRoot : DEFAULT_LIBRARY_ROOT
-  return { rootDir, libraryRoot, backupKeep: parseBackupKeep(stored[KEY_BACKUP_KEEP]) }
+  const storedMaterialDir = stored[KEY_MATERIAL_DIR]?.trim()
+  const materialExportDir =
+    storedMaterialDir && storedMaterialDir.length > 0 ? storedMaterialDir : defaultMaterialDir()
+  return { rootDir, libraryRoot, backupKeep: parseBackupKeep(stored[KEY_BACKUP_KEEP]), materialExportDir }
 }
 
 /**
@@ -67,6 +76,17 @@ export async function updateSettings(patch: SettingsPatch): Promise<Settings> {
     if (!path.isAbsolute(libraryRoot)) throw new AppError('资料库目录必须是绝对路径，例如 G:\\lc')
     if (!existsSync(libraryRoot)) throw new AppError('该目录不存在，请选择一个已存在的文件夹')
     setSetting(KEY_LIBRARY_ROOT, libraryRoot)
+  }
+  if (patch.materialExportDir !== undefined) {
+    const materialExportDir = patch.materialExportDir.trim()
+    if (!materialExportDir) throw new AppError('单台用料保存目录不能为空')
+    if (!path.isAbsolute(materialExportDir)) {
+      throw new AppError('单台用料保存目录必须是绝对路径，例如 G:\\lc\\AI产出\\单台用料')
+    }
+    // 目录可以还不存在，这里顺手建出来并试写，提前发现盘符不存在/无权限
+    const usable = await isDirUsable(materialExportDir)
+    if (!usable) throw new AppError('该目录不可创建或不可写，请换一个目录')
+    setSetting(KEY_MATERIAL_DIR, materialExportDir)
   }
   return getSettings()
 }

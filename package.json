@@ -1,27 +1,32 @@
 {
   "name": "cooling-platform",
-  "version": "0.1.0",
-  "description": "冷却塔技术平台（P0 骨架）",
+  "version": "0.5.0",
+  "description": "冷却塔技术平台",
   "main": "./out/main/index.js",
   "author": "kelde",
   "private": true,
   "scripts": {
     "dev": "electron-vite dev",
-    "build": "electron-vite build",
-    "build:win": "electron-vite build && electron-builder --win nsis",
+    "build": "electron-vite build && node scripts/build-vendor.mjs",
+    "build:win": "electron-vite build && node scripts/build-vendor.mjs && electron-builder --win nsis",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"*.{ts,mjs,json}\"",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\"",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "rebuild": "electron-builder install-app-deps",
     "postinstall": "electron-builder install-app-deps",
-    "check": "npm run typecheck && electron-vite build"
+    "check": "npm run typecheck && npm run test && electron-vite build && node scripts/build-vendor.mjs"
   },
   "dependencies": {
     "better-sqlite3": "^11.10.0",
-    "call-bind-apply-helpers": "^1.0.2",
     "exceljs": "^4.4.0",
     "jszip": "^3.10.1",
     "zod": "^3.23.0"
   },
   "devDependencies": {
+    "@eslint/js": "^9.17.0",
     "@types/better-sqlite3": "^7.6.12",
     "@types/node": "^22.10.2",
     "@types/react": "^18.3.12",
@@ -31,13 +36,18 @@
     "electron": "^33.4.0",
     "electron-builder": "^25.1.0",
     "electron-vite": "^2.3.0",
+    "eslint": "^9.17.0",
+    "eslint-plugin-react-hooks": "^5.1.0",
     "postcss": "^8.4.49",
+    "prettier": "^3.4.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.28.0",
     "tailwindcss": "^3.4.0",
     "typescript": "^5.6.0",
+    "typescript-eslint": "^8.18.0",
     "vite": "^5.4.0",
+    "vitest": "^2.1.8",
     "zustand": "^4.5.0"
   }
 }

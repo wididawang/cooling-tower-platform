@@ -9,6 +9,7 @@ import ProjectDetail from '@features/project/ui/ProjectDetail'
 import Projects from '@features/project/ui/Projects'
 import PurchasePage from '@features/purchase/ui/page'
 import SettingsPage from '@features/settings/ui/page'
+import TowerCardsPage from '@features/towers/ui/page'
 import WorkspacePage from '@features/workspace/ui/page'
 
 /** 桌面程序用 hash 路由，避免打包后 file:// 下 history 路由 404 */
@@ -25,6 +26,7 @@ export const router = createHashRouter([
       { path: 'parts', element: <PartsPage /> },
       { path: 'cut-batches', element: <CuttingPage /> },
       { path: 'bom', element: <PurchasePage /> },
+      { path: 'unit-materials', element: <TowerCardsPage /> },
       { path: 'assembly', element: <AssemblyPage /> },
       { path: 'settings', element: <SettingsPage /> }
     ]

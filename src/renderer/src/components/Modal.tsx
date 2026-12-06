@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import type { ReactNode } from 'react'
 
 interface ModalProps {
@@ -10,21 +11,36 @@ interface ModalProps {
 }
 
 export default function Modal({ open, title, width = 560, onClose, children, footer }: ModalProps): JSX.Element | null {
+  // Esc 等于点「取消」，弹窗开着的时候才监听
+  useEffect(() => {
+    if (!open) return
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, onClose])
+
   if (!open) return null
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/30" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/35 backdrop-blur-[2px]" onMouseDown={onClose}>
       <div
-        className="card flex max-h-[88vh] flex-col"
+        role="dialog"
+        aria-modal="true"
+        className="flex max-h-[88vh] flex-col rounded-card border border-line bg-white shadow-pop"
         style={{ width }}
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-4">
-          <span className="text-[13px] font-medium text-slate-800">{title}</span>
+        <div className="flex h-12 shrink-0 items-center justify-between border-b border-line px-5">
+          <span className="text-[14px] font-semibold tracking-[-0.2px] text-slate-800">{title}</span>
           <button
             type="button"
             aria-label="关闭"
-            className="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="flex h-7 w-7 items-center justify-center rounded-ctl text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
             onClick={onClose}
           >
             <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
@@ -33,10 +49,12 @@ export default function Modal({ open, title, width = 560, onClose, children, foo
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
 
         {footer ? (
-          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line px-4 py-3">{footer}</div>
+          <div className="flex shrink-0 items-center justify-end gap-2 rounded-b-card border-t border-line bg-[#fafbfc] px-5 py-3">
+            {footer}
+          </div>
         ) : null}
       </div>
     </div>

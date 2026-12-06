@@ -1,0 +1,7 @@
+out/
+release/
+release-dir/
+dist/
+build/
+node_modules/
+*.md

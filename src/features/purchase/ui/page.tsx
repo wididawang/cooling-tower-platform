@@ -1,27 +1,20 @@
-import { useEffect, useMemo, useState } from 'react'
-import type { DragEvent } from 'react'
-import type { AnalysisCandidate, ItemSource, PurchaseDeletedEntry, PurchaseItem, PurchaseStatus } from '@shared/types'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { DragEvent, ReactNode } from 'react'
+import type { AnalysisCandidate, ItemSource, PurchaseDeletedEntry, PurchaseItem } from '@shared/types'
 import EmptyState from '@renderer/components/EmptyState'
 import Modal from '@renderer/components/Modal'
 import { usePurchaseStore } from '@features/purchase/ui/store'
+import { parseQtyInput, qtyProblem, unitOfCategory } from '@features/purchase/main/categories'
+import { formatUnitTotals } from '@features/purchase/main/units'
+import { formatDateTime, PURCHASE_STATUS_BADGE } from '@renderer/utils/format'
+import { toastError } from '@renderer/store/toastStore'
+import { registerRowFlusher } from '@renderer/utils/rowFlush'
 
 /** 物料库里旧的分类写法，只用于物料表显示 */
 const MATERIAL_ALIAS: Record<string, string> = { 冷却器管: '冷却器', 水泵: '循环水泵', 其他: '五金件' }
 
 function aliasCategory(category: string): string {
   return MATERIAL_ALIAS[category] ?? category
-}
-
-const STATUS_LABEL: Record<PurchaseStatus, string> = {
-  draft: '草稿',
-  confirmed: '已确认',
-  history: '历史订单'
-}
-
-const STATUS_STYLE: Record<PurchaseStatus, string> = {
-  draft: 'bg-[#eef4fb] text-brand',
-  confirmed: 'bg-[#e8f5ec] text-[#1e7b43]',
-  history: 'bg-slate-100 text-slate-500'
 }
 
 const SOURCE_LABEL: Record<ItemSource, string> = {
@@ -96,6 +89,8 @@ export default function Purchase(): JSX.Element {
       const target = event.target as HTMLElement | null
       const tag = target?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return
+      // 弹窗开着时 Ctrl+Z 交给弹窗自己（比如输入框里的撤销），别顺手撤掉后台的删除
+      if (document.querySelector('[role=dialog]')) return
       event.preventDefault()
       if (event.shiftKey) void redoDelete()
       else void undoDelete()
@@ -124,6 +119,13 @@ export default function Purchase(): JSX.Element {
   const items = detail?.items ?? []
   const groups = detail?.groups ?? []
   const conflictCount = items.filter((item) => item.conflict).length
+  const zeroQtyCount = items.filter((item) => item.qty === 0).length
+  const unitTotals = formatUnitTotals(items)
+  // 抬头台数改了、但草稿还是按老台数算的：这种单子最危险，必须在界面上喊出来
+  const staleDraftQty =
+    detail && detail.order.draftTowerQty !== null && detail.order.draftTowerQty !== detail.order.towerQty
+      ? detail.order.draftTowerQty
+      : null
   const rowsOf = (key: string): PurchaseItem[] => items.filter((item) => item.category === key)
   const groupToRemoveName = groups.find((group) => group.key === groupToRemove)?.name ?? ''
 
@@ -192,8 +194,10 @@ export default function Purchase(): JSX.Element {
                   >
                     <div className="flex items-center justify-between">
                       <span className="text-[13px] font-medium text-slate-800">{order.model}</span>
-                      <span className={`rounded px-1.5 py-0.5 text-[11px] ${STATUS_STYLE[order.status]}`}>
-                        {STATUS_LABEL[order.status]}
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[11px] ${PURCHASE_STATUS_BADGE[order.status].className}`}
+                      >
+                        {PURCHASE_STATUS_BADGE[order.status].label}
                       </span>
                     </div>
                     <div className="mt-0.5 truncate text-[11px] text-slate-500">
@@ -223,10 +227,12 @@ export default function Purchase(): JSX.Element {
                 <EditableText
                   value={detail.order.model}
                   onCommit={(value) => void updateMeta({ model: value })}
-                  className="w-[168px] text-[15px] font-semibold text-slate-800"
+                  className="w-[168px] page-title"
                 />
-                <span className={`rounded px-1.5 py-0.5 text-[11px] ${STATUS_STYLE[detail.order.status]}`}>
-                  {STATUS_LABEL[detail.order.status]}
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[11px] ${PURCHASE_STATUS_BADGE[detail.order.status].className}`}
+                >
+                  {PURCHASE_STATUS_BADGE[detail.order.status].label}
                 </span>
                 <span className="text-[12px] text-slate-400">{detail.order.code}</span>
                 {conflictCount > 0 ? (
@@ -245,10 +251,22 @@ export default function Purchase(): JSX.Element {
                   suffix="台"
                   inputMode="numeric"
                   onCommit={(value) => {
-                    const next = Number(value)
-                    if (Number.isFinite(next) && next >= 0 && next !== detail.order.towerQty) {
-                      void updateMeta({ towerQty: next })
+                    const text = value.trim()
+                    if (text === '') return
+                    const next = Number(text)
+                    if (!Number.isFinite(next) || !Number.isInteger(next)) {
+                      toastError('台数只能填整数，比如 2')
+                      return
                     }
+                    if (next < 1) {
+                      toastError('台数至少 1 台')
+                      return
+                    }
+                    if (next > 1000) {
+                      toastError('台数最多 1000 台')
+                      return
+                    }
+                    if (next !== detail.order.towerQty) void updateMeta({ towerQty: next })
                   }}
                 />
                 <MetaField
@@ -273,6 +291,17 @@ export default function Purchase(): JSX.Element {
                   onCommit={(value) => void updateMeta({ orderDate: value })}
                 />
               </div>
+              {staleDraftQty !== null ? (
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded border border-[#e6c07b] bg-[#fff8e6] px-2.5 py-2 text-[12px] text-[#8a5a00]">
+                  <span className="min-w-0 flex-1 leading-relaxed">
+                    台数已改成 {detail.order.towerQty} 台，明细还是按 {staleDraftQty} 台算的，数量没跟着变。
+                    重算会替换自动生成的行、保留你手工加的行，算错了还能撤销。
+                  </span>
+                  <button type="button" className="btn shrink-0" disabled={busy} onClick={() => void generateDraft()}>
+                    按 {detail.order.towerQty} 台重算
+                  </button>
+                </div>
+              ) : null}
               {detail.order.sourceFiles.length > 0 ? (
                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-400">
                   <span>来源文件：</span>
@@ -315,16 +344,28 @@ export default function Purchase(): JSX.Element {
                     导出 Excel
                   </button>
                   <button type="button" className="btn" disabled={busy} onClick={() => void generateDraft()}>
-                    {busy ? '生成中…' : '按资料库生成草稿'}
+                    {busy ? '生成中…' : '按单台用料生成草稿'}
                   </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={busy || detail.order.status === 'confirmed'}
-                    onClick={() => void setStatus(detail.order.id, 'confirmed')}
-                  >
-                    确认订单
-                  </button>
+                  {detail.order.status === 'confirmed' ? (
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={busy}
+                      onClick={() => void setStatus(detail.order.id, 'draft')}
+                      title="点错了就退回草稿，继续改"
+                    >
+                      退回草稿
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={busy}
+                      onClick={() => void setStatus(detail.order.id, 'confirmed')}
+                    >
+                      确认订单
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn"
@@ -333,7 +374,11 @@ export default function Purchase(): JSX.Element {
                   >
                     存为历史
                   </button>
-                  <button type="button" className="btn" onClick={() => setConfirmDelete(true)}>
+                  <button
+                    type="button"
+                    className="btn text-[#b1352a] hover:border-[#e2b3ad] hover:bg-[#fdf2f1] hover:text-[#9c2f26]"
+                    onClick={() => setConfirmDelete(true)}
+                  >
                     删除
                   </button>
                 </div>
@@ -341,9 +386,9 @@ export default function Purchase(): JSX.Element {
 
             <div className="card flex min-h-0 flex-1 flex-col overflow-hidden">
               <div className="flex shrink-0 items-center justify-between border-b border-line px-3 py-2">
-                <span className="text-[13px] font-medium text-slate-800">冷却塔订单配置表</span>
+                <span className="shrink-0 whitespace-nowrap text-[13px] font-medium text-slate-800">冷却塔订单配置表</span>
                 <div className="flex flex-wrap items-center justify-end gap-2">
-                  <span className="text-[11px] text-slate-400">点格改，拖 ⠿ 排序，Ctrl+Z 退回</span>
+                  <span className="text-[11px] text-slate-400">回车存 · Esc 取消，点单位可换</span>
                   <label className="flex cursor-pointer items-center gap-1 text-[11px] text-slate-400">
                     <input type="checkbox" checked={showSource} onChange={toggleSource} />
                     显示来源
@@ -415,7 +460,7 @@ export default function Purchase(): JSX.Element {
                       <th className="th w-[48px] text-center">序号</th>
                       <th className="th w-[120px]">组件名称</th>
                       <th className="th">型号规格</th>
-                      <th className="th w-[96px] text-center">数量</th>
+                      <th className="th w-[118px] text-center">数量 / 单位</th>
                       <th className="th">备注</th>
                       {showSource ? <th className="th w-[76px] text-center">来源</th> : null}
                       <th className="th w-[84px] text-center">操作</th>
@@ -506,7 +551,7 @@ export default function Purchase(): JSX.Element {
                       )
                       if (rows.length === 0) {
                         return (
-                          <tr key={group.key}>
+                          <tr key={group.key} className="group-row">
                             <td className="td text-center text-slate-400">{groupIndex + 1}</td>
                             {head}
                             <td className="td text-slate-400" colSpan={2}>
@@ -532,7 +577,7 @@ export default function Purchase(): JSX.Element {
                       return rows.map((item, idx) => (
                         <tr
                           key={item.id}
-                          className={`${item.conflict ? 'bg-[#fff7f6]' : ''} ${
+                          className={`${idx === 0 ? 'group-row ' : ''}${item.conflict ? 'bg-[#fff7f6]' : ''} ${
                             dropTarget === `item:${item.id}` ? 'shadow-[inset_0_2px_0_0_#2f6fed]' : ''
                           }`}
                           onDragOver={(event) => {
@@ -571,7 +616,11 @@ export default function Purchase(): JSX.Element {
                             />
                           </td>
                           <td className="td text-center">
-                            <QtyCell item={item} onCommit={(qty) => void updateQty(item.id, qty)} />
+                            <QtyCell
+                              item={item}
+                              onCommit={(qty) => void updateQty(item.id, qty)}
+                              onUnit={(unit) => void updateItem(item.id, { unit })}
+                            />
                           </td>
                           <td className="td">
                             {item.conflict ? (
@@ -637,10 +686,14 @@ export default function Purchase(): JSX.Element {
                       <td className="td" colSpan={2}>
                         合计
                       </td>
-                      <td className="td text-slate-500">
-                        {groups.length} 组 · {items.length} 行 · 共 {items.reduce((sum, item) => sum + item.qty, 0)} 件
+                      <td className="td text-slate-500" colSpan={3}>
+                        {groups.length} 组 · {items.length} 行
+                        {unitTotals ? ` · 合计 ${unitTotals}` : ''}
+                        {zeroQtyCount > 0 ? (
+                          <span className="ml-2 text-[#a4670f]">（{zeroQtyCount} 行数量为 0，导出前再看一眼）</span>
+                        ) : null}
                       </td>
-                      <td className="td" colSpan={showSource ? 4 : 3} />
+                      <td className="td" colSpan={showSource ? 1 : 0} />
                     </tr>
                     <tr>
                       <td className="td text-center text-slate-500">备注</td>
@@ -664,7 +717,7 @@ export default function Purchase(): JSX.Element {
                 onClick={() => setMaterialOpen((prev) => !prev)}
               >
                 <span className="text-[13px] font-medium text-slate-800">
-                  物料库 · {detail.order.model}（{materials.length} 项）
+                  单台用料 · {detail.order.model}（{materials.length} 项）
                 </span>
                 <span className="text-[11px] text-slate-400">{materialOpen ? '收起' : '展开'}</span>
               </button>
@@ -729,15 +782,23 @@ export default function Purchase(): JSX.Element {
               disabled={!analysisForm.model.trim()}
               onClick={() => {
                 if (!analysis) return
+                const qty = Number(analysisForm.towerQty.trim() || '1')
+                if (!Number.isInteger(qty) || qty < 1 || qty > 1000) {
+                  toastError('台数要填 1–1000 的整数')
+                  return
+                }
+                const form = analysisForm
                 void createFromAnalysis(
                   {
                     ...analysis,
-                    model: analysisForm.model.trim().toUpperCase(),
-                    towerQty: Number(analysisForm.towerQty) || 1
+                    model: form.model.trim().toUpperCase(),
+                    towerQty: qty
                   },
-                  analysisForm.customer
-                )
-                setAnalysis(null)
+                  form.customer
+                ).then((done) => {
+                  // 建单或生成失败时把识别结果窗口留着，别让用户白挑一次文件
+                  if (done) setAnalysis(null)
+                })
               }}
             >
               用这个新建订单并生成草稿
@@ -871,10 +932,16 @@ export default function Purchase(): JSX.Element {
               className="btn-primary"
               disabled={!form.model.trim()}
               onClick={() => {
+                const qtyText = form.towerQty.trim()
+                const qty = Number(qtyText || '1')
+                if (!Number.isInteger(qty) || qty < 1 || qty > 1000) {
+                  toastError('台数要填 1–1000 的整数')
+                  return
+                }
                 void createOrder({
                   model: form.model.trim().toUpperCase(),
                   customer: form.customer.trim() || undefined,
-                  towerQty: Number(form.towerQty) || 1
+                  towerQty: qty
                 })
                 setCreateOpen(false)
                 setForm({ model: '', customer: '', towerQty: '1' })
@@ -937,12 +1004,18 @@ export default function Purchase(): JSX.Element {
               onClick={() => {
                 const spec = itemForm.spec.trim()
                 const label = groups.find((group) => group.key === itemForm.category)?.name ?? itemForm.category
+                const unit = unitOfCategory(itemForm.category) ?? '件'
+                const parsed = parseQtyInput(unit, itemForm.qty)
+                if (parsed.error) {
+                  toastError(`${parsed.error}；这一行的单位是「${unit}」`)
+                  return
+                }
                 void addItem({
                   category: itemForm.category,
                   name: `${label} ${spec}`,
                   spec,
-                  unit: '件',
-                  qty: Number(itemForm.qty) || 0,
+                  unit,
+                  qty: parsed.value,
                   sourceKind: 'manual',
                   note: itemForm.note.trim() || undefined
                 })
@@ -979,13 +1052,16 @@ export default function Purchase(): JSX.Element {
             />
           </div>
           <div>
-            <label className="label">数量</label>
+            <label className="label">
+              数量（{unitOfCategory(itemForm.category) ?? '件'}）
+            </label>
             <input
               className="input"
               inputMode="numeric"
               value={itemForm.qty}
               onChange={(event) => setItemForm((prev) => ({ ...prev, qty: event.target.value }))}
             />
+            <p className="mt-1 text-[11px] text-slate-400">件 / 台 / 张 这类单位只能填整数；米、千克可以填小数。</p>
           </div>
           <div>
             <label className="label">备注</label>
@@ -1022,7 +1098,7 @@ export default function Purchase(): JSX.Element {
         }
       >
         <p className="text-[13px] text-slate-600">
-          订单 {detail?.order.code} 和它的 {items.length} 行明细会从列表里移除（不会删硬盘上的合同和方案文件）。删完可以撤销，也能在「最近删除」里找回。
+          订单 {detail?.order.code} 和它的 {items.length} 行明细会从列表里移除（不会删硬盘上的合同和方案文件）。删完可以在「最近删除」里找回，保留 30 天。
         </p>
       </Modal>
 
@@ -1111,7 +1187,7 @@ export default function Purchase(): JSX.Element {
                 <div className="min-w-0">
                   <div className="truncate text-[12px] text-slate-700">{entry.label}</div>
                   <div className="text-[11px] text-slate-400">
-                    {entry.detail} · {new Date(entry.deletedAt).toLocaleString('zh-CN', { hour12: false })}
+                    {entry.detail} · {formatDateTime(entry.deletedAt)}
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
@@ -1156,40 +1232,77 @@ function EditableText({
   onCommit,
   placeholder = '未填',
   className = '',
-  inputMode
+  inputMode,
+  suffix
 }: {
   value: string | null
   onCommit: (value: string) => void
   placeholder?: string
   className?: string
   inputMode?: 'text' | 'numeric'
+  /** 格子里跟在数字后面的单位，如「件」「米」，也可以放一个可点的小控件 */
+  suffix?: ReactNode
 }): JSX.Element {
   const [text, setText] = useState(value ?? '')
   const [editing, setEditing] = useState(false)
+  // Esc 取消本次编辑：不进库，也不把临时文本留在格子里
+  const cancelRef = useRef(false)
   useEffect(() => {
     if (!editing) setText(value ?? '')
   }, [value, editing])
 
-  return (
+  // 关窗前把正在编辑但还没失焦的值提交掉，别在关窗这一步丢刚敲的数
+  const latest = useRef({ editing, text, value, onCommit })
+  latest.current = { editing, text, value, onCommit }
+  useEffect(
+    () =>
+      registerRowFlusher(async () => {
+        const state = latest.current
+        if (!state.editing) return
+        const next = state.text.trim()
+        if (next !== (state.value ?? '').trim()) state.onCommit(next)
+      }),
+    []
+  )
+
+  const inputClass = `${suffix ? 'min-w-0 flex-1' : 'w-full min-w-0'} border-b border-dashed border-slate-200 bg-transparent px-1 py-0.5 text-slate-700 outline-none transition-colors hover:border-slate-300 hover:bg-white focus:border-solid focus:border-brand focus:bg-white ${className}`
+  const input = (
     <input
-      className={`w-full min-w-0 border-b border-dashed border-slate-200 bg-transparent px-1 py-0.5 text-slate-700 outline-none transition-colors hover:border-slate-300 hover:bg-white focus:border-solid focus:border-brand focus:bg-white ${className}`}
+      className={inputClass}
       value={editing ? text : value ?? ''}
       placeholder={placeholder}
       inputMode={inputMode}
       onFocus={() => {
+        cancelRef.current = false
         setEditing(true)
         setText(value ?? '')
       }}
       onChange={(event) => setText(event.target.value)}
       onBlur={() => {
         setEditing(false)
+        if (cancelRef.current) {
+          cancelRef.current = false
+          setText(value ?? '')
+          return
+        }
         const next = text.trim()
         if (next !== (value ?? '').trim()) onCommit(next)
       }}
       onKeyDown={(event) => {
         if (event.key === 'Enter') event.currentTarget.blur()
+        if (event.key === 'Escape') {
+          cancelRef.current = true
+          event.currentTarget.blur()
+        }
       }}
     />
+  )
+  if (!suffix) return input
+  return (
+    <span className="flex min-w-0 items-center justify-end gap-1">
+      {input}
+      <span className="shrink-0 text-[11px] font-normal text-slate-400">{suffix}</span>
+    </span>
   )
 }
 
@@ -1224,16 +1337,94 @@ function MetaField({
   )
 }
 
-/** 数量格：数字提交，非法值直接忽略 */
-function QtyCell({ item, onCommit }: { item: PurchaseItem; onCommit: (qty: number) => void }): JSX.Element {
+/** 采购明细常用单位；选不到的直接改选「当前值」，历史里的怪单位也丢不了 */
+const PURCHASE_UNITS = [
+  '件',
+  '台',
+  '套',
+  '米',
+  '千克',
+  '吨',
+  '张',
+  '个',
+  '组',
+  '根',
+  '块',
+  '片',
+  '支',
+  '只',
+  '把',
+  '副',
+  '座',
+  '扇',
+  '层',
+  '条',
+  '立方米',
+  '平方米'
+]
+
+/** 单位尾巴：点一下变成下拉，选完立刻写库；当前数量和新单位对不上时由主进程拦下并说明原因 */
+function UnitSuffix({ item, onCommit }: { item: PurchaseItem; onCommit: (unit: string) => void }): JSX.Element {
+  const current = item.unit?.trim() || '件'
+  const options = PURCHASE_UNITS.includes(current) ? PURCHASE_UNITS : [current, ...PURCHASE_UNITS]
+  return (
+    <span className="relative shrink-0" onClick={(event) => event.stopPropagation()}>
+      <select
+        title="点一下改单位"
+        className="cursor-pointer appearance-none rounded-[4px] py-0.5 pl-1 pr-3 text-[11px] font-normal text-slate-400 outline-none transition-colors hover:bg-brand-50 hover:text-brand focus:bg-brand-50 focus:text-brand"
+        value={current}
+        onChange={(event) => {
+          const next = event.target.value
+          if (next !== current) onCommit(next)
+        }}
+      >
+        {options.map((unit) => (
+          <option key={unit} value={unit}>
+            {unit}
+          </option>
+        ))}
+      </select>
+      <svg
+        viewBox="0 0 10 10"
+        aria-hidden="true"
+        className="pointer-events-none absolute right-0.5 top-1/2 h-2 w-2 -translate-y-1/2 text-slate-300"
+      >
+        <path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      </svg>
+    </span>
+  )
+}
+
+/** 数量格：数字提交；单位和数量对不上时（件/台带小数）直接拦下，规则和「单台用料」页一致 */
+function QtyCell({
+  item,
+  onCommit,
+  onUnit
+}: {
+  item: PurchaseItem
+  onCommit: (qty: number) => void
+  onUnit: (unit: string) => void
+}): JSX.Element {
   return (
     <EditableText
       value={String(item.qty)}
       inputMode="numeric"
-      className="text-center font-semibold"
+      className="text-right font-semibold tabular-nums"
+      suffix={<UnitSuffix item={item} onCommit={onUnit} />}
       onCommit={(value) => {
-        const qty = Number(value)
-        if (Number.isFinite(qty) && qty >= 0 && qty !== item.qty) onCommit(qty)
+        const text = value.trim()
+        if (text === '') return
+        const qty = Number(text)
+        if (!Number.isFinite(qty) || qty < 0) {
+          toastError('数量要填 0 以上的数字')
+          return
+        }
+        const problem = qtyProblem(item.unit?.trim() || '件', qty)
+        if (problem) {
+          toastError(problem)
+          return
+        }
+        if (qty !== item.qty) onCommit(qty)
       }}
     />
   )

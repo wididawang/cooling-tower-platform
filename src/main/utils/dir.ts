@@ -6,6 +6,7 @@ import {
   PROJECT_SUB_DIRS
 } from '@shared/constants'
 import { AppError } from '@main/utils/result'
+import { logger } from '@main/utils/logger'
 
 /** 项目编号就是目录名，先卡死字符集，避免带路径分隔符 */
 function assertSafeSegment(value: string, label: string): void {
@@ -43,11 +44,15 @@ export async function ensureProjectDirs(rootDir: string, code: string): Promise<
       await mkdir(path.join(projectDir, subDir), { recursive: true })
     }
   } catch (error) {
+    logger.error(`创建项目目录失败 ${projectDir}`, error)
     const errCode = (error as NodeJS.ErrnoException).code
     if (errCode === 'ENOENT') {
       throw new AppError('资料根目录所在磁盘不存在或不可写，请到“设置”里修改资料根目录')
     }
-    throw new AppError(`创建项目目录失败：${error instanceof Error ? error.message : '未知错误'}`)
+    if (errCode === 'EACCES' || errCode === 'EPERM') {
+      throw new AppError('没有权限在资料根目录里建文件夹，请换个目录或联系管理员')
+    }
+    throw new AppError('创建项目目录失败，请检查磁盘空间或权限，具体原因见日志')
   }
   return projectDir
 }

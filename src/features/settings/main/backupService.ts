@@ -5,19 +5,11 @@ import { getDb } from '@main/db'
 import { getBackupDir } from '@main/utils/paths'
 import { logger } from '@main/utils/logger'
 import { AppError } from '@main/utils/result'
+import { stampOf } from '@main/utils/time'
 import { getSettings } from '@features/settings/main/settingsService'
 
-const BACKUP_PATTERN = /^app-\d{8}-\d{6}\.db$/
-
-function pad(value: number): string {
-  return `${value}`.padStart(2, '0')
-}
-
-function stampOf(date: Date): string {
-  const datePart = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}`
-  const timePart = `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
-  return `${datePart}-${timePart}`
-}
+/** 日常备份 app-YYYYMMDD-HHMMSS.db；从备份恢复前自动留的安全网是 app-...-pre-restore.db */
+const BACKUP_PATTERN = /^app-\d{8}-\d{6}(-pre-restore)?\.db$/
 
 /**
  * 用 VACUUM INTO 生成一致快照：WAL 里没落盘的数据也会一起带上，
@@ -65,9 +57,20 @@ export async function listBackups(): Promise<BackupInfo[]> {
   return result
 }
 
+/** 恢复前自动留的安全网：它不是“今天的备份”，清老备份时也不能连着它一起清 */
+function isRestoreSafety(file: string): boolean {
+  return path.basename(file).includes('-pre-restore')
+}
+
+/** 安全网单独留最近 3 份：恢复错了还能往回倒两次 */
+const KEEP_RESTORE_SAFETY = 3
+
 async function pruneBackups(keep: number): Promise<void> {
   const backups = await listBackups()
-  const overflow = backups.slice(keep)
+  const daily = backups.filter((item) => !isRestoreSafety(item.file))
+  const safety = backups.filter((item) => isRestoreSafety(item.file))
+  // 顺手也清掉安全网自己的溢出，但绝不把最新那份（刚恢复前留的）算进日常备份的配额里
+  const overflow = [...daily.slice(keep), ...safety.slice(KEEP_RESTORE_SAFETY)]
   for (const item of overflow) {
     try {
       await rm(item.file, { force: true })
@@ -78,11 +81,13 @@ async function pruneBackups(keep: number): Promise<void> {
   }
 }
 
-/** 每天首次启动备一次；当天已有备份就跳过 */
+/** 每天首次启动备一次；当天已有备份就跳过（恢复前自动留的安全网不算今日备份） */
 export async function ensureDailyBackup(): Promise<BackupInfo | null> {
   const prefix = `app-${stampOf(new Date()).slice(0, 8)}-`
   const backups = await listBackups()
-  const hasToday = backups.some((item) => path.basename(item.file).startsWith(prefix))
+  const hasToday = backups.some(
+    (item) => path.basename(item.file).startsWith(prefix) && !isRestoreSafety(item.file)
+  )
   if (hasToday) {
     logger.info('今日已有备份，跳过自动备份')
     return null

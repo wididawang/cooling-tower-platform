@@ -4,6 +4,10 @@ import { CHANNELS } from '@shared/channels'
 import type {
   AnalysisCandidate,
   Material,
+  MaterialCard,
+  MaterialCardDeleted,
+  MaterialExportResult,
+  MaterialImportResult,
   PurchaseDeletedEntry,
   PurchaseGroup,
   PurchaseItem,
@@ -11,14 +15,25 @@ import type {
   PurchaseOrderDetail,
   PurchaseUndoResult
 } from '@shared/types'
-import { generateDraft } from '@features/purchase/main/purchaseService'
+import { checkDraftReady, generateDraft } from '@features/purchase/main/purchaseService'
 import { exportOrderFile } from '@features/purchase/main/purchaseExport'
 import { analyzeFiles } from '@features/purchase/main/purchaseAnalyze'
+import {
+  exportAllCards,
+  exportCard,
+  getMaterialExportDir,
+  pickAndImport,
+  pickMaterialExportDir
+} from '@features/purchase/main/materialTransfer'
 import { recordAnalysisRun } from '@features/purchase/main/purchaseRepo'
 import {
   addItem,
+  createMaterialCard,
   createOrder,
+  copyMaterialCard,
   getOrderDetail,
+  listMaterialCards,
+  listDeletedMaterialCards,
   listMaterials,
   listMaterialModels,
   listDeleted,
@@ -26,17 +41,24 @@ import {
   moveItem,
   moveItemTo,
   purgeDeleted,
+  purgeMaterialCard,
   redoDelete,
+  clearUndo,
+  renameMaterialCard,
   removeGroup,
   removeItem,
   removeMaterial,
+  removeMaterialCard,
   removeOrder,
   restoreDeleted,
+  restoreMaterialCard,
   saveGroupTemplate,
+  setMaterialCardKind,
   setOrderStatus,
   undoDelete,
   updateGroups,
   updateItem,
+  updateMaterial,
   updateOrderMeta,
   upsertMaterial
 } from '@features/purchase/main/purchaseRepo'
@@ -47,6 +69,7 @@ const text = (max: number): z.ZodString => z.string().trim().min(1).max(max)
 
 const materialQuerySchema = z
   .object({
+    cardId: z.string().max(80).optional(),
     keyword: z.string().max(120).optional(),
     towerModel: z.string().max(60).optional(),
     category: z.string().max(30).optional()
@@ -61,7 +84,17 @@ const materialSchema = z.object({
   qtyPerTower: z.number().min(0).max(100000).nullable().optional(),
   name: z.string().max(120).optional(),
   note: z.string().max(300).optional(),
-  source: z.string().max(60).optional()
+  source: z.string().max(60).optional(),
+  strict: z.boolean().optional()
+})
+
+const materialUpdateSchema = z.object({
+  id: idSchema,
+  category: z.string().trim().min(1).max(30).optional(),
+  spec: z.string().trim().min(1).max(120).optional(),
+  unit: z.string().max(10).optional(),
+  qtyPerTower: z.number().min(0).max(100000).nullable().optional(),
+  note: z.string().max(300).optional()
 })
 
 const statusSchema = z.enum(['draft', 'confirmed', 'history'])
@@ -111,14 +144,59 @@ export function registerPurchaseIpc(): void {
   handle(CHANNELS.material.list, materialQuerySchema, (query): Material[] => listMaterials(query ?? {}))
   handle(CHANNELS.material.models, z.undefined(), (): string[] => listMaterialModels())
   handle(CHANNELS.material.upsert, materialSchema, (input): Material => upsertMaterial(input))
+  handle(CHANNELS.material.update, materialUpdateSchema, (input): Material => updateMaterial(input))
   handle(CHANNELS.material.remove, idSchema, (id): void => removeMaterial(id))
+  handle(CHANNELS.material.cards, z.undefined(), (): MaterialCard[] => listMaterialCards())
+  handle(
+    CHANNELS.material.createCard,
+    z.object({
+      towerModel: text(60),
+      kind: z.enum(['open', 'closed']).optional(),
+      note: z.string().max(300).optional()
+    }),
+    (input): MaterialCard => createMaterialCard(input)
+  )
+  handle(
+    CHANNELS.material.copyCard,
+    z.object({ fromModel: text(60), toModel: text(60) }),
+    (input): MaterialCard => copyMaterialCard(input)
+  )
+  handle(
+    CHANNELS.material.renameCard,
+    z.object({ id: idSchema, towerModel: text(60) }),
+    (input): MaterialCard => renameMaterialCard(input.id, input.towerModel)
+  )
+  handle(
+    CHANNELS.material.setCardKind,
+    z.object({ id: idSchema, kind: z.enum(['open', 'closed']) }),
+    (input): MaterialCard => setMaterialCardKind(input.id, input.kind)
+  )
+  handle(CHANNELS.material.removeCard, idSchema, (id): void => removeMaterialCard(id))
+  handle(CHANNELS.material.deletedCards, z.undefined(), (): MaterialCardDeleted[] => listDeletedMaterialCards())
+  handle(CHANNELS.material.restoreCard, idSchema, (id): void => restoreMaterialCard(id))
+  handle(CHANNELS.material.purgeCard, idSchema, (id): void => purgeMaterialCard(id))
+
+  // 单台用料 Excel：每张卡一个文件，存到自定义目录；导入按文件名找同名卡
+  handle(CHANNELS.material.exportDir, z.undefined(), (): string => getMaterialExportDir())
+  handle(CHANNELS.material.pickExportDir, z.undefined(), (): Promise<string | null> => pickMaterialExportDir())
+  handle(
+    CHANNELS.material.exportCard,
+    z.object({ towerModel: text(60) }),
+    (input): Promise<MaterialExportResult> => exportCard(input.towerModel)
+  )
+  handle(CHANNELS.material.exportAll, z.undefined(), (): Promise<MaterialExportResult> => exportAllCards())
+  handle(
+    CHANNELS.material.importFiles,
+    z.undefined(),
+    (): Promise<MaterialImportResult | null> => pickAndImport()
+  )
 
   handle(CHANNELS.purchase.list, z.undefined(), (): PurchaseOrder[] => listOrders())
   handle(CHANNELS.purchase.detail, idSchema, (id): PurchaseOrderDetail => getOrderDetail(id))
   handle(CHANNELS.purchase.create, z.object({
     model: text(60),
     customer: z.string().max(120).optional(),
-    towerQty: z.number().min(0).max(1000).optional(),
+    towerQty: z.number().int('台数只能填整数').min(1, '台数至少 1 台').max(1000).optional(),
     note: z.string().max(300).optional(),
     sourceFiles: z.array(z.string().min(1).max(500)).max(20).optional()
   }), (input): PurchaseOrderDetail => createOrder(input))
@@ -132,7 +210,7 @@ export function registerPurchaseIpc(): void {
       id: idSchema,
       model: z.string().trim().min(1, '型号不能为空').max(40).optional(),
       customer: z.string().max(120).nullable().optional(),
-      towerQty: z.number().min(0).max(1000).optional(),
+      towerQty: z.number().int('台数只能填整数').min(1, '台数至少 1 台').max(1000).optional(),
       note: z.string().max(500).nullable().optional(),
       shipDate: z.string().max(40).nullable().optional(),
       shipAddress: z.string().max(200).nullable().optional(),
@@ -174,14 +252,15 @@ export function registerPurchaseIpc(): void {
   )
   handle(
     CHANNELS.purchase.undoDelete,
-    z.undefined(),
-    (): PurchaseUndoResult | null => undoDelete()
+    z.object({ orderId: idSchema }),
+    (input): PurchaseUndoResult | null => undoDelete(input.orderId)
   )
   handle(
     CHANNELS.purchase.redoDelete,
-    z.undefined(),
-    (): PurchaseUndoResult | null => redoDelete()
+    z.object({ orderId: idSchema }),
+    (input): PurchaseUndoResult | null => redoDelete(input.orderId)
   )
+  handle(CHANNELS.purchase.clearUndo, z.object({ orderId: idSchema }), (input): void => clearUndo(input.orderId))
   handle(CHANNELS.purchase.listDeleted, z.undefined(), (): PurchaseDeletedEntry[] => listDeleted())
   handle(
     CHANNELS.purchase.restoreDeleted,
@@ -194,6 +273,12 @@ export function registerPurchaseIpc(): void {
     (input): void => purgeDeleted(input.kind, input.id)
   )
   handle(CHANNELS.purchase.generateDraft, idSchema, (id): PurchaseOrderDetail => generateDraft(id))
+  // 建单前预检：型号有没有卡、卡里有没有填数量，避免建出一张生成不了的空单
+  handle(
+    CHANNELS.purchase.checkDraft,
+    z.object({ model: text(60) }),
+    (input): { cardModel: string; rowCount: number } => checkDraftReady(input.model)
+  )
 
   // 选合同/技术方案，按规则识别型号与台数（离线，不调外部模型）
   handle(CHANNELS.purchase.analyzeFiles, z.undefined(), async (): Promise<AnalysisCandidate | null> => {

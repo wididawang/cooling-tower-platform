@@ -356,7 +356,7 @@ export default function Workspace(): JSX.Element {
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-[15px] font-semibold text-slate-800">冷却塔项目文件</h1>
+        <h1 className="page-title">冷却塔项目文件</h1>
         <div className="flex items-center gap-0.5 rounded-md border border-line bg-[#fafbfc] p-0.5">
           <button
             type="button"

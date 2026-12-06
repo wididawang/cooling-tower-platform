@@ -44,6 +44,8 @@ export default function AttachmentList({ projectId, categories, defaultCategory 
     const result = await window.api.attachment.add({ projectId, category })
     setAdding(false)
     if (!result.ok) {
+      // 批量添加时可能部分成功，先刷新列表再把失败原因告诉用户
+      await load(projectId)
       toastError(result.error)
       return
     }

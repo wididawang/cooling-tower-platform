@@ -12,6 +12,7 @@ const setSchema = z.object({
   patch: z.object({
     rootDir: z.string().trim().min(1, '资料根目录不能为空').max(260).optional(),
     libraryRoot: z.string().trim().min(1, '资料库目录不能为空').max(260).optional(),
+    materialExportDir: z.string().trim().min(1, '单台用料保存目录不能为空').max(260).optional(),
     backupKeep: z.number().int().min(1).max(365).optional()
   })
 })
@@ -39,5 +40,9 @@ export function registerSettingsIpc(): void {
 
   handle(CHANNELS.settings.pickLibraryRoot, emptySchema, (): Promise<string | null> =>
     pickDirectory('选择资料库根目录（既有文件所在处，不会搬动文件）', getSettings().libraryRoot)
+  )
+
+  handle(CHANNELS.settings.pickMaterialDir, emptySchema, (): Promise<string | null> =>
+    pickDirectory('选择单台用料 Excel 保存目录（每个塔型一个文件）', getSettings().materialExportDir)
   )
 }

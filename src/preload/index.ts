@@ -4,11 +4,13 @@ import type {
   Api,
   AnalysisCandidate,
   AppInfo,
+  AppLogTail,
   Attachment,
   AttachmentAddInput,
   AttachmentCategory,
   AttachmentRevInput,
   BackupInfo,
+  BackupInspect,
   Drawing,
   DrawingInput,
   DrawingUpdateInput,
@@ -20,7 +22,15 @@ import type {
   LibraryScanResult,
   LibraryStats,
   Material,
+  MaterialCard,
+  MaterialCardCopyInput,
+  MaterialCardCreateInput,
+  MaterialCardDeleted,
+  MaterialExportResult,
+  MaterialExportProgress,
+  MaterialImportResult,
   MaterialQuery,
+  MaterialUpdateInput,
   MaterialUpsertInput,
   Project,
   ProjectInput,
@@ -38,6 +48,7 @@ import type {
   PurchaseStatus,
   PurchaseUndoResult,
   Result,
+  RestoreStatus,
   Settings,
   SettingsPatch,
   Workspace,
@@ -56,7 +67,21 @@ const api: Api = {
     info: () => invoke<AppInfo>(CHANNELS.app.info),
     backupNow: () => invoke<BackupInfo>(CHANNELS.app.backupNow),
     backupList: () => invoke<BackupInfo[]>(CHANNELS.app.backupList),
-    openPath: (absPath: string) => invoke<void>(CHANNELS.app.openPath, absPath)
+    restoreInspect: (file: string) => invoke<BackupInspect>(CHANNELS.app.restoreInspect, { file }),
+    restoreSchedule: (file: string, createdAt?: string) =>
+      invoke<RestoreStatus>(CHANNELS.app.restoreSchedule, { file, createdAt }),
+    restoreCancel: () => invoke<void>(CHANNELS.app.restoreCancel),
+    restoreStatus: () => invoke<RestoreStatus | null>(CHANNELS.app.restoreStatus),
+    relaunch: () => invoke<void>(CHANNELS.app.relaunch),
+    openPath: (absPath: string) => invoke<void>(CHANNELS.app.openPath, absPath),
+    logTail: (lines?: number) => invoke<AppLogTail>(CHANNELS.app.logTail, { lines }),
+    /** 关窗前的落库请求：回调里把在编辑的行存完，再调 flushDone */
+    onBeforeClose: (callback: () => void) => {
+      const listener = (): void => callback()
+      ipcRenderer.on(CHANNELS.app.beforeClose, listener)
+      return () => ipcRenderer.removeListener(CHANNELS.app.beforeClose, listener)
+    },
+    flushDone: () => ipcRenderer.send(CHANNELS.app.flushDone)
   },
   project: {
     list: (query?: ProjectListQuery) => invoke<Project[]>(CHANNELS.project.list, query),
@@ -83,7 +108,8 @@ const api: Api = {
     get: () => invoke<Settings>(CHANNELS.settings.get),
     set: (patch: SettingsPatch) => invoke<Settings>(CHANNELS.settings.set, { patch }),
     pickRootDir: () => invoke<string | null>(CHANNELS.settings.pickRootDir),
-    pickLibraryRoot: () => invoke<string | null>(CHANNELS.settings.pickLibraryRoot)
+    pickLibraryRoot: () => invoke<string | null>(CHANNELS.settings.pickLibraryRoot),
+    pickMaterialDir: () => invoke<string | null>(CHANNELS.settings.pickMaterialDir)
   },
   library: {
     scan: () => invoke<LibraryScanResult>(CHANNELS.library.scan),
@@ -127,7 +153,31 @@ const api: Api = {
     list: (query?: MaterialQuery) => invoke<Material[]>(CHANNELS.material.list, query),
     models: () => invoke<string[]>(CHANNELS.material.models),
     upsert: (input: MaterialUpsertInput) => invoke<Material>(CHANNELS.material.upsert, input),
-    remove: (id: string) => invoke<void>(CHANNELS.material.remove, id)
+    update: (input: MaterialUpdateInput) => invoke<Material>(CHANNELS.material.update, input),
+    remove: (id: string) => invoke<void>(CHANNELS.material.remove, id),
+    cards: () => invoke<MaterialCard[]>(CHANNELS.material.cards),
+    createCard: (input: MaterialCardCreateInput) =>
+      invoke<MaterialCard>(CHANNELS.material.createCard, input),
+    copyCard: (input: MaterialCardCopyInput) => invoke<MaterialCard>(CHANNELS.material.copyCard, input),
+    renameCard: (id: string, towerModel: string) =>
+      invoke<MaterialCard>(CHANNELS.material.renameCard, { id, towerModel }),
+    setCardKind: (id: string, kind: 'open' | 'closed') =>
+      invoke<MaterialCard>(CHANNELS.material.setCardKind, { id, kind }),
+    removeCard: (id: string) => invoke<void>(CHANNELS.material.removeCard, id),
+    deletedCards: () => invoke<MaterialCardDeleted[]>(CHANNELS.material.deletedCards),
+    restoreCard: (id: string) => invoke<void>(CHANNELS.material.restoreCard, id),
+    purgeCard: (id: string) => invoke<void>(CHANNELS.material.purgeCard, id),
+    exportDir: () => invoke<string>(CHANNELS.material.exportDir),
+    pickExportDir: () => invoke<string | null>(CHANNELS.material.pickExportDir),
+    exportCard: (towerModel: string) =>
+      invoke<MaterialExportResult>(CHANNELS.material.exportCard, { towerModel }),
+    exportAll: () => invoke<MaterialExportResult>(CHANNELS.material.exportAll),
+    onExportProgress: (callback: (progress: MaterialExportProgress) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, progress: MaterialExportProgress): void => callback(progress)
+      ipcRenderer.on(CHANNELS.material.exportProgress, listener)
+      return () => ipcRenderer.removeListener(CHANNELS.material.exportProgress, listener)
+    },
+    importFiles: () => invoke<MaterialImportResult | null>(CHANNELS.material.importFiles)
   },
   purchase: {
     list: () => invoke<PurchaseOrder[]>(CHANNELS.purchase.list),
@@ -149,14 +199,17 @@ const api: Api = {
       invoke<void>(CHANNELS.purchase.removeGroup, { orderId, key }),
     saveGroupTemplate: (groups: PurchaseGroup[]) =>
       invoke<PurchaseGroup[]>(CHANNELS.purchase.saveGroupTemplate, { groups }),
-    undoDelete: () => invoke<PurchaseUndoResult | null>(CHANNELS.purchase.undoDelete),
-    redoDelete: () => invoke<PurchaseUndoResult | null>(CHANNELS.purchase.redoDelete),
+    undoDelete: (orderId: string) => invoke<PurchaseUndoResult | null>(CHANNELS.purchase.undoDelete, { orderId }),
+    redoDelete: (orderId: string) => invoke<PurchaseUndoResult | null>(CHANNELS.purchase.redoDelete, { orderId }),
+    clearUndo: (orderId: string) => invoke<void>(CHANNELS.purchase.clearUndo, { orderId }),
     listDeleted: () => invoke<PurchaseDeletedEntry[]>(CHANNELS.purchase.listDeleted),
     restoreDeleted: (kind: 'order' | 'item', id: string) =>
       invoke<void>(CHANNELS.purchase.restoreDeleted, { kind, id }),
     purgeDeleted: (kind: 'order' | 'item', id: string) =>
       invoke<void>(CHANNELS.purchase.purgeDeleted, { kind, id }),
     generateDraft: (id: string) => invoke<PurchaseOrderDetail>(CHANNELS.purchase.generateDraft, id),
+    checkDraft: (model: string) =>
+      invoke<{ cardModel: string; rowCount: number }>(CHANNELS.purchase.checkDraft, { model }),
     exportXlsx: (id: string) => invoke<string | null>(CHANNELS.purchase.exportXlsx, id),
     analyzeFiles: () => invoke<AnalysisCandidate | null>(CHANNELS.purchase.analyzeFiles)
   }

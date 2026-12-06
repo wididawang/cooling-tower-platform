@@ -31,7 +31,7 @@ interface PurchaseState {
   generateDraft: () => Promise<void>
   exportXlsx: () => Promise<void>
   analyzeFiles: () => Promise<AnalysisCandidate | null>
-  createFromAnalysis: (candidate: AnalysisCandidate, customer?: string) => Promise<void>
+  createFromAnalysis: (candidate: AnalysisCandidate, customer?: string) => Promise<boolean>
   updateQty: (itemId: string, qty: number) => Promise<void>
   updateItem: (itemId: string, patch: Omit<PurchaseItemPatch, 'id'>) => Promise<void>
   addItem: (input: Omit<PurchaseItemInput, 'orderId'>) => Promise<void>
@@ -57,12 +57,18 @@ interface PurchaseState {
   setMaterialKeyword: (value: string) => void
 }
 
-async function reload(set: (patch: Partial<PurchaseState>) => void, id: string): Promise<PurchaseOrderDetail | null> {
+async function reload(
+  set: (patch: Partial<PurchaseState>) => void,
+  id: string,
+  isCurrent: () => boolean = () => true
+): Promise<PurchaseOrderDetail | null> {
   const result = await window.api.purchase.detail(id)
   if (!result.ok) {
     toastError(result.error)
     return null
   }
+  // 连着点两张单时，先点的那张晚回来也不能把后点的那张盖掉
+  if (!isCurrent()) return null
   set({ detail: result.data })
   return result.data
 }
@@ -105,8 +111,9 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
   },
 
   select: async (id) => {
-    set({ activeId: id })
-    const detail = await reload(set, id)
+    // 撤销提示只对当前这张单有意义，切单就收起（主进程的撤销栈按单分开存，不会丢）
+    set({ activeId: id, undoLabels: [] })
+    const detail = await reload(set, id, () => get().activeId === id)
     if (detail) await get().loadMaterials(detail.order.model)
   },
 
@@ -127,11 +134,6 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
   },
 
   removeOrder: async (id) => {
-    const detail = get().detail
-    const label =
-      detail && detail.order.id === id
-        ? `已删除订单 ${detail.order.code}（含 ${detail.items.length} 行）`
-        : '已删除订单'
     const result = await window.api.purchase.remove(id)
     if (!result.ok) {
       toastError(result.error)
@@ -142,10 +144,11 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
       orders: orders.ok ? orders.data : [],
       activeId: null,
       detail: null,
-      undoLabels: [...get().undoLabels, label]
+      // 订单级别的恢复统一走「最近删除」，这里不留撤销提示（切单后提示条会失效）
+      undoLabels: []
     })
     if (orders.ok && orders.data.length > 0) await get().select(orders.data[0].id)
-    toastSuccess('订单已删除')
+    toastSuccess('订单已删除，可在「最近删除」里找回')
   },
 
   setStatus: async (id, status) => {
@@ -177,6 +180,13 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
   generateDraft: async () => {
     const id = get().activeId
     if (!id) return
+    const current = get().detail
+    if (current && current.order.id === id && current.order.status === 'confirmed') {
+      const go = window.confirm(
+        `订单 ${current.order.code} 已经确认过了，重新生成会把自动带入的行替换掉（手工加的行不动）。确定继续吗？`
+      )
+      if (!go) return
+    }
     set({ busy: true })
     const result = await window.api.purchase.generateDraft(id)
     set({ busy: false })
@@ -187,18 +197,21 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
     set({ detail: result.data })
     const orders = await window.api.purchase.list()
     if (orders.ok) set({ orders: orders.data })
-    const conflict = result.data.items.filter((item) => item.conflict)
-    toastSuccess(
-      conflict.length > 0
-        ? `已按资料库生成 ${result.data.items.length} 行，其中 ${conflict.length} 行与历史订单数量不一致`
-        : `已按资料库生成 ${result.data.items.length} 行`
-    )
+    // 生成草稿在主进程里也记了一步撤销，这里把它接上，不然提示条不出现、用户不知道能撤
+    set({ undoLabels: [...get().undoLabels, `按单台用料生成草稿（${result.data.items.length} 行）`] })
+    toastSuccess(`已按单台用料生成 ${result.data.items.length} 行`)
   },
 
   createFromAnalysis: async (candidate, customer) => {
     if (!candidate.model) {
       toastError('没识别出型号，先把型号填上再生成')
-      return
+      return false
+    }
+    // 先确认卡在、卡里有数，再落单；不然会留下一张生成不出东西的空单
+    const ready = await window.api.purchase.checkDraft(candidate.model)
+    if (!ready.ok) {
+      toastError(ready.error)
+      return false
     }
     const result = await window.api.purchase.create({
       model: candidate.model,
@@ -209,7 +222,7 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
     })
     if (!result.ok) {
       toastError(result.error)
-      return
+      return false
     }
     const orders = await window.api.purchase.list()
     set({
@@ -219,6 +232,7 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
     })
     await get().loadMaterials(result.data.order.model)
     await get().generateDraft()
+    return true
   },
 
   analyzeFiles: async () => {
@@ -391,49 +405,57 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
   },
 
   undoDelete: async () => {
-    const result = await window.api.purchase.undoDelete()
+    const orderId = get().activeId
+    if (!orderId) {
+      toastError('先在左边选一张采购单')
+      return
+    }
+    const result = await window.api.purchase.undoDelete(orderId)
     if (!result.ok) {
       toastError(result.error)
       return
     }
     if (!result.data) {
       set({ undoLabels: [] })
-      toastError('没有可撤销的删除')
+      toastError('这张单没有可撤销的操作')
       return
     }
     const labels = [...get().undoLabels]
     labels.pop()
     set({ undoLabels: labels })
-    if (get().activeId === result.data.orderId) await reload(set, result.data.orderId)
+    await reload(set, orderId)
     const orders = await window.api.purchase.list()
     if (orders.ok) set({ orders: orders.data })
-    if (!get().activeId) await get().select(result.data.orderId)
     toastSuccess(`已撤销：${result.data.label}`)
   },
 
-  clearUndo: () => set({ undoLabels: [] }),
+  clearUndo: () => {
+    const orderId = get().activeId
+    set({ undoLabels: [] })
+    if (orderId) void window.api.purchase.clearUndo(orderId)
+  },
 
   redoDelete: async () => {
-    const result = await window.api.purchase.redoDelete()
+    const orderId = get().activeId
+    if (!orderId) {
+      toastError('先在左边选一张采购单')
+      return
+    }
+    const result = await window.api.purchase.redoDelete(orderId)
     if (!result.ok) {
       toastError(result.error)
       return
     }
     if (!result.data) {
-      toastError('没有可重做的删除')
+      toastError('这张单没有可重做的操作')
       return
     }
     const data = result.data
     set({ undoLabels: [...get().undoLabels, `重做：${data.label}`] })
-    if (get().activeId === data.orderId) {
-      const detail = await window.api.purchase.detail(data.orderId)
-      if (detail.ok) set({ detail: detail.data })
-      else set({ activeId: null, detail: null })
-    }
+    await reload(set, orderId)
     const orders = await window.api.purchase.list()
     if (orders.ok) set({ orders: orders.data })
-    if (!get().activeId && orders.ok && orders.data.length > 0) await get().select(orders.data[0].id)
-    toastSuccess('已重做删除')
+    toastSuccess('已重做')
   },
 
   listDeleted: async () => {
@@ -454,8 +476,9 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
     const orders = await window.api.purchase.list()
     if (orders.ok) set({ orders: orders.data })
     const activeId = get().activeId
-    if (!activeId) await get().select(id)
-    else await reload(set, activeId)
+    // 只有恢复的是「整张订单」时才可能去选中它；恢复明细行得刷新当前那张单
+    if (kind === 'order' && !activeId) await get().select(id)
+    else if (activeId) await reload(set, activeId)
     toastSuccess('已恢复')
   },
 
@@ -473,13 +496,13 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
   },
 
   loadMaterials: async (towerModel) => {
-    const result = await window.api.material.list(
-      towerModel ? { towerModel } : undefined
-    )
+    const result = await window.api.material.list(towerModel ? { towerModel } : undefined)
     if (!result.ok) {
       toastError(result.error)
       return
     }
+    // 已经切到别的订单时，上一张单的物料晚回来也不能盖到当前这张上
+    if (towerModel && get().detail?.order.model !== towerModel) return
     set({ materials: result.data })
   },
 

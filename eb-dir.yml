@@ -7,6 +7,9 @@ files:
   - out/**/*
   - src/main/db/migrations/*.sql
   - package.json
+  # exceljs 不再依赖 asar 里的 node_modules：build 时由 scripts/build-vendor.mjs
+  # 打成 out/vendor/exceljs.cjs（依赖全内联），随 out/** 一起进包。
+  # 之前 electron-builder 会漏收 exceljs 的传递依赖，客户机上「全部导出」直接失败。
 asar: true
 electronDownload:
   mirror: https://npmmirror.com/mirrors/electron/

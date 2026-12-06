@@ -2,7 +2,7 @@ import type { AttachmentCategory, FileKind, LibraryCategory, ProjectStatus } fro
 
 export const APP_NAME = '冷却塔技术平台'
 
-export const APP_VERSION = '0.1.0'
+export const APP_VERSION = '0.5.0'
 
 /** 资料根目录默认值，用户可在设置页改成共享盘或别的盘 */
 export const DEFAULT_ROOT_DIR = 'D:\\冷却塔资料'

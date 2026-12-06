@@ -69,7 +69,7 @@ export function registerWorkspaceIpc(): void {
 
   handle(CHANNELS.workspace.remove, idSchema, (id): void => removeWorkspace(id))
 
-  handle(CHANNELS.workspace.addPaths, addPathsSchema, (input): WorkspaceDetail =>
+  handle(CHANNELS.workspace.addPaths, addPathsSchema, (input): Promise<WorkspaceDetail> =>
     addPaths(input.workspaceId, input.paths)
   )
 
@@ -96,10 +96,10 @@ export function registerWorkspaceIpc(): void {
   handle(
     CHANNELS.workspace.removeRoot,
     z.object({ workspaceId: idSchema, rootPath: z.string().trim().min(1).max(1000) }),
-    (input): WorkspaceDetail => removeRoot(input.workspaceId, input.rootPath)
+    (input): Promise<WorkspaceDetail> => removeRoot(input.workspaceId, input.rootPath)
   )
 
-  handle(CHANNELS.workspace.rescan, idSchema, (id): WorkspaceDetail => rescanWorkspace(id))
+  handle(CHANNELS.workspace.rescan, idSchema, (id): Promise<WorkspaceDetail> => rescanWorkspace(id))
 
   handle(CHANNELS.workspace.query, querySchema, (input): WorkspaceFilePage => queryWorkspaceFiles(input))
 

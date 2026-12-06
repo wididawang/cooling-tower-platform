@@ -3,7 +3,22 @@ export const CHANNELS = {
     info: 'app:info',
     backupNow: 'app:backupNow',
     backupList: 'app:backupList',
-    openPath: 'app:openPath'
+    /** 只检查某个备份里有多少数据，不安排恢复 */
+    restoreInspect: 'app:restoreInspect',
+    /** 安排下次启动时从某个备份恢复 */
+    restoreSchedule: 'app:restoreSchedule',
+    /** 取消待执行的恢复 */
+    restoreCancel: 'app:restoreCancel',
+    /** 查询是否有待执行的恢复 */
+    restoreStatus: 'app:restoreStatus',
+    /** 重启应用（让待恢复生效） */
+    relaunch: 'app:relaunch',
+    openPath: 'app:openPath',
+    /** 设置页看运行日志尾部 */
+    logTail: 'app:logTail',
+    /** 主进程要关窗时先问渲染层：还有没落库的编辑就先存一遍 */
+    beforeClose: 'app:before-close',
+    flushDone: 'app:flush-done'
   },
   project: {
     list: 'project:list',
@@ -29,7 +44,8 @@ export const CHANNELS = {
     get: 'settings:get',
     set: 'settings:set',
     pickRootDir: 'settings:pickRootDir',
-    pickLibraryRoot: 'settings:pickLibraryRoot'
+    pickLibraryRoot: 'settings:pickLibraryRoot',
+    pickMaterialDir: 'settings:pickMaterialDir'
   },
   library: {
     scan: 'library:scan',
@@ -60,7 +76,23 @@ export const CHANNELS = {
     list: 'material:list',
     models: 'material:models',
     upsert: 'material:upsert',
-    remove: 'material:remove'
+    update: 'material:update',
+    remove: 'material:remove',
+    cards: 'material:cards',
+    createCard: 'material:create-card',
+    copyCard: 'material:copy-card',
+    renameCard: 'material:rename-card',
+    setCardKind: 'material:set-card-kind',
+    removeCard: 'material:remove-card',
+    deletedCards: 'material:deleted-cards',
+    restoreCard: 'material:restore-card',
+    purgeCard: 'material:purge-card',
+    exportDir: 'material:export-dir',
+    pickExportDir: 'material:pick-export-dir',
+    exportCard: 'material:export-card',
+    exportAll: 'material:export-all',
+    exportProgress: 'material:export-progress',
+    importFiles: 'material:import-files'
   },
   purchase: {
     list: 'purchase:list',
@@ -79,10 +111,12 @@ export const CHANNELS = {
     saveGroupTemplate: 'purchase:saveGroupTemplate',
     undoDelete: 'purchase:undoDelete',
     redoDelete: 'purchase:redoDelete',
+    clearUndo: 'purchase:clearUndo',
     listDeleted: 'purchase:listDeleted',
     restoreDeleted: 'purchase:restoreDeleted',
     purgeDeleted: 'purchase:purgeDeleted',
     generateDraft: 'purchase:generateDraft',
+    checkDraft: 'purchase:checkDraft',
     exportXlsx: 'purchase:exportXlsx',
     analyzeFiles: 'purchase:analyzeFiles'
   }

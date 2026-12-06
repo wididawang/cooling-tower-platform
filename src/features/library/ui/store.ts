@@ -20,6 +20,9 @@ interface LibraryState {
 
 const EMPTY_PAGE: LibraryPage = { items: [], total: 0, page: 1, pageSize: 50 }
 
+/** 连续改关键词/筛选时可能同时有好几个查询在飞，只让最后一次的结果落界面，避免旧结果盖新结果 */
+let loadToken = 0
+
 function buildQuery(state: LibraryState, page: number): LibraryQuery {
   return {
     keyword: state.keyword.trim() || undefined,
@@ -40,7 +43,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   page: EMPTY_PAGE,
   loading: false,
 
-  setKeyword: (value) => set({ keyword: value }),
+  setKeyword: (value) => set({ keyword: value, page: { ...get().page, page: 1 } }),
   setCategory: (value) => set({ category: value, page: { ...get().page, page: 1 } }),
   setDir: (value) => set({ dir: value, page: { ...get().page, page: 1 } }),
   setExts: (value) => set({ exts: value, page: { ...get().page, page: 1 } }),
@@ -52,8 +55,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   loadPage: async () => {
+    const token = (loadToken += 1)
     set({ loading: true })
     const result = await window.api.library.query(buildQuery(get(), get().page.page))
+    if (token !== loadToken) return
     set({ loading: false })
     if (!result.ok) {
       // 索引为空时只是提示，不刷错误弹窗打架

@@ -119,9 +119,19 @@ export function applyPatch(id: string, patch: ProjectPatch, updatedAt: string): 
   getDb().prepare(sql).run(params)
 }
 
+/**
+ * 软删除并释放编号：删掉的项目不能让「编号已存在」一直卡着，
+ * 把 code 改成「原编号#删除<时间戳>」，用户还能用同一编号重新建项目。
+ */
 export function softDelete(id: string, deletedAt: string): void {
-  getDb()
-    .prepare('UPDATE projects SET deleted_at = @deletedAt, updated_at = @deletedAt WHERE id = @id AND deleted_at IS NULL')
-    .run({ id, deletedAt })
+  const db = getDb()
+  const row = db.prepare('SELECT code FROM projects WHERE id = ? AND deleted_at IS NULL').get(id) as
+    | { code: string }
+    | undefined
+  if (!row) return
+  const released = `${row.code}#删除${deletedAt.replace(/[:.]/g, '').slice(0, 15)}`
+  db.prepare(
+    'UPDATE projects SET code = @code, deleted_at = @deletedAt, updated_at = @deletedAt WHERE id = @id AND deleted_at IS NULL'
+  ).run({ id, code: released, deletedAt })
 }
 

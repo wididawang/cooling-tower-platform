@@ -5,7 +5,7 @@ import AttachmentList from '@features/project/ui/AttachmentList'
 import EmptyState from '@renderer/components/EmptyState'
 import Modal from '@renderer/components/Modal'
 import { toastError, toastSuccess } from '@renderer/store/toastStore'
-import { formatDateTime } from '@renderer/utils/format'
+import { formatDateTime, PROJECT_STATUS_BADGE } from '@renderer/utils/format'
 
 type TabKey = 'docs' | 'drawings' | 'misc' | 'parts' | 'cut' | 'bom' | 'assembly'
 
@@ -171,8 +171,10 @@ export default function ProjectDetail(): JSX.Element {
                 ← 项目台账
               </Link>
               <span className="font-mono text-[13px] text-slate-500">{project.code}</span>
-              <span className="text-[15px] font-semibold text-slate-800">{project.name}</span>
-              <span className="rounded bg-[#eef4fb] px-1.5 py-0.5 text-[11px] text-[#1e5aa8]">{project.status}</span>
+              <span className="page-title">{project.name}</span>
+              <span className={`rounded px-1.5 py-0.5 text-[11px] ${PROJECT_STATUS_BADGE[project.status]}`}>
+                {project.status}
+              </span>
             </div>
             <div className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1 text-[12px] text-slate-500">
               <span>客户：{project.customer ?? '—'}</span>

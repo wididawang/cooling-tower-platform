@@ -1,20 +1,14 @@
+import { rename, rm } from 'fs/promises'
 import type ExcelJSType from 'exceljs'
 import type { PurchaseOrderDetail } from '@shared/types'
 import { getOrderDetail } from '@features/purchase/main/purchaseRepo'
-import { normalizeCategory } from '@features/purchase/main/categories'
+import { normalizeCategory, sanitizeUnit } from '@features/purchase/main/categories'
+import { EXCEL_BORDER, loadExcelJs } from '@features/purchase/main/excelBase'
+import { AppError } from '@main/utils/result'
+import { logger } from '@main/utils/logger'
 
-// exceljs 体积大、加载慢，只在真正导出时按需加载，避免拖慢启动
-type ExcelJSModule = typeof import('exceljs')
-function loadExcelJs(): ExcelJSModule {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  return require('exceljs') as ExcelJSModule
-}
-
-const THIN = { style: 'thin' as const, color: { argb: 'FFBFBFBF' } }
-const BORDER = { top: THIN, left: THIN, bottom: THIN, right: THIN }
-
-/** 导出列数：序号 / 组件名称 / 型号规格 / 数量 / 备注 */
-const COLS = 5
+/** 导出列数：序号 / 组件名称 / 型号规格 / 数量 / 单位 / 备注 */
+const COLS = 6
 
 /**
  * 按用户给的「冷却塔订单配置表」模板结构导出 xlsx（不含价格、产地）：
@@ -28,12 +22,12 @@ async function buildOrderWorkbook(detail: PurchaseOrderDetail): Promise<import('
     pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true }
   })
 
-  ws.columns = [{ width: 6 }, { width: 12 }, { width: 26 }, { width: 8 }, { width: 46 }]
+  ws.columns = [{ width: 6 }, { width: 12 }, { width: 26 }, { width: 8 }, { width: 7 }, { width: 40 }]
 
   const row = (index: number): ExcelJSType.Row => ws.getRow(index)
 
   // 标题
-  ws.mergeCells('A1:E1')
+  ws.mergeCells('A1:F1')
   const title = ws.getCell('A1')
   title.value = '冷却塔订单配置表'
   title.font = { size: 16, bold: true }
@@ -64,7 +58,7 @@ async function buildOrderWorkbook(detail: PurchaseOrderDetail): Promise<import('
   }
 
   // 表头
-  const headers = ['序号', '组件\n名称', '型号规格', '数量', '备注']
+  const headers = ['序号', '组件\n名称', '型号规格', '数量', '单位', '备注']
   headers.forEach((text, index) => {
     const cell = ws.getCell(5, index + 1)
     cell.value = text
@@ -102,7 +96,9 @@ async function buildOrderWorkbook(detail: PurchaseOrderDetail): Promise<import('
         }
         ws.getCell(at, 3).value = item.spec || item.name
         ws.getCell(at, 4).value = item.qty
-        ws.getCell(at, 5).value = item.conflict ? `与历史不一致：${item.conflict}` : item.note ?? ''
+        // 历史行单位可能是空串，界面按「件」显示，导出也跟界面统一，别出现有数没单位
+        ws.getCell(at, 5).value = sanitizeUnit(item.unit, '件')
+        ws.getCell(at, 6).value = item.conflict ? `与历史不一致：${item.conflict}` : item.note ?? ''
       })
       if (groupItems.length > 1) {
         ws.mergeCells(start, 1, cursor + groupItems.length - 1, 1)
@@ -132,8 +128,8 @@ async function buildOrderWorkbook(detail: PurchaseOrderDetail): Promise<import('
   for (let r = 5; r <= cursor; r += 1) {
     for (let c = 1; c <= COLS; c += 1) {
       const cell = ws.getCell(r, c)
-      cell.border = BORDER
-      if (c === 1 || c === 4) cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
+      cell.border = EXCEL_BORDER
+      if (c === 1 || c === 4 || c === 5) cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
       else if (!cell.alignment) cell.alignment = { vertical: 'middle', wrapText: true }
     }
   }
@@ -151,6 +147,17 @@ async function buildOrderWorkbook(detail: PurchaseOrderDetail): Promise<import('
 export async function exportOrderFile(orderId: string, targetPath: string): Promise<string> {
   const detail = getOrderDetail(orderId)
   const wb = await buildOrderWorkbook(detail)
-  await wb.xlsx.writeFile(targetPath)
+  // 先写同目录临时文件再改名：导出中途失败（磁盘满、文件被 Excel 占用）不会把上一版清单写坏
+  const staging = `${targetPath}.tmp-${Date.now()}`
+  try {
+    await wb.xlsx.writeFile(staging)
+    await rename(staging, targetPath)
+  } catch (error) {
+    await rm(staging, { force: true }).catch(() => undefined)
+    logger.error(`导出采购清单失败：${targetPath}`, error)
+    throw new AppError('导出失败：目标文件可能正被 Excel 打开，或被占用；关掉它再试一次')
+  }
+  logger.info(`已导出采购清单：${detail.order.code} → ${targetPath}（${detail.items.length} 行）`)
   return targetPath
 }
+

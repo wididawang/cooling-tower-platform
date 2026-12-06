@@ -8,12 +8,15 @@ import type { AnalysisCandidate, AnalysisFileResult } from '@shared/types'
 
 // exceljs 体积大，按需加载
 function loadExcelJs(): typeof import('exceljs') {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  return require('exceljs') as typeof import('exceljs')
+  // 优先用 out/vendor/exceljs.cjs（依赖已内联，不依赖 asar 里的 node_modules）
+  try {
+    return require(path.join(__dirname, '../vendor/exceljs.cjs')) as typeof import('exceljs')
+  } catch {
+    return require('exceljs') as typeof import('exceljs')
+  }
 }
 
 /** docx 解包用 jszip（exceljs 的传递依赖，已提升到顶层 node_modules） */
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const JSZip = require('jszip') as {
   loadAsync: (data: Buffer) => Promise<{ files: Record<string, { async: (type: 'string') => Promise<string> }> }>
 }
@@ -99,18 +102,32 @@ async function readDoc(file: string): Promise<string> {
 
 async function readText(file: string): Promise<string> {
   const ext = path.extname(file).toLowerCase()
-  if (ext === '.xlsx' || ext === '.xlsm') return readXlsx(file)
-  if (ext === '.docx') return readDocx(file)
-  if (ext === '.pdf') return readPdf(file)
-  if (ext === '.doc') return readDoc(file)
-  if (ext === '.txt') return (await readFile(file, 'utf8')).slice(0, MAX_TEXT)
-  return ''
+  const raw =
+    ext === '.xlsx' || ext === '.xlsm'
+      ? await readXlsx(file)
+      : ext === '.docx'
+        ? await readDocx(file)
+        : ext === '.pdf'
+          ? await readPdf(file)
+          : ext === '.doc'
+            ? await readDoc(file)
+            : ext === '.txt'
+              ? await readFile(file, 'utf8')
+              : ''
+  // 几十兆的 word/pdf 会产出很长一串文本，正则和 OCR 都会拖慢；识别用不到这么多字，统一截断
+  return raw.length > MAX_TEXT ? raw.slice(0, MAX_TEXT) : raw
 }
 
 /** 手机扫描、扫描 App 生成的 PDF，正文基本是一张 DCTDecode 的 JPEG，直接抽出来喂 OCR */
 const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.bmp'])
 const IMAGE_MIN_AREA = 160000
-const OCR_MAX_IMAGES = 2
+/**
+ * 扫描合同动辄五六页：型号常在首页、台数常在后几页，只读最大的 2 张很容易漏。
+ * 改成按 PDF 里出现顺序最多读 6 页，并且认全型号+台数就提前收手。
+ */
+const OCR_MAX_IMAGES = 6
+/** 每页还要试两档放大，页数一多会明显变慢；给个总预算，超了就拿已读到的结果 */
+const OCR_BUDGET_MS = 45000
 /** Windows OCR 对放大倍数很敏感（1.5 倍反而会读错），两档交替试，命中型号就收 */
 const OCR_SCALES = [2, 1.25]
 
@@ -133,7 +150,8 @@ function extractPdfImages(buffer: Buffer): PdfImage[] {
     if (width * height < IMAGE_MIN_AREA) continue
     images.push({ data: Buffer.from(match[1] ?? '', 'latin1'), width, height })
   }
-  return images.sort((left, right) => right.width * right.height - left.width * left.height).slice(0, OCR_MAX_IMAGES)
+  // 保持 PDF 里的出现顺序（近似页序），不再按像素面积排序：大图不一定有正文
+  return images
 }
 
 /** 判断有没有可读的中文文字层：二进制乱码、扫描件水印都过不了这一关 */
@@ -145,7 +163,7 @@ function countChinese(text: string): number {
 async function collectOcrInputs(file: string, ext: string): Promise<{ files: string[]; dir: string | null } | null> {
   if (IMAGE_EXT.has(ext)) return { files: [file], dir: null }
   if (ext !== '.pdf') return null
-  const images = extractPdfImages(await readFile(file))
+  const images = extractPdfImages(await readFile(file)).slice(0, OCR_MAX_IMAGES)
   if (images.length === 0) return null
   const dir = await mkdtemp(path.join(os.tmpdir(), 'cooling-ocr-'))
   const files: string[] = []
@@ -159,31 +177,61 @@ async function collectOcrInputs(file: string, ext: string): Promise<{ files: str
   return { files, dir }
 }
 
-/** 两档放大各 OCR 一遍，取分数高的那版；型号已认准就直接停，不再跑第二档 */
-async function readByOcr(
+/**
+ * 逐页 OCR：每页先 2× 再 1.25×，取分高的那版；
+ * 每读完一页就把累计文本重新跑一遍型号/台数，两样都够稳就提前停，后面的页不读了。
+ */
+export async function readByOcr(
   files: string[],
   known: string[]
-): Promise<{ text: string; pages: number } | null> {
-  let best: { text: string; score: number } | null = null
-  for (const scale of OCR_SCALES) {
-    const parts: string[] = []
-    for (const file of files) {
-      const result = await ocrImage(file, scale)
-      if (result?.text) parts.push(result.text)
+): Promise<{ text: string; pages: number; truncated: boolean } | null> {
+  const startedAt = Date.now()
+  const parts: string[] = []
+  let pages = 0
+  let truncated = false
+  const limited = files.length > OCR_MAX_IMAGES
+  for (const file of files.slice(0, OCR_MAX_IMAGES)) {
+    // 已经读到东西、又超了总预算：不再往下读，但把已经读到的交出去
+    if (parts.length > 0 && Date.now() - startedAt > OCR_BUDGET_MS) {
+      truncated = true
+      break
     }
-    const text = parts.join('\n')
-    if (!text.trim()) continue
-    const normalized = normalizeText(text)
-    const models = findModels(normalized, known)
-    const qtys = findQtys(normalized)
-    const score = (models[0]?.score ?? 0) + (qtys[0]?.score ?? 0)
-    if (!best || score > best.score) best = { text, score }
-    if ((models[0]?.score ?? 0) >= 60 && qtys.length > 0) break
+    let pageText = ''
+    let pageScore = -1
+    for (const scale of OCR_SCALES) {
+      const result = await ocrImage(file, scale)
+      const candidate = result?.text ?? ''
+      if (!candidate.trim()) continue
+      const normalized = normalizeText(candidate)
+      const score =
+        (findModels(normalized, known)[0]?.score ?? 0) + (findQtys(normalized)[0]?.score ?? 0)
+      if (score > pageScore) {
+        pageScore = score
+        pageText = candidate
+      }
+      // 这一页型号和台数都认准了，不用再换放大倍数重读
+      if ((findModels(normalized, known)[0]?.score ?? 0) >= 60 && findQtys(normalized).length > 0) {
+        break
+      }
+    }
+    if (pageText) {
+      parts.push(pageText)
+      pages += 1
+    }
+    if (parts.length > 0) {
+      const joined = normalizeText(parts.join('\n'))
+      const models = findModels(joined, known)
+      const qtys = findQtys(joined)
+      if ((models[0]?.score ?? 0) >= 70 && qtys.length > 0) break
+    }
   }
-  return best ? { text: best.text, pages: files.length } : null
+  if (parts.length === 0) return null
+  // 页数超过上限、又没因为“已经认全”提前收手：告诉用户只读了前几页
+  if (limited && pages >= OCR_MAX_IMAGES) truncated = true
+  return { text: parts.join('\n'), pages, truncated }
 }
 
-interface Match {
+export interface Match {
   value: string
   score: number
   snippet: string
@@ -217,7 +265,9 @@ function loadKnownModels(): string[] {
     const rows = getDb()
       .prepare(
         `SELECT DISTINCT model AS m FROM purchase_orders WHERE model <> ''
-         UNION SELECT DISTINCT tower_model FROM materials WHERE tower_model <> ''`
+         UNION SELECT DISTINCT m.tower_model FROM materials m
+           LEFT JOIN material_cards c ON c.id = m.card_id
+           WHERE m.tower_model <> '' AND (c.id IS NULL OR c.deleted_at IS NULL)`
       )
       .all() as { m: string }[]
     return rows.map((row) => row.m).filter(Boolean)
@@ -324,11 +374,11 @@ function replaceChineseQty(text: string): string {
 }
 
 /** 台数候选：标签/分组算式优先，最后才是散落的「N 台」，并排掉水泵、风机这类干扰 */
-function findQtys(text: string): Match[] {
+export function findQtys(text: string): Match[] {
   const compact = replaceChineseQty(text.replace(/\s+/g, ' '))
   const found: Match[] = []
   const add = (value: number, score: number, index: number): void => {
-    if (!Number.isInteger(value) || value < 1 || value > 99 || score < 20) return
+    if (!Number.isInteger(value) || value < 1 || value > 1000 || score < 20) return
     found.push({ value: String(value), score, snippet: snippetAround(compact, index) })
   }
 
@@ -336,16 +386,23 @@ function findQtys(text: string): Match[] {
   const grouped = /(\d{1,2})\s*台\s*\/\s*组\s*[×xX*]\s*(\d{1,2})\s*组/.exec(compact)
   if (grouped) add(Number(grouped[1]) * Number(grouped[2]), 95, grouped.index)
 
-  const labelled = /(?:台数|数量|共|共计|总计|合计)\s*[:：]?\s*(\d{1,3})\s*(?:台|套)/g
+  const labelled = /(?:台数|数量|共|共计|总计|合计)\s*[:：]?\s*(\d{1,4})\s*(?:台|套)/g
   while ((match = labelled.exec(compact)) !== null) add(Number(match[1]), 90, match.index)
 
-  const modelTimes = /\d{2,4}\s*[A-Z]?\s*[×xX*]\s*(\d{1,3})\s*(?:台|套)/g
+  const modelTimes = /\d{2,4}\s*[A-Z]?\s*[×xX*]\s*(\d{1,4})\s*(?:台|套)/g
   while ((match = modelTimes.exec(compact)) !== null) add(Number(match[1]), 80, match.index)
 
-  const timesModel = /(\d{1,3})\s*[×xX*]\s*\d{2,4}\s*[A-Z]?/g
-  while ((match = timesModel.exec(compact)) !== null) add(Number(match[1]), 75, match.index)
+  const timesModel = /(\d{1,4})\s*[×xX*]\s*[A-Z]{0,4}[-－]?\d{2,4}\s*[A-Z]?/g
+  while ((match = timesModel.exec(compact)) !== null) {
+    const tail = compact.slice(match.index + match[0].length, match.index + match[0].length + 8)
+    // 「4×1220×2440」「4×1220×2440×18」是板材/箱体尺寸，不是台数
+    if (/^\s*[×xX*]\s*\d/.test(tail)) continue
+    const head = compact.slice(Math.max(0, match.index - 10), match.index)
+    if (/厚|宽|高|长|尺寸|mm|毫米|公分|cm/i.test(head)) continue
+    add(Number(match[1]), 75, match.index)
+  }
 
-  const tai = /(\d{1,3})\s*(?:台|套)/g
+  const tai = /(\d{1,4})\s*(?:台|套)/g
   while ((match = tai.exec(compact)) !== null) {
     const before = compact.slice(Math.max(0, match.index - 14), match.index)
     add(Number(match[1]), /(?:水泵|泵|风机|电机|机组|阀门|控制柜)/.test(before) ? 10 : 40, match.index)
@@ -396,7 +453,12 @@ async function analyzeFile(file: string, known: string[]): Promise<FileAnalysis>
           text = ocr.text
           textSource = 'ocr'
           ocrPages = ocr.pages
-          warnings.push(`扫描件：已用本机 OCR 读取 ${ocrPages} 张图，型号和台数请核对`)
+          warnings.push(
+            `扫描件：用本机 OCR 读了 ${ocr.pages} 页（该文件共 ${inputs.files.length} 页），型号和台数请核对`
+          )
+          if (ocr.truncated) {
+            warnings.push('这份扫描件页数较多，为控制等待时间只读了前几页；没识别到请手动翻到正文页')
+          }
         } else if (!text.trim()) {
           warnings.push('这是扫描件或图片，本机 OCR 没读出文字，请手动填')
         }

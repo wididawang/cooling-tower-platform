@@ -9,17 +9,17 @@ export default function Toast(): JSX.Element {
       {items.map((item) => (
         <div
           key={item.id}
-          className={`pointer-events-auto flex items-start gap-2 rounded border px-3 py-2 text-[12px] ${
+          className={`pointer-events-auto flex animate-toast-in items-start gap-2 rounded-[8px] border border-l-[3px] px-3 py-2 text-[12px] shadow-[0_8px_24px_rgba(15,23,42,0.10)] ${
             item.type === 'success'
-              ? 'border-[#b7e0c4] bg-[#eef8f1] text-[#1e7a3f]'
-              : 'border-[#f0c2bd] bg-[#fdf0ef] text-[#b1352a]'
+              ? 'border-[#dcf0e4] border-l-[#2fa46b] bg-[#f2faf5] text-[#1e7a3f]'
+              : 'border-[#f6dcd8] border-l-[#c0392b] bg-[#fef4f3] text-[#b1352a]'
           }`}
         >
-          <span className="mt-[1px] shrink-0 font-medium">{item.type === 'success' ? '✓' : '!'}</span>
+          <span className="mt-[1px] shrink-0 font-semibold">{item.type === 'success' ? '✓' : '!'}</span>
           <span className="flex-1 break-words leading-5">{item.text}</span>
           <button
             type="button"
-            className="shrink-0 text-current opacity-60 hover:opacity-100"
+            className="shrink-0 text-current opacity-60 transition-opacity hover:opacity-100"
             onClick={() => dismiss(item.id)}
             aria-label="关闭提示"
           >

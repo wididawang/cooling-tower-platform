@@ -1,14 +1,16 @@
+import ComingSoon from '@renderer/components/ComingSoon'
+
 /** 组装核对：按批次点件、缺件提示、现场拍照归档，功能未开发，先留入口 */
 export default function AssemblyPage(): JSX.Element {
   return (
-    <div className="flex flex-col gap-4">
-      <h1 className="text-[15px] font-semibold text-slate-800">组装核对</h1>
-      <div className="card flex flex-col items-center px-6 py-16 text-center">
-        <span className="rounded bg-[#fdf3e3] px-2 py-1 text-[12px] text-[#a4670f]">待开发</span>
-        <div className="mt-3 max-w-[520px] text-[12px] leading-5 text-slate-400">
-          按批次点件、缺件提示、现场拍照归档。
-        </div>
-      </div>
-    </div>
+    <ComingSoon
+      title="组装核对"
+      summary="装车/发货前按批次点一遍件，少一件现场就得停。把这份核对表放平板上，边点边拍照，比在纸上打勾靠谱。"
+      bullets={[
+        '按采购清单和板件清单自动生成核对表，逐项打勾',
+        '点完自动列缺件与补件备注，拍照直接归档到项目',
+        '核对结果可打印、可导出，随货一起给客户'
+      ]}
+    />
   )
 }

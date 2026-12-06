@@ -5,6 +5,7 @@ import type { Project, ProjectStatus } from '@shared/types'
 import EmptyState from '@renderer/components/EmptyState'
 import Modal from '@renderer/components/Modal'
 import { useProjectStore } from '@features/project/ui/store'
+import { formatDateTime, PROJECT_STATUS_BADGE } from '@renderer/utils/format'
 import { toastError, toastSuccess } from '@renderer/store/toastStore'
 
 interface FormState {
@@ -25,23 +26,6 @@ const EMPTY_FORM: FormState = {
   towerType: '',
   status: '设计中',
   remark: ''
-}
-
-const STATUS_BADGE: Record<ProjectStatus, string> = {
-  设计中: 'bg-[#eef4fb] text-[#1e5aa8]',
-  切割中: 'bg-[#fdf3e3] text-[#a4670f]',
-  组装中: 'bg-[#eaf7ef] text-[#1e7a3f]',
-  已交付: 'bg-[#f1f3f5] text-[#5c6670]',
-  已暂停: 'bg-[#fdeeee] text-[#b1352a]'
-}
-
-function formatDateTime(iso: string): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  const pad = (value: number): string => `${value}`.padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(
-    date.getMinutes()
-  )}`
 }
 
 export default function Projects(): JSX.Element {
@@ -150,7 +134,7 @@ export default function Projects(): JSX.Element {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-[15px] font-semibold text-slate-800">项目台账</h1>
+        <h1 className="page-title">项目台账</h1>
         <button type="button" className="btn-primary" onClick={openCreate}>
           + 新建项目
         </button>
@@ -220,7 +204,7 @@ export default function Projects(): JSX.Element {
                   <td className="td">{project.customer ?? '—'}</td>
                   <td className="td">{project.towerType ?? '—'}</td>
                   <td className="td">
-                    <span className={`rounded px-1.5 py-0.5 text-[11px] ${STATUS_BADGE[project.status]}`}>
+                    <span className={`rounded px-1.5 py-0.5 text-[11px] ${PROJECT_STATUS_BADGE[project.status]}`}>
                       {project.status}
                     </span>
                   </td>
@@ -364,7 +348,7 @@ export default function Projects(): JSX.Element {
         <div className="text-[13px] leading-6 text-slate-700">
           确认删除项目 <span className="font-mono font-semibold">{removing?.code}</span> ？
           <div className="mt-2 text-[12px] text-slate-500">
-            只从台账里移除（软删除），磁盘上的项目目录和文件一个都不会删。以后要彻底清理，请自己在资源管理器里处理。
+            只从台账里移除（软删除），磁盘上的项目目录和文件一个都不会删。编号会被释放，之后可以用同一个编号重新建项目；要彻底清理文件，请自己在资源管理器里处理。
           </div>
         </div>
       </Modal>

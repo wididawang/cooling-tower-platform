@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'crypto'
-import { createReadStream } from 'fs'
+import { createReadStream, existsSync } from 'fs'
 import { copyFile, mkdir, rename, rm, stat } from 'fs/promises'
 import path from 'path'
 import { BrowserWindow, dialog, shell } from 'electron'
@@ -65,7 +65,8 @@ async function hashFile(absPath: string): Promise<string> {
   return hash.digest('hex')
 }
 
-/** Windows 文件名里不能出现的字符，统一替换成短横线 */
+/** Windows 文件名里不能出现的字符，统一替换成短横线；控制字符也要清，否则复制到别的盘会失败 */
+// eslint-disable-next-line no-control-regex -- 就是要匹配 \u0000-\u001f 这批控制字符
 const UNSAFE_NAME_CHARS = /[<>:"|?*\u0000-\u001f]/g
 
 /** 同名不动手：a.pdf 已存在就变成 a(2).pdf、a(3).pdf…… */
@@ -78,7 +79,10 @@ async function pickFreeName(dirAbs: string, fileName: string, projectId: string,
   const baseName = path.basename(fileName, ext).replace(UNSAFE_NAME_CHARS, '-').slice(0, 120).trim() || '附件'
   for (let index = 1; index <= 999; index += 1) {
     const candidate = withSequence(baseName, ext, index)
-    const candidateRel = toRelPath(projectDir, path.join(dirAbs, candidate))
+    const candidateAbs = path.join(dirAbs, candidate)
+    // 库里没登记、磁盘上却已经有同名文件（手工拷进来的、从旧备份恢复的）也不能覆盖，直接跳到下一个名字
+    if (existsSync(candidateAbs)) continue
+    const candidateRel = toRelPath(projectDir, candidateAbs)
     if (!attachmentRepo.existsByRelPath(projectId, candidateRel)) return candidate
   }
   throw new AppError(`同名文件过多，请先整理目录：${fileName}`)
@@ -122,8 +126,14 @@ async function importOneFile(
     throw new AppError(`复制文件失败：${freeName}（目标磁盘可能已满或无权限）`)
   }
 
-  const targetStat = await stat(targetAbs)
-  const sha256 = await hashFile(targetAbs)
+  const targetStat = await stat(targetAbs).catch(async () => {
+    await rm(targetAbs, { force: true })
+    throw new AppError('复制后的文件读不出来，可能磁盘异常，请重试')
+  })
+  const sha256 = await hashFile(targetAbs).catch(async () => {
+    await rm(targetAbs, { force: true })
+    throw new AppError('计算文件校验值失败，可能磁盘异常，请重试')
+  })
   const record: AttachmentRecord = {
     id: randomUUID(),
     projectId,
@@ -143,7 +153,8 @@ async function importOneFile(
   } catch (error) {
     // 写库失败就把刚复制进去的文件删掉，别留孤儿文件
     await rm(targetAbs, { force: true })
-    throw new AppError(`保存附件记录失败：${error instanceof Error ? error.message : '未知错误'}`)
+    logger.error(`保存附件记录失败 ${freeName}`, error)
+    throw new AppError('保存附件记录失败，具体原因见日志')
   }
   logger.info(`附件入库 ${category} / ${freeName}（${targetStat.size} 字节）`)
   return toAttachment(record, projectDir)
@@ -177,8 +188,18 @@ async function addFilesFromPaths(
   const project = resolveProject(projectId)
   const projectDir = requireProjectRoot(project)
   const added: Attachment[] = []
+  const failures: string[] = []
   for (const sourcePath of sourcePaths) {
-    added.push(await importOneFile(project.id, projectDir, category, sourcePath))
+    try {
+      added.push(await importOneFile(project.id, projectDir, category, sourcePath))
+    } catch (error) {
+      failures.push(`${path.basename(sourcePath)}：${error instanceof Error ? error.message : '未知错误'}`)
+    }
+  }
+  if (failures.length > 0) {
+    throw new AppError(
+      `有 ${failures.length} 个文件没添加成功（已添加 ${added.length} 个）：${failures.slice(0, 3).join('；')}`
+    )
   }
   return added
 }
@@ -202,7 +223,14 @@ export async function archiveAttachment(id: string): Promise<Attachment> {
   )}${pad(stamp.getSeconds())}`
   const ext = path.extname(record.fileName)
   const baseName = path.basename(record.fileName, ext)
-  const archivedName = `${baseName}_${stampText}${ext}`
+  // 同一秒里归档两个同名文件会撞名，rename 在新名字上会直接覆盖已有归档，所以撞名就加序号
+  let archivedName = `${baseName}_${stampText}${ext}`
+  let index = 2
+  while (existsSync(path.join(archiveDir, archivedName))) {
+    archivedName = `${baseName}_${stampText}(${index})${ext}`
+    index += 1
+    if (index > 999) throw new AppError('归档目录里同名文件太多，请先整理 99_归档')
+  }
   const archivedAbs = path.join(archiveDir, archivedName)
   if (!isInside(projectDir, archivedAbs)) throw new AppError('归档路径超出项目目录，已阻止')
 

@@ -23,7 +23,7 @@ function searchKey(text: string): string {
     .toLowerCase()
 }
 
-/** 搜索框里的词：空格分隔，几个词要同时对上（型号里对上，或者在这一行的格子里对上） */
+/** 搜索框里的词：空格分隔，几个词要同时出现在卡片名（塔型）里 */
 function parseTokens(keyword: string): string[] {
   return keyword
     .split(/[\s\u3000]+/)
@@ -31,13 +31,7 @@ function parseTokens(keyword: string): string[] {
     .filter((item) => item !== '')
 }
 
-function rowHit(row: Material, tokens: string[], modelKey = ''): boolean {
-  if (tokens.length === 0) return false
-  const fields = [row.category, row.spec, row.note ?? ''].map((text) => searchKey(text))
-  return tokens.every((token) => modelKey.includes(token) || fields.some((text) => text.includes(token)))
-}
-
-/** 型号本身就带上了所有搜索词：这张卡里的行都算命中 */
+/** 卡片名（塔型）本身就带上了所有搜索词：这张卡算命中 */
 function modelHitsAll(modelKey: string, tokens: string[]): boolean {
   return tokens.length > 0 && tokens.every((token) => modelKey.includes(token))
 }
@@ -162,10 +156,6 @@ interface RowEditorProps {
   onDeleted: (row: Material) => Promise<boolean>
   /** 拖动分类时由卡片传进来的把手与落点处理 */
   drag?: RowDragProps
-  /** 搜索词（已拆成词）：命中的格子淡黄底，整行也加一层浅底 */
-  tokens?: string[]
-  /** 这张卡的型号：型号里已经命中的词，不用再往格子里标 */
-  modelKey?: string
   /** 复制这一行：弹出来预填，改个规格就是新行 */
   onCopy?: (row: Material) => void
 }
@@ -175,15 +165,7 @@ interface RowEditorProps {
  * 改动停下来 0.9 秒自动存、失焦立刻存；保存期间继续输入会在这次存完后补存一次，不会丢字。
  * 改分类/规格走单条 UPDATE，行 id 不变，所以按 Tab 能顺着往下填。
  */
-function RowEditor({
-  row,
-  onSaved,
-  onDeleted,
-  drag,
-  tokens = [],
-  modelKey = '',
-  onCopy
-}: RowEditorProps): JSX.Element {
+function RowEditor({ row, onSaved, onDeleted, drag, onCopy }: RowEditorProps): JSX.Element {
   const [draft, setDraft] = useState<Draft>(() => draftOf(row))
   const [status, setStatus] = useState<RowStatus>('idle')
   const [errorText, setErrorText] = useState('')
@@ -347,11 +329,6 @@ function RowEditor({
     saving: 'bg-sky-500 animate-pulse',
     error: 'bg-red-500'
   }
-  const rowHits = rowHit(row, tokens, modelKey)
-  /** 型号里没对上的词，在哪个格子出现就把那个格子标黄 */
-  const fieldTokens = tokens.filter((token) => !modelKey.includes(token))
-  const hitClass = (text: string): string =>
-    fieldTokens.length > 0 && fieldTokens.some((token) => searchKey(text).includes(token)) ? '!bg-amber-50' : ''
   const emptyQty = draft.qty.trim() === ''
 
   return (
@@ -367,11 +344,7 @@ function RowEditor({
       onDragLeave={drag?.onLeave}
       onDrop={drag?.onDrop}
     >
-      <div
-        className={`group grid ${ROW_GRID} items-center gap-1 py-0.5 ${
-          rowHits ? 'bg-amber-50/40' : 'hover:bg-slate-50/70'
-        }`}
-      >
+      <div className={`group grid ${ROW_GRID} items-center gap-1 py-0.5 hover:bg-slate-50/70`}>
         <div className="flex min-w-0 items-center gap-0.5">
           {drag ? (
             drag.handle ? (
@@ -391,7 +364,7 @@ function RowEditor({
           <input
             value={draft.category}
             list="tower-category-options"
-            className={`${cellInput} min-w-0 flex-1 ${hitClass(draft.category)}`}
+            className={`${cellInput} min-w-0 flex-1`}
             placeholder="分类"
             title={draft.category}
             onChange={(event) => categoryChanged(event.target.value)}
@@ -404,7 +377,7 @@ function RowEditor({
         </div>
         <input
           value={draft.spec}
-          className={`${cellInput} ${hitClass(draft.spec)}`}
+          className={cellInput}
           placeholder="规格"
           title={draft.spec}
           onChange={(event) => update({ spec: event.target.value })}
@@ -443,7 +416,7 @@ function RowEditor({
         />
         <input
           value={draft.note}
-          className={`${cellInput} ${hitClass(draft.note)}`}
+          className={cellInput}
           placeholder="—"
           title={draft.note}
           onChange={(event) => update({ note: event.target.value })}
@@ -931,7 +904,6 @@ export default function TowerCards(): JSX.Element {
     typeof window === 'undefined' ? 2 : window.innerWidth >= 1536 ? 3 : window.innerWidth >= 1200 ? 2 : 1
   )
   const [missingScope, setMissingScope] = useState<Set<string>>(new Set())
-  const [hitScope, setHitScope] = useState<Set<string>>(new Set())
   /** 卡头「缺 N 项」只筛这一张卡；顶部按钮仍是全页 */
   const [missingCardId, setMissingCardId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -945,7 +917,6 @@ export default function TowerCards(): JSX.Element {
   const undoRowRef = useRef<Material | null>(null)
   const [dragCategory, setDragCategory] = useState<{ cardId: string; category: string } | null>(null)
   const [overRow, setOverRow] = useState<{ cardId: string; category: string; after: boolean } | null>(null)
-  const [hitsOnly, setHitsOnly] = useState(false)
   const [missingOnly, setMissingOnly] = useState(false)
   const [inlineAdd, setInlineAdd] = useState<{ cardId: string; category: string } | null>(null)
   const [copyRow, setCopyRow] = useState<Material | null>(null)
@@ -1033,14 +1004,15 @@ export default function TowerCards(): JSX.Element {
     })
   }, [cards, collapsed])
 
-  // 搜索 / 筛选一变就把卡摊开，否则命中的行藏在收起态里，等于白搜；退出筛选再还原成原来那副样子
-  const filterSig = `${query}\u0001${kind}\u0001${missingOnly ? '1' : '0'}`
+  // 闭式/开式、缺数量这类筛选会让要看的行藏在收起态里，进筛选时先摊开，退出还原；
+  // 搜索只筛卡片名，不动折叠状态
+  const filterSig = `${kind}\u0001${missingOnly ? '1' : '0'}`
   const lastFilterSig = useRef(filterSig)
   const preFilterCollapsed = useRef<Set<string> | null>(null)
   useEffect(() => {
     if (lastFilterSig.current === filterSig) return
     lastFilterSig.current = filterSig
-    if (parseTokens(query).length > 0 || missingOnly || kind !== 'all') {
+    if (missingOnly || kind !== 'all') {
       setCollapsed((prev) => {
         if (preFilterCollapsed.current === null) preFilterCollapsed.current = new Set(prev)
         return prev.size === 0 ? prev : new Set<string>()
@@ -1050,7 +1022,7 @@ export default function TowerCards(): JSX.Element {
     const back = preFilterCollapsed.current
     preFilterCollapsed.current = null
     if (back !== null) setCollapsed(back)
-  }, [filterSig, query, missingOnly, kind])
+  }, [filterSig, missingOnly, kind])
 
   /**
    * 手风琴切换会连带收起别的卡，被点的那张会被顶上或顶下。
@@ -1241,48 +1213,10 @@ export default function TowerCards(): JSX.Element {
     })
   }
 
-  const buildHitScope = (words: string[]): Set<string> => {
-    const ids = new Set<string>()
-    for (const row of materials) {
-      const modelKey = searchKey(row.towerModel)
-      if (rowHit(row, words, modelKey)) ids.add(row.id)
-    }
-    return ids
-  }
-
-  const toggleHitsOnly = (): void => {
-    if (hitsOnly) {
-      setHitsOnly(false)
-      return
-    }
-    const words = parseTokens(keyword)
-    if (words.length === 0) return
-    setHitScope(buildHitScope(words))
-    setHitsOnly(true)
-  }
-
   const clearSearch = (): void => {
     setKeyword('')
     setQuery('')
-    setHitsOnly(false)
-    setHitScope(new Set())
   }
-
-  // 「只看命中行」开着时，搜索词一变就重算命中行集合；和筛选同一个节奏，两边不会打架
-  useEffect(() => {
-    if (!hitsOnly) return
-    const words = parseTokens(query)
-    if (words.length === 0) {
-      setHitsOnly(false)
-      setHitScope(new Set())
-      return
-    }
-    const ids = new Set<string>()
-    for (const row of materials) {
-      if (rowHit(row, words, searchKey(row.towerModel))) ids.add(row.id)
-    }
-    setHitScope(ids)
-  }, [query, hitsOnly, materials])
 
   /** 新建/复制/改名/恢复后：先撤掉所有筛选，保证新卡一定看得见，再滚过去 */
   const revealCard = (id: string): void => {
@@ -1311,13 +1245,11 @@ export default function TowerCards(): JSX.Element {
       if (kind === 'open' && cardKind !== 'open') return false
       const rows = rowsOf.get(card.towerModel) ?? []
       if (missingOnly && !rows.some((row) => missingScope.has(row.id))) return false
+      // 搜索只认卡片名（塔型），行里的分类 / 规格 / 备注不参与检索
       if (tokens.length === 0) return true
-      const modelKey = searchKey(card.towerModel)
-      if (modelHitsAll(modelKey, tokens)) return true
-      if (hitsOnly) return rows.some((row) => hitScope.has(row.id))
-      return rows.some((row) => rowHit(row, tokens, modelKey))
+      return modelHitsAll(searchKey(card.towerModel), tokens)
     })
-  }, [cards, kind, tokens, rowsOf, missingOnly, missingScope, hitsOnly, hitScope])
+  }, [cards, kind, tokens, rowsOf, missingOnly, missingScope])
 
   const missingTotal = useMemo(
     () => materials.filter((row) => row.qtyPerTower === null).length,
@@ -1333,13 +1265,10 @@ export default function TowerCards(): JSX.Element {
     for (const card of visibleCards) {
       let rows = rowsOf.get(card.towerModel) ?? []
       if (missingOnly || missingCardId === card.id) rows = rows.filter((row) => missingScope.has(row.id))
-      if (tokens.length > 0 && hitsOnly && !modelHitsAll(searchKey(card.towerModel), tokens)) {
-        rows = rows.filter((row) => hitScope.has(row.id))
-      }
       total += rows.length
     }
     return total
-  }, [filtered, materials.length, visibleCards, rowsOf, missingOnly, missingCardId, missingScope, tokens, hitsOnly, hitScope])
+  }, [filtered, materials.length, visibleCards, rowsOf, missingOnly, missingCardId, missingScope])
 
   /** 行数变了就把卡片项数拉新，复制/删除弹窗里显示的才是真数 */
   const refreshCards = async (): Promise<void> => {
@@ -1856,8 +1785,8 @@ export default function TowerCards(): JSX.Element {
           <div className="relative w-[240px]">
             <input
               value={keyword}
-              placeholder="搜塔型 / 规格 / 分类"
-              title="多个词用空格隔开，要同时对得上（型号、分类、规格、备注都算）"
+              placeholder="搜塔型 / 卡片名"
+              title="按卡片名（塔型）匹配；多个词用空格隔开，要同时对得上"
               className="input h-8 w-full pr-7"
               autoComplete="off"
               spellCheck={false}
@@ -1900,19 +1829,6 @@ export default function TowerCards(): JSX.Element {
               </button>
             ))}
           </div>
-          {keyword.trim() !== '' && (
-            <button
-              type="button"
-              className={`rounded-full border px-2 py-[3px] text-[11px] transition-colors ${
-                hitsOnly
-                  ? 'border-brand/30 bg-brand-50 text-brand'
-                  : 'border-line bg-white text-slate-500 hover:border-brand/40 hover:text-brand'
-              }`}
-              onClick={toggleHitsOnly}
-            >
-              {hitsOnly ? '显示全部行' : '只看命中行'}
-            </button>
-          )}
           {(missingTotal > 0 || missingOnly) && (
             <button
               type="button"
@@ -2046,13 +1962,9 @@ export default function TowerCards(): JSX.Element {
             <div key={column} className="flex min-w-0 flex-1 flex-col gap-3">
               {columnCards.map((card) => {
             const rows = sortRows(rowsOf.get(card.towerModel) ?? [], card.categoryOrder)
-            const modelKey = searchKey(card.towerModel)
-            const modelHit = modelHitsAll(modelKey, tokens)
-            const hitCount = modelHit ? rows.length : rows.filter((row) => rowHit(row, tokens, modelKey)).length
             const { text: unitText, missing, unitCount } = unitSummary(rows)
             const summary = [
               `${rows.length} 项`,
-              tokens.length > 0 ? (modelHit ? '型号命中' : `${hitCount}/${rows.length} 命中`) : '',
               unitCount > 1 ? `${unitCount} 种单位` : unitText
             ]
               .filter((item) => item !== '')
@@ -2067,10 +1979,7 @@ export default function TowerCards(): JSX.Element {
             const missingActive = missingOnly || missingCardId === card.id
             let displayRows = rows
             if (missingActive) displayRows = displayRows.filter((row) => missingScope.has(row.id))
-            if (tokens.length > 0 && hitsOnly && !modelHit) {
-              displayRows = displayRows.filter((row) => hitScope.has(row.id))
-            }
-            const rowFiltered = missingActive || (tokens.length > 0 && hitsOnly && !modelHit)
+            const rowFiltered = missingActive
             const folded = collapsed.has(card.id)
             // 收起时给一眼分类构成，扫榜单时不用挨个点开
             const categories = [...new Set(rows.map((row) => row.category))]
@@ -2336,8 +2245,6 @@ export default function TowerCards(): JSX.Element {
                               row={row}
                               onSaved={handleSaved}
                               onDeleted={handleDeleted}
-                              tokens={tokens}
-                              modelKey={modelKey}
                               onCopy={setCopyRow}
                               drag={rowFiltered ? undefined : {
                                 handle: first,

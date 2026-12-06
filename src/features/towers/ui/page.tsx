@@ -1529,8 +1529,8 @@ export default function TowerCards(): JSX.Element {
   }
 
   /**
-   * 开合一张卡：点折叠的就只开这张（别的自动收起），点开着的就全部收起。
-   * 这样不管怎么点，一屏里最多只有一张卡是摊开的。
+   * 开合一张卡：点收起的就只开这一张（别的自动收起），点开着的就把它自己收起来。
+   * 这样点开新卡时一屏只有一张摊开，点自己也不会牵连别的卡。
    */
   const toggleCollapse = async (card: MaterialCard): Promise<void> => {
     await flushAllRows()
@@ -1540,8 +1540,14 @@ export default function TowerCards(): JSX.Element {
     }
     setCollapsed((prev) => {
       const next = new Set(prev)
+      if (!prev.has(card.id)) {
+        // 这张本来是开着的：只收它自己，不牵连别的卡
+        next.add(card.id)
+        return next
+      }
+      // 这张是收起的：展开它，其余全部收起
       for (const item of visibleCards) next.add(item.id)
-      if (prev.has(card.id)) next.delete(card.id)
+      next.delete(card.id)
       return next
     })
   }

@@ -7,3 +7,11 @@ dist/
 .idea/
 .DS_Store
 Thumbs.db
+release-dir/
+check_refs.cjs
+refs.cjs
+cleanup.cjs
+cleanup2.cjs
+dead_check.cjs
+dead-exports.txt
+refactor-report.txt

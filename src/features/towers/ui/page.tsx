@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { DragEvent, KeyboardEvent } from 'react'
+import type { DragEvent, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { Material, MaterialCard, MaterialCardDeleted, MaterialExportProgress } from '@shared/types'
 import EmptyState from '@renderer/components/EmptyState'
 import Modal from '@renderer/components/Modal'
@@ -10,11 +10,59 @@ import { CATEGORY_ORDER, qtyProblem, unitOfCategory } from '@features/purchase/m
 
 const UNIT_OPTIONS = ['张', '件', '套', '根', '台', '米', '个']
 
-/** 列顺序：分类 / 规格 / 单台数量 / 单位 / 备注 / 状态 + 删 */
-const ROW_GRID = 'grid-cols-[88px_minmax(88px,1fr)_74px_46px_minmax(60px,1fr)_40px]'
+/** 列顺序：分类 / 规格 / 单台数量 / 单位 / 备注 / 状态 + 复制/删 */
+const ROW_GRID = 'grid-cols-[88px_minmax(88px,1fr)_74px_46px_minmax(60px,1fr)_62px]'
+
+/** 搜索和查重统一口径：全角转半角、乘号统一成 *、去掉所有空白、转小写 */
+function searchKey(text: string): string {
+  return text
+    .replace(/[\uff01-\uff5e]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+    .replace(/[\u3000\s]+/g, '')
+    .replace(/[×✕✖]/g, '*')
+    .toLowerCase()
+}
+
+function rowHit(row: Material, kwKey: string): boolean {
+  if (!kwKey) return false
+  return [row.category, row.spec, row.note ?? ''].some((text) => searchKey(text).includes(kwKey))
+}
+
+/** 按单位分别合计，避免把件和张加成一个假数 */
+function unitSummary(rows: Material[]): { text: string; missing: number; unitCount: number } {
+  const byUnit = new Map<string, number>()
+  let missing = 0
+  for (const row of rows) {
+    if (row.qtyPerTower === null) {
+      missing += 1
+      continue
+    }
+    const unit = row.unit || '件'
+    byUnit.set(unit, (byUnit.get(unit) ?? 0) + row.qtyPerTower)
+  }
+  return {
+    text: [...byUnit.entries()].map(([unit, total]) => `${unit} ${Number(total.toFixed(2))}`).join(' / '),
+    missing,
+    unitCount: byUnit.size
+  }
+}
 
 /** 停下来多久自动存一次；失焦会立刻存，所以这只是兜底 */
 const AUTOSAVE_MS = 900
+
+/** 关程序再打开也保持哪些卡是收起的 */
+const COLLAPSED_KEY = 'cooling.towers.collapsedCards'
+
+function readCollapsed(): Set<string> {
+  try {
+    const raw = window.localStorage.getItem(COLLAPSED_KEY)
+    if (!raw) return new Set()
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return new Set()
+    return new Set(parsed.filter((item): item is string => typeof item === 'string'))
+  } catch {
+    return new Set()
+  }
+}
 
 /**
  * 每一行把自己的「立刻保存」注册进来（登记表在 @renderer/utils/rowFlush）。
@@ -37,10 +85,12 @@ function rankOf(category: string, order: string[]): number {
   return order.length + (index === -1 ? CATEGORY_ORDER.length : index)
 }
 
-/** 分类按卡自己的顺序排；没拖过就按模板默认顺序，同一分类里按规格排 */
+/** 分类按卡自己的顺序排；没拖过就按模板默认顺序；同一分类里按规格排（数字按数值比，1220*2 不会跑到 1220*10 后面） */
 function sortRows(rows: Material[], order: string[] = []): Material[] {
   return [...rows].sort(
-    (a, b) => rankOf(a.category, order) - rankOf(b.category, order) || a.spec.localeCompare(b.spec, 'zh-CN')
+    (a, b) =>
+      rankOf(a.category, order) - rankOf(b.category, order) ||
+      a.spec.localeCompare(b.spec, 'zh-CN', { numeric: true })
   )
 }
 
@@ -97,6 +147,12 @@ interface RowEditorProps {
   onDeleted: (row: Material) => Promise<boolean>
   /** 拖动分类时由卡片传进来的把手与落点处理 */
   drag?: RowDragProps
+  /** 搜索词：命中的格子淡黄底，整行也加一层浅底 */
+  keyword?: string
+  /** 这一行至少有一个格子命中搜索词 */
+  hit?: boolean
+  /** 复制这一行：弹出来预填，改个规格就是新行 */
+  onCopy?: (row: Material) => void
 }
 
 /**
@@ -104,10 +160,13 @@ interface RowEditorProps {
  * 改动停下来 0.9 秒自动存、失焦立刻存；保存期间继续输入会在这次存完后补存一次，不会丢字。
  * 改分类/规格走单条 UPDATE，行 id 不变，所以按 Tab 能顺着往下填。
  */
-function RowEditor({ row, onSaved, onDeleted, drag }: RowEditorProps): JSX.Element {
+function RowEditor({ row, onSaved, onDeleted, drag, keyword = '', hit = false, onCopy }: RowEditorProps): JSX.Element {
   const [draft, setDraft] = useState<Draft>(() => draftOf(row))
   const [status, setStatus] = useState<RowStatus>('idle')
   const [errorText, setErrorText] = useState('')
+  /** 删除要点两次：第一次只把按钮变成「确认删？」，两秒内再点才真删，防误触 */
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const confirmTimerRef = useRef<number | null>(null)
 
   const draftRef = useRef<Draft>(draft)
   const savedRef = useRef<Draft>(draftOf(row))
@@ -249,7 +308,7 @@ function RowEditor({ row, onSaved, onDeleted, drag }: RowEditorProps): JSX.Eleme
     update(patch)
   }
 
-  const keyGuard = (event: KeyboardEvent<HTMLInputElement>): boolean => {
+  const keyGuard = (event: ReactKeyboardEvent<HTMLInputElement>): boolean => {
     if (event.nativeEvent.isComposing) return false
     if (event.key === 'Escape') {
       event.preventDefault()
@@ -265,6 +324,9 @@ function RowEditor({ row, onSaved, onDeleted, drag }: RowEditorProps): JSX.Eleme
     saving: 'bg-sky-500 animate-pulse',
     error: 'bg-red-500'
   }
+  const kwKey = searchKey(keyword)
+  const emptyQty = draft.qty.trim() === ''
+  const hitClass = (text: string): string => (kwKey && searchKey(text).includes(kwKey) ? '!bg-amber-50' : '')
 
   return (
     <div
@@ -279,7 +341,11 @@ function RowEditor({ row, onSaved, onDeleted, drag }: RowEditorProps): JSX.Eleme
       onDragLeave={drag?.onLeave}
       onDrop={drag?.onDrop}
     >
-      <div className={`group grid ${ROW_GRID} items-center gap-1 py-0.5 hover:bg-slate-50/70`}>
+      <div
+        className={`group grid ${ROW_GRID} items-center gap-1 py-0.5 ${
+          hit ? 'bg-amber-50/40' : 'hover:bg-slate-50/70'
+        }`}
+      >
         <div className="flex min-w-0 items-center gap-0.5">
           {drag ? (
             drag.handle ? (
@@ -299,7 +365,7 @@ function RowEditor({ row, onSaved, onDeleted, drag }: RowEditorProps): JSX.Eleme
           <input
             value={draft.category}
             list="tower-category-options"
-            className={`${cellInput} min-w-0 flex-1`}
+            className={`${cellInput} min-w-0 flex-1 ${hitClass(draft.category)}`}
             placeholder="分类"
             title={draft.category}
             onChange={(event) => categoryChanged(event.target.value)}
@@ -312,7 +378,7 @@ function RowEditor({ row, onSaved, onDeleted, drag }: RowEditorProps): JSX.Eleme
         </div>
         <input
           value={draft.spec}
-          className={cellInput}
+          className={`${cellInput} ${hitClass(draft.spec)}`}
           placeholder="规格"
           title={draft.spec}
           onChange={(event) => update({ spec: event.target.value })}
@@ -325,8 +391,11 @@ function RowEditor({ row, onSaved, onDeleted, drag }: RowEditorProps): JSX.Eleme
         <input
           value={draft.qty}
           inputMode="decimal"
-          className={`${cellInput} text-right ${status === 'error' ? 'border-red-400' : ''}`}
-          placeholder="0"
+          className={`${cellInput} text-right ${
+            status === 'error' ? 'border-red-400' : emptyQty ? '!border-amber-300 !bg-amber-50/30' : ''
+          }`}
+          placeholder="—"
+          title={emptyQty ? '单台数量还没填' : undefined}
           onChange={(event) => update({ qty: event.target.value })}
           onBlur={() => void flushRef.current()}
           onKeyDown={(event) => {
@@ -341,11 +410,14 @@ function RowEditor({ row, onSaved, onDeleted, drag }: RowEditorProps): JSX.Eleme
           placeholder="单位"
           onChange={(event) => update({ unit: event.target.value })}
           onBlur={() => void flushRef.current()}
-          onKeyDown={(event) => keyGuard(event)}
+          onKeyDown={(event) => {
+            if (!keyGuard(event)) return
+            if (event.key === 'Enter') event.currentTarget.blur()
+          }}
         />
         <input
           value={draft.note}
-          className={cellInput}
+          className={`${cellInput} ${hitClass(draft.note)}`}
           placeholder="—"
           title={draft.note}
           onChange={(event) => update({ note: event.target.value })}
@@ -357,7 +429,9 @@ function RowEditor({ row, onSaved, onDeleted, drag }: RowEditorProps): JSX.Eleme
         />
         <div className="flex items-center justify-end gap-1">
           <span
-            className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusDot[status]}`}
+            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+              status === 'idle' && emptyQty ? 'bg-amber-400' : statusDot[status]
+            }`}
             title={
               status === 'error'
                 ? errorText
@@ -365,15 +439,41 @@ function RowEditor({ row, onSaved, onDeleted, drag }: RowEditorProps): JSX.Eleme
                   ? '保存中…'
                   : status === 'dirty'
                     ? '还没保存'
-                    : ''
+                    : emptyQty
+                      ? '单台数量还没填'
+                      : ''
             }
           />
           <button
             type="button"
             tabIndex={-1}
-            title="删除这一行（可撤销）"
-            className="text-[11px] text-slate-300 opacity-0 hover:text-red-500 group-hover:opacity-100"
+            title="复制这一行（改个规格就是新行）"
+            className="text-[11px] text-slate-300 opacity-0 hover:text-brand group-hover:opacity-100"
+            onClick={() => onCopy?.(row)}
+          >
+            复制
+          </button>
+          <button
+            type="button"
+            tabIndex={-1}
+            title={confirmDelete ? '再点一次就删掉这一行（还能撤销）' : '删除这一行（可撤销）'}
+            className={`text-[11px] ${
+              confirmDelete
+                ? 'font-medium text-red-500'
+                : 'text-slate-300 opacity-0 hover:text-red-500 group-hover:opacity-100'
+            }`}
             onClick={() => {
+              if (!confirmDelete) {
+                setConfirmDelete(true)
+                if (confirmTimerRef.current !== null) window.clearTimeout(confirmTimerRef.current)
+                confirmTimerRef.current = window.setTimeout(() => setConfirmDelete(false), 2000)
+                return
+              }
+              if (confirmTimerRef.current !== null) {
+                window.clearTimeout(confirmTimerRef.current)
+                confirmTimerRef.current = null
+              }
+              setConfirmDelete(false)
               deletingRef.current = true
               clearTimer()
               void onDeleted(row).then((done) => {
@@ -381,7 +481,7 @@ function RowEditor({ row, onSaved, onDeleted, drag }: RowEditorProps): JSX.Eleme
               })
             }}
           >
-            删
+            {confirmDelete ? '确认删？' : '删'}
           </button>
         </div>
       </div>
@@ -395,17 +495,49 @@ function RowEditor({ row, onSaved, onDeleted, drag }: RowEditorProps): JSX.Eleme
 interface AddRowProps {
   towerModel: string
   onAdded: (row: Material) => void
+  /** 本卡已有规格，用来在保存前就拦住完全重复的行 */
+  existingSpecs?: string[]
+  /** 分组里加行：分类直接带好 */
+  defaultCategory?: string
+  defaultUnit?: string
+  /** 分组末尾的小按钮样式 */
+  compact?: boolean
+  /** 分组里直接展开，不要先显示折叠按钮 */
+  initialOpen?: boolean
+  onClose?: () => void
 }
 
-/** 卡片底部新增一行：点保存才真正入库 */
-function AddRow({ towerModel, onAdded }: AddRowProps): JSX.Element {
-  const [open, setOpen] = useState(false)
-  const [category, setCategory] = useState<string>('板件')
+/** 卡片里新增一行：点保存才真正入库 */
+function AddRow({
+  towerModel,
+  onAdded,
+  existingSpecs = [],
+  defaultCategory,
+  defaultUnit,
+  compact = false,
+  initialOpen = false,
+  onClose
+}: AddRowProps): JSX.Element {
+  const startCategory = defaultCategory ?? '板件'
+  const [open, setOpen] = useState(initialOpen)
+  const [category, setCategory] = useState<string>(startCategory)
   const [spec, setSpec] = useState('')
-  const [unit, setUnit] = useState('张')
+  const [unit, setUnit] = useState(defaultUnit || unitOfCategory(startCategory) || '张')
   const [qty, setQty] = useState('1')
   const [note, setNote] = useState('')
   const [saving, setSaving] = useState(false)
+  const specRef = useRef<HTMLInputElement | null>(null)
+
+  const specKeyValue = searchKey(spec)
+  const duplicate = specKeyValue !== '' && existingSpecs.some((item) => searchKey(item) === specKeyValue)
+
+  const submitOnEnter = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
+    if (event.nativeEvent.isComposing) return
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      void save()
+    }
+  }
 
   const save = async (): Promise<void> => {
     const nextCategory = category.trim()
@@ -416,6 +548,10 @@ function AddRow({ towerModel, onAdded }: AddRowProps): JSX.Element {
     const nextSpec = spec.trim()
     if (!nextSpec) {
       toastError('先填规格')
+      return
+    }
+    if (existingSpecs.some((item) => searchKey(item) === searchKey(nextSpec))) {
+      toastError('本卡已有这个规格，换个规格再存')
       return
     }
     const nextQty = qty.trim() === '' ? null : Number(qty.trim())
@@ -449,6 +585,7 @@ function AddRow({ towerModel, onAdded }: AddRowProps): JSX.Element {
       setSpec('')
       setQty('1')
       setNote('')
+      window.setTimeout(() => specRef.current?.focus(), 0)
     } finally {
       setSaving(false)
     }
@@ -458,16 +595,20 @@ function AddRow({ towerModel, onAdded }: AddRowProps): JSX.Element {
     return (
       <button
         type="button"
-        className="mt-1 w-full rounded border border-dashed border-line py-1 text-[12px] text-slate-400 hover:border-brand hover:text-brand"
+        className={
+          compact
+            ? 'ml-auto rounded px-1.5 py-0.5 text-[10px] text-slate-400 hover:bg-brand-50 hover:text-brand'
+            : 'mt-1 w-full rounded border border-dashed border-line py-1 text-[12px] text-slate-400 hover:border-brand hover:text-brand'
+        }
         onClick={() => setOpen(true)}
       >
-        + 添加一行
+        {compact ? '＋ 再加一行' : '+ 添加一行'}
       </button>
     )
   }
 
   return (
-    <div className="mt-1 rounded border border-line bg-slate-50 p-1.5">
+    <div className={`${compact ? 'mt-1 w-full' : 'mt-1'} rounded border border-line bg-slate-50 p-1.5`}>
       <div className={`grid ${ROW_GRID} items-center gap-1`}>
         <input
           value={category}
@@ -475,27 +616,27 @@ function AddRow({ towerModel, onAdded }: AddRowProps): JSX.Element {
           className={cellInput}
           placeholder="分类"
           onChange={(event) => setCategory(event.target.value)}
+          onKeyDown={submitOnEnter}
           onBlur={() => {
             const fixed = unitOfCategory(category.trim())
             if (fixed) setUnit(fixed)
           }}
         />
         <input
+          ref={specRef}
           autoFocus
           value={spec}
-          className={cellInput}
+          className={`${cellInput} ${duplicate ? '!border-red-400 !bg-red-50/40' : ''}`}
           placeholder="规格，如 3000*1250*1.8"
           onChange={(event) => setSpec(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return
-            if (event.key === 'Enter') void save()
-          }}
+          onKeyDown={submitOnEnter}
         />
         <input
           value={qty}
           inputMode="decimal"
           className={`${cellInput} text-right`}
           onChange={(event) => setQty(event.target.value)}
+          onKeyDown={submitOnEnter}
         />
         <input
           value={unit}
@@ -503,33 +644,219 @@ function AddRow({ towerModel, onAdded }: AddRowProps): JSX.Element {
           className={cellInput}
           placeholder="单位"
           onChange={(event) => setUnit(event.target.value)}
+          onKeyDown={submitOnEnter}
         />
         <input
           value={note}
           className={cellInput}
           placeholder="备注"
           onChange={(event) => setNote(event.target.value)}
+          onKeyDown={submitOnEnter}
         />
       </div>
       <div className="mt-1 flex items-center justify-end gap-2">
         <button
           type="button"
           className="rounded px-2 py-0.5 text-[12px] text-slate-500 hover:bg-white"
-          onClick={() => setOpen(false)}
+          onClick={() => {
+            if (onClose) onClose()
+            else setOpen(false)
+          }}
         >
           取消
         </button>
         <button
           type="button"
-          disabled={saving}
-          className="rounded bg-brand px-2.5 py-0.5 text-[12px] text-white disabled:opacity-60"
+          disabled={saving || duplicate}
+          className="rounded bg-brand px-2.5 py-0.5 text-[12px] text-white disabled:cursor-not-allowed disabled:opacity-60"
           onClick={() => void save()}
         >
           {saving ? '保存中…' : '保存'}
         </button>
       </div>
-      <p className="mt-1 text-[11px] text-slate-400">分类可以直接输入新名字，输一次以后就出现在下拉候选里。</p>
+      {duplicate ? (
+        <p className="mt-1 text-[11px] text-red-500">本卡已经有这个规格，换个规格再保存。</p>
+      ) : (
+        <p className="mt-1 text-[11px] text-slate-400">
+          分类可以直接输入新名字，输一次以后就出现在下拉候选里；任一格按 Enter 都能保存。
+        </p>
+      )}
     </div>
+  )
+}
+
+interface DuplicateRowProps {
+  source: Material | null
+  /** 本卡已有规格，和分组加行同一套查重口径 */
+  existingSpecs: string[]
+  onClose: () => void
+  onAdded: (row: Material) => void
+}
+
+/** 复制一行：分类/单位/数量/备注原样带过来，规格改成不一样的再存 */
+function DuplicateRowModal({ source, existingSpecs, onClose, onAdded }: DuplicateRowProps): JSX.Element {
+  const [category, setCategory] = useState('')
+  const [spec, setSpec] = useState('')
+  const [unit, setUnit] = useState('')
+  const [qty, setQty] = useState('')
+  const [note, setNote] = useState('')
+  const [saving, setSaving] = useState(false)
+  const specRef = useRef<HTMLInputElement | null>(null)
+
+  const specKeyValue = searchKey(spec)
+  const duplicate =
+    specKeyValue !== '' && existingSpecs.some((item) => searchKey(item) === specKeyValue)
+
+  useEffect(() => {
+    if (!source) return
+    setCategory(source.category)
+    setSpec(source.spec)
+    setUnit(source.unit)
+    setQty(source.qtyPerTower === null ? '' : String(source.qtyPerTower))
+    setNote(source.note ?? '')
+    setSaving(false)
+    // 等弹窗挂完再聚焦，直接把旧规格整段选中，敲一下就是新规格
+    window.setTimeout(() => {
+      specRef.current?.focus()
+      specRef.current?.select()
+    }, 0)
+  }, [source])
+
+  const submitOnEnter = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
+    if (event.nativeEvent.isComposing) return
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      void save()
+    }
+  }
+
+  const save = async (): Promise<void> => {
+    if (!source) return
+    const nextCategory = category.trim()
+    const nextSpec = spec.trim()
+    if (!nextCategory || !nextSpec) {
+      toastError(!nextCategory ? '分类不能为空' : '规格不能为空')
+      return
+    }
+    if (existingSpecs.some((item) => searchKey(item) === searchKey(nextSpec))) {
+      toastError('本卡已有这个规格，换个规格再存')
+      return
+    }
+    const nextQty = qty.trim() === '' ? null : Number(qty.trim())
+    if (nextQty !== null && (!Number.isFinite(nextQty) || nextQty < 0)) {
+      toastError('单台数量要填 0 或正数')
+      return
+    }
+    const nextUnit = unit.trim() || unitOfCategory(nextCategory) || '件'
+    const qtyIssue = qtyProblem(nextUnit, nextQty)
+    if (qtyIssue) {
+      toastError(qtyIssue)
+      return
+    }
+    setSaving(true)
+    try {
+      const result = await window.api.material.upsert({
+        category: nextCategory,
+        towerModel: source.towerModel,
+        spec: nextSpec,
+        unit: nextUnit,
+        qtyPerTower: nextQty,
+        name: `${nextCategory} ${nextSpec}`,
+        note: note.trim(),
+        strict: true
+      })
+      if (!result.ok) {
+        toastError(result.error)
+        return
+      }
+      onAdded(result.data)
+      toastSuccess(`已复制到 ${result.data.category} ${result.data.spec}`)
+      onClose()
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Modal
+      open={source !== null}
+      title={`复制一行 · ${source?.towerModel ?? ''}`}
+      width={520}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose}>
+            取消
+          </button>
+          <button type="button" disabled={saving || duplicate} className="btn-primary" onClick={() => void save()}>
+            {saving ? '保存中…' : '保存这一行'}
+          </button>
+        </>
+      }
+    >
+      <div className="grid grid-cols-2 gap-2">
+        <label className="block text-[12px] text-slate-500">
+          分类
+          <input
+            value={category}
+            list="tower-category-options"
+            className="mt-1 w-full rounded border border-line px-2.5 py-1.5 text-[12px] outline-none focus:border-brand"
+            onChange={(event) => setCategory(event.target.value)}
+            onKeyDown={submitOnEnter}
+            onBlur={() => {
+              const fixed = unitOfCategory(category.trim())
+              if (fixed) setUnit(fixed)
+            }}
+          />
+        </label>
+        <label className="block text-[12px] text-slate-500">
+          规格
+          <input
+            ref={specRef}
+            value={spec}
+            className={`mt-1 w-full rounded border px-2.5 py-1.5 text-[12px] outline-none focus:border-brand ${
+              duplicate ? '!border-red-400 !bg-red-50/40' : 'border-line'
+            }`}
+            onChange={(event) => setSpec(event.target.value)}
+            onKeyDown={submitOnEnter}
+          />
+        </label>
+        <label className="block text-[12px] text-slate-500">
+          单台数量
+          <input
+            value={qty}
+            inputMode="decimal"
+            className="mt-1 w-full rounded border border-line px-2.5 py-1.5 text-right text-[12px] outline-none focus:border-brand"
+            onChange={(event) => setQty(event.target.value)}
+            onKeyDown={submitOnEnter}
+          />
+        </label>
+        <label className="block text-[12px] text-slate-500">
+          单位
+          <input
+            value={unit}
+            list="tower-unit-options"
+            className="mt-1 w-full rounded border border-line px-2.5 py-1.5 text-[12px] outline-none focus:border-brand"
+            onChange={(event) => setUnit(event.target.value)}
+            onKeyDown={submitOnEnter}
+          />
+        </label>
+      </div>
+      <label className="mt-2 block text-[12px] text-slate-500">
+        备注
+        <input
+          value={note}
+          className="mt-1 w-full rounded border border-line px-2.5 py-1.5 text-[12px] outline-none focus:border-brand"
+          onChange={(event) => setNote(event.target.value)}
+          onKeyDown={submitOnEnter}
+        />
+      </label>
+      {duplicate ? (
+        <p className="mt-2 text-[11px] text-red-500">本卡已经有这个规格，改一下再保存。</p>
+      ) : (
+        <p className="mt-2 text-[11px] text-slate-400">规格改一下再保存；任一格按 Enter 都能存。</p>
+      )}
+    </Modal>
   )
 }
 
@@ -549,16 +876,41 @@ export default function TowerCards(): JSX.Element {
   const [recycleOpen, setRecycleOpen] = useState(false)
   const [deletedCards, setDeletedCards] = useState<MaterialCardDeleted[]>([])
   const [purgeConfirmId, setPurgeConfirmId] = useState<string | null>(null)
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+  /** 上次导出没写成的文件，点「看明细」才展开 */
+  const [failedExports, setFailedExports] = useState<{ file: string; reason: string }[]>([])
+  const [failedOpen, setFailedOpen] = useState(false)
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => readCollapsed())
+  const [cardMenu, setCardMenu] = useState<string | null>(null)
+  const [summaryCard, setSummaryCard] = useState<string | null>(null)
+  const [categoryUndo, setCategoryUndo] = useState<{
+    cardId: string
+    towerModel: string
+    previous: string[]
+  } | null>(null)
+  const [columnCount, setColumnCount] = useState<number>(() =>
+    typeof window === 'undefined' ? 2 : window.innerWidth >= 1536 ? 3 : window.innerWidth >= 1024 ? 2 : 1
+  )
+  const [missingScope, setMissingScope] = useState<Set<string>>(new Set())
+  const [hitScope, setHitScope] = useState<Set<string>>(new Set())
+  /** 卡头「缺 N 项」只筛这一张卡；顶部按钮仍是全页 */
+  const [missingCardId, setMissingCardId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [exportDir, setExportDir] = useState('')
-  const [transfer, setTransfer] = useState<'all' | 'import' | 'dir' | null>(null)
+  const [transfer, setTransfer] = useState<'all' | 'visible' | 'import' | 'dir' | null>(null)
   const [exportingModel, setExportingModel] = useState<string | null>(null)
   const [exportProgress, setExportProgress] = useState<MaterialExportProgress | null>(null)
+  const [visibleProgress, setVisibleProgress] = useState<{ done: number; total: number } | null>(null)
   const [undoRow, setUndoRow] = useState<{ row: Material; towerModel: string } | null>(null)
+  const [undoingDelete, setUndoingDelete] = useState(false)
   const undoRowRef = useRef<Material | null>(null)
   const [dragCategory, setDragCategory] = useState<{ cardId: string; category: string } | null>(null)
   const [overRow, setOverRow] = useState<{ cardId: string; category: string; after: boolean } | null>(null)
+  const [hitsOnly, setHitsOnly] = useState(false)
+  const [missingOnly, setMissingOnly] = useState(false)
+  const [inlineAdd, setInlineAdd] = useState<{ cardId: string; category: string } | null>(null)
+  const [copyRow, setCopyRow] = useState<Material | null>(null)
+  /** 新建/复制/改名/恢复后滚过去并闪一下，不然新卡可能落在榜单最下面 */
+  const [focusCardId, setFocusCardId] = useState<string | null>(null)
 
   const reload = async (): Promise<void> => {
     const [cardResult, materialResult] = await Promise.all([
@@ -602,6 +954,13 @@ export default function TowerCards(): JSX.Element {
     })()
   }, [])
 
+  // 回收站的「彻底删除」点一次只是变成确认，3 秒不再点就自动复位，免得一直挂在那儿
+  useEffect(() => {
+    if (purgeConfirmId === null) return
+    const timer = window.setTimeout(() => setPurgeConfirmId(null), 3000)
+    return () => window.clearTimeout(timer)
+  }, [purgeConfirmId])
+
   // 全部导出时主进程逐卡推进度，这里只负责显示
   useEffect(() => {
     const off = window.api.material.onExportProgress((progress) => {
@@ -612,6 +971,52 @@ export default function TowerCards(): JSX.Element {
 
   // 关窗前的落库由根组件统一处理（@renderer/App），这里不再重复注册
 
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...collapsed]))
+    } catch {
+      // 本地存储不可用就只维持本次会话
+    }
+  }, [collapsed])
+
+  useEffect(() => {
+    const updateColumns = (): void => {
+      setColumnCount(window.innerWidth >= 1536 ? 3 : window.innerWidth >= 1024 ? 2 : 1)
+    }
+    updateColumns()
+    window.addEventListener('resize', updateColumns)
+    return () => window.removeEventListener('resize', updateColumns)
+  }, [])
+
+  // 卡头“更多”和单位明细都靠点击空白 / Esc 收起
+  useEffect(() => {
+    if (cardMenu === null && summaryCard === null) return
+    const close = (event: MouseEvent): void => {
+      if (!(event.target instanceof Element)) return
+      if (event.target.closest('[data-card-menu], [data-summary-card]')) return
+      setCardMenu(null)
+      setSummaryCard(null)
+    }
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        setCardMenu(null)
+        setSummaryCard(null)
+      }
+    }
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [cardMenu, summaryCard])
+
+  useEffect(() => {
+    if (categoryUndo === null) return
+    const timer = window.setTimeout(() => setCategoryUndo(null), 10000)
+    return () => window.clearTimeout(timer)
+  }, [categoryUndo])
+
   const rowsOf = useMemo(() => {
     const map = new Map<string, Material[]>()
     for (const row of materials) {
@@ -619,6 +1024,33 @@ export default function TowerCards(): JSX.Element {
     }
     return map
   }, [materials])
+
+  // 卡级「缺 N 项」筛完、数量补齐后按钮就没了，得自动退出，不然会卡在只剩一行
+  useEffect(() => {
+    if (missingCardId === null) return
+    const card = cards.find((item) => item.id === missingCardId)
+    if (!card) {
+      setMissingCardId(null)
+      return
+    }
+    const rows = rowsOf.get(card.towerModel) ?? []
+    if (!rows.some((row) => row.qtyPerTower === null)) setMissingCardId(null)
+  }, [missingCardId, cards, rowsOf])
+
+  // 新卡落地后滚到它身上并高亮两秒，省得自己在长榜单里找
+  useEffect(() => {
+    if (focusCardId === null) return
+    const scrollTimer = window.setTimeout(() => {
+      document
+        .querySelector(`[data-card-id="${focusCardId}"]`)
+        ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    }, 120)
+    const clearTimer = window.setTimeout(() => setFocusCardId(null), 2400)
+    return () => {
+      window.clearTimeout(scrollTimer)
+      window.clearTimeout(clearTimer)
+    }
+  }, [focusCardId])
 
   /** 分类候选：模板 13 类 + 库里已经用过的自定义分类 */
   const categoryOptions = useMemo(() => {
@@ -650,26 +1082,125 @@ export default function TowerCards(): JSX.Element {
       return
     }
     setCards((prev) => prev.map((item) => (item.id === card.id ? result.data : item)))
+    setCategoryUndo({ cardId: card.id, towerModel: card.towerModel, previous: [...card.categoryOrder] })
   }
 
-  const visibleCards = useMemo(() => {
-    const kw = keyword.trim().toLowerCase()
-    return cards.filter((card) => {
-      if (kind === 'closed' && card.kind !== 'closed') return false
-      if (kind === 'open' && card.kind !== 'open') return false
-      if (!kw) return true
-      if (card.towerModel.toLowerCase().includes(kw)) return true
-      const rows = rowsOf.get(card.towerModel) ?? []
-      return rows.some(
-        (row) =>
-          row.spec.toLowerCase().includes(kw) ||
-          row.category.toLowerCase().includes(kw) ||
-          (row.note ?? '').toLowerCase().includes(kw)
-      )
-    })
-  }, [cards, kind, keyword, rowsOf])
+  const undoCategoryOrder = async (): Promise<void> => {
+    if (categoryUndo === null) return
+    const result = await window.api.material.setCardCategoryOrder(
+      categoryUndo.cardId,
+      categoryUndo.previous
+    )
+    if (!result.ok) {
+      toastError(result.error)
+      return
+    }
+    setCards((prev) => prev.map((item) => (item.id === categoryUndo.cardId ? result.data : item)))
+    setCategoryUndo(null)
+    toastSuccess('分类顺序已撤销')
+  }
 
-  const filtered = keyword.trim() !== '' || kind !== 'all'
+  const resetCategoryOrder = async (card: MaterialCard): Promise<void> => {
+    if (card.categoryOrder.length === 0) return
+    const result = await window.api.material.setCardCategoryOrder(card.id, [])
+    if (!result.ok) {
+      toastError(result.error)
+      return
+    }
+    setCards((prev) => prev.map((item) => (item.id === card.id ? result.data : item)))
+    setCategoryUndo({ cardId: card.id, towerModel: card.towerModel, previous: [...card.categoryOrder] })
+    setCardMenu(null)
+    toastSuccess(`${card.towerModel} 分类顺序已恢复默认`)
+  }
+
+  const toggleMissing = (): void => {
+    setMissingCardId(null)
+    if (missingOnly) {
+      setMissingOnly(false)
+      return
+    }
+    setMissingScope(new Set(materials.filter((row) => row.qtyPerTower === null).map((row) => row.id)))
+    setMissingOnly(true)
+  }
+
+  /** 卡头「缺 N 项」：只筛这一张卡，其他卡不动 */
+  const toggleCardMissing = (cardId: string): void => {
+    if (missingCardId === cardId) {
+      setMissingCardId(null)
+      return
+    }
+    setMissingOnly(false)
+    setMissingScope(new Set(materials.filter((row) => row.qtyPerTower === null).map((row) => row.id)))
+    setMissingCardId(cardId)
+  }
+
+  const buildHitScope = (kw: string): Set<string> => {
+    const modelHits = cards
+      .filter((card) => searchKey(card.towerModel).includes(kw))
+      .map((card) => card.towerModel)
+    const ids = new Set<string>()
+    for (const row of materials) {
+      if (rowHit(row, kw) || modelHits.includes(row.towerModel)) ids.add(row.id)
+    }
+    return ids
+  }
+
+  const toggleHitsOnly = (): void => {
+    if (hitsOnly) {
+      setHitsOnly(false)
+      return
+    }
+    const kw = searchKey(keyword)
+    if (!kw) return
+    setHitScope(buildHitScope(kw))
+    setHitsOnly(true)
+  }
+
+  const clearSearch = (): void => {
+    setKeyword('')
+    setHitsOnly(false)
+    setHitScope(new Set())
+  }
+
+  /** 新建/复制/改名/恢复后：先撤掉所有筛选，保证新卡一定看得见，再滚过去 */
+  const revealCard = (id: string): void => {
+    clearSearch()
+    setKind('all')
+    setMissingOnly(false)
+    setMissingCardId(null)
+    setMissingScope(new Set())
+    setFocusCardId(id)
+  }
+
+  const kwKey = searchKey(keyword)
+
+  const visibleCards = useMemo(() => {
+    return cards.filter((card) => {
+      // 和卡头显示同一口径：老卡 kind 为空时按型号兜底，不然会「显示闭式却筛不出来」
+      const cardKind = kindOf(card)
+      if (kind === 'closed' && cardKind !== 'closed') return false
+      if (kind === 'open' && cardKind !== 'open') return false
+      const rows = rowsOf.get(card.towerModel) ?? []
+      if (missingOnly && !rows.some((row) => missingScope.has(row.id))) return false
+      if (!kwKey) return true
+      if (searchKey(card.towerModel).includes(kwKey)) return true
+      if (hitsOnly) return rows.some((row) => hitScope.has(row.id))
+      return rows.some((row) => rowHit(row, kwKey))
+    })
+  }, [cards, kind, kwKey, rowsOf, missingOnly, missingScope, hitsOnly, hitScope])
+
+  const missingTotal = useMemo(
+    () => materials.filter((row) => row.qtyPerTower === null).length,
+    [materials]
+  )
+
+  const filtered = keyword.trim() !== '' || kind !== 'all' || missingOnly || missingCardId !== null
+
+  /** 行数变了就把卡片项数拉新，复制/删除弹窗里显示的才是真数 */
+  const refreshCards = async (): Promise<void> => {
+    const result = await window.api.material.cards()
+    if (result.ok) setCards(result.data)
+  }
 
   const handleSaved = (next: Material): void => {
     setMaterials((prev) => prev.map((row) => (row.id === next.id ? next : row)))
@@ -677,9 +1208,7 @@ export default function TowerCards(): JSX.Element {
 
   const handleAdded = (next: Material): void => {
     setMaterials((prev) => [...prev, next])
-    void window.api.material.cards().then((result) => {
-      if (result.ok) setCards(result.data)
-    })
+    void refreshCards()
   }
 
   const handleDeleted = async (row: Material): Promise<boolean> => {
@@ -697,29 +1226,37 @@ export default function TowerCards(): JSX.Element {
         setUndoRow(null)
       }
     }, 10000)
+    await refreshCards()
     return true
   }
 
   const undoDelete = async (): Promise<void> => {
     const row = undoRowRef.current
-    if (!row) return
-    undoRowRef.current = null
-    setUndoRow(null)
-    const result = await window.api.material.upsert({
-      category: row.category,
-      towerModel: row.towerModel,
-      spec: row.spec,
-      unit: row.unit,
-      qtyPerTower: row.qtyPerTower,
-      note: row.note ?? undefined,
-      strict: true
-    })
-    if (!result.ok) {
-      toastError(result.error)
-      return
+    if (!row || undoingDelete) return
+    setUndoingDelete(true)
+    try {
+      const result = await window.api.material.upsert({
+        category: row.category,
+        towerModel: row.towerModel,
+        spec: row.spec,
+        unit: row.unit,
+        qtyPerTower: row.qtyPerTower,
+        note: row.note ?? undefined,
+        strict: true
+      })
+      // 失败就保留浮条，别把唯一的撤销入口收掉
+      if (!result.ok) {
+        toastError(result.error)
+        return
+      }
+      undoRowRef.current = null
+      setUndoRow(null)
+      setMaterials((prev) => [...prev, result.data])
+      await refreshCards()
+      toastSuccess('已撤销删除')
+    } finally {
+      setUndoingDelete(false)
     }
-    setMaterials((prev) => [...prev, result.data])
-    toastSuccess('已撤销删除')
   }
 
   const createCard = async (): Promise<void> => {
@@ -742,6 +1279,7 @@ export default function TowerCards(): JSX.Element {
       setCreateOpen(false)
       setNewModel('')
       await reload()
+      revealCard(result.data.id)
       toastSuccess(`已建卡 ${model}`)
     } finally {
       setBusy(false)
@@ -759,6 +1297,7 @@ export default function TowerCards(): JSX.Element {
       }
       setCopyFrom(null)
       await reload()
+      revealCard(result.data.id)
       toastSuccess(`已复制成 ${copyTo.trim()}`)
     } finally {
       setBusy(false)
@@ -800,6 +1339,7 @@ export default function TowerCards(): JSX.Element {
       }
       setRenameTarget(null)
       await reload()
+      revealCard(result.data.id)
       toastSuccess(`已改名成 ${next}`)
     } finally {
       setBusy(false)
@@ -828,6 +1368,8 @@ export default function TowerCards(): JSX.Element {
       const list = await window.api.material.deletedCards()
       if (list.ok) setDeletedCards(list.data)
       await reload()
+      setRecycleOpen(false)
+      revealCard(item.id)
       toastSuccess(`已恢复「${item.towerModel}」`)
     } finally {
       setBusy(false)
@@ -883,10 +1425,16 @@ export default function TowerCards(): JSX.Element {
     })
   }
 
-  const collapseAll = async (): Promise<void> => {
+  const setAllCollapsed = async (expand: boolean): Promise<void> => {
     await flushAllRows()
-    if (collapsed.size >= visibleCards.length) setCollapsed(new Set())
-    else setCollapsed(new Set(visibleCards.map((card) => card.id)))
+    setCollapsed((prev) => {
+      const next = new Set(prev)
+      for (const card of visibleCards) {
+        if (expand) next.delete(card.id)
+        else next.add(card.id)
+      }
+      return next
+    })
   }
 
   /** 单张卡导出成一个 Excel：先把在编辑的行全部落库，再写文件 */
@@ -919,6 +1467,8 @@ export default function TowerCards(): JSX.Element {
       setExportDir(result.data.dir)
       toastSuccess(`已导出 ${result.data.files.length} 张卡，共 ${result.data.rows} 行到 ${result.data.dir}`)
       if (result.data.failed.length > 0) {
+        setFailedExports(result.data.failed)
+        setFailedOpen(false)
         const first = result.data.failed[0]
         toastError(
           `${result.data.failed.length} 个文件没写成：${result.data.failed
@@ -926,6 +1476,9 @@ export default function TowerCards(): JSX.Element {
             .map((item) => item.file)
             .join('、')}${first?.reason ? `（${first.reason}）` : ''}`
         )
+      } else {
+        setFailedExports([])
+        setFailedOpen(false)
       }
     } finally {
       setExportProgress(null)
@@ -977,8 +1530,76 @@ export default function TowerCards(): JSX.Element {
     }
   }
 
+  const openExportDir = async (): Promise<void> => {
+    if (!exportDir) return
+    const result = await window.api.app.openPath(exportDir)
+    if (!result.ok) toastError(result.error)
+  }
+
+  /** 有筛选时只导出当前看得见的卡，避免「只想导 2 张却写了 16 个文件」 */
+  const exportVisible = async (): Promise<void> => {
+    const targets = [...visibleCards]
+    if (targets.length === 0) return
+    setTransfer('visible')
+    setVisibleProgress({ done: 0, total: targets.length })
+    try {
+      await flushAllRows()
+      let rows = 0
+      const failed: string[] = []
+      for (const [index, card] of targets.entries()) {
+        setExportingModel(card.towerModel)
+        const result = await window.api.material.exportCard(card.towerModel)
+        if (result.ok) {
+          rows += result.data.rows
+          setExportDir(result.data.dir)
+        } else {
+          failed.push(card.towerModel)
+        }
+        setVisibleProgress({ done: index + 1, total: targets.length })
+      }
+      const okCount = targets.length - failed.length
+      if (okCount > 0) toastSuccess(`已导出当前 ${okCount} 张卡，共 ${rows} 行`)
+      if (failed.length > 0) {
+        setFailedExports(failed.map((model) => ({ file: `${model}.xlsx`, reason: '这一张没写成，文件可能被占用' })))
+        setFailedOpen(false)
+        toastError(`${failed.length} 张卡没导成：${failed.slice(0, 3).join('、')}`)
+      } else {
+        setFailedExports([])
+        setFailedOpen(false)
+      }
+    } finally {
+      setVisibleProgress(null)
+      setExportingModel(null)
+      setTransfer(null)
+    }
+  }
+
+  const exportLabel = exportDir.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || exportDir
+  const effectiveColumns = Math.min(columnCount, Math.max(visibleCards.length, 1))
+
+  /** 按估算行数把卡放进当前最矮的一列，长短卡混排时两列不会一高一低 */
+  const cardColumns = useMemo(() => {
+    const columns: { height: number; cards: MaterialCard[] }[] = Array.from(
+      { length: effectiveColumns },
+      () => ({ height: 0, cards: [] as MaterialCard[] })
+    )
+    for (const card of visibleCards) {
+      const rows = rowsOf.get(card.towerModel) ?? []
+      const folded = collapsed.has(card.id) && kwKey === '' && !missingOnly && missingCardId === null
+      const groups = new Set(rows.map((row) => row.category)).size
+      const estimate = folded ? 3 : rows.length + groups + 4
+      let target = columns[0]
+      for (const column of columns) {
+        if (column.height < target.height) target = column
+      }
+      target.cards.push(card)
+      target.height += estimate
+    }
+    return columns.map((column) => column.cards)
+  }, [visibleCards, effectiveColumns, rowsOf, collapsed, kwKey, missingOnly, missingCardId])
+
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex min-h-full flex-col">
       <datalist id="tower-unit-options">
         {UNIT_OPTIONS.map((item) => (
           <option key={item} value={item} />
@@ -990,21 +1611,51 @@ export default function TowerCards(): JSX.Element {
         ))}
       </datalist>
 
-      <div className="mb-2 flex flex-wrap items-center gap-2">
+      <div className="relative z-30 mb-2 flex flex-wrap items-center gap-2">
         <div className="page-title">单台用料</div>
         <span className="text-[12px] text-slate-400">
           一个塔型一张卡，只填这套塔单台要用的量；生成采购清单时按台数自动乘
         </span>
-        <span className="ml-auto text-[12px] text-slate-400">共 {cards.length} 张卡</span>
+        <span className="ml-auto flex items-center gap-1.5 text-[12px] text-slate-400">
+          {filtered ? `共 ${cards.length} 张 · 匹配 ${visibleCards.length} 张` : `共 ${cards.length} 张卡`}
+          <span className="text-slate-300">·</span>
+          <span>{materials.length} 项</span>
+          <button
+            type="button"
+            disabled={missingTotal === 0 && !missingOnly}
+            className={`rounded-full border px-1.5 py-[1px] text-[11px] transition-colors ${
+              missingOnly
+                ? 'border-amber-300 bg-amber-50 text-amber-700'
+                : missingTotal > 0
+                  ? 'border-line bg-white text-slate-500 hover:border-amber-300 hover:text-amber-700'
+                  : 'border-line bg-white text-slate-400 opacity-60'
+            }`}
+            title={missingTotal > 0 ? '点一下只看缺数量的行' : '所有行都填了数量'}
+            onClick={toggleMissing}
+          >
+            {missingOnly ? '退出缺数量' : `缺 ${missingTotal}`}
+          </button>
+        </span>
         <button type="button" className="btn" disabled={transfer !== null} onClick={() => void importFiles()}>
           {transfer === 'import' ? '导入中…' : '导入 Excel'}
         </button>
-        <button type="button" className="btn" disabled={transfer !== null} onClick={() => void exportAll()}>
+        <button
+          type="button"
+          className="btn"
+          disabled={transfer !== null || (filtered && visibleCards.length === 0)}
+          onClick={() => void (filtered ? exportVisible() : exportAll())}
+        >
           {transfer === 'all'
             ? exportProgress
               ? `导出中 ${exportProgress.done}/${exportProgress.total}`
               : '导出中…'
-            : '全部导出'}
+            : transfer === 'visible'
+              ? visibleProgress
+                ? `导出中 ${visibleProgress.done}/${visibleProgress.total}`
+                : '导出中…'
+              : filtered
+                ? `导出当前 ${visibleCards.length} 张`
+                : '全部导出'}
         </button>
         <button type="button" className="btn" onClick={() => void openRecycle()}>
           回收站
@@ -1014,73 +1665,202 @@ export default function TowerCards(): JSX.Element {
         </button>
       </div>
 
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        <input
-          value={keyword}
-          placeholder="搜塔型 / 规格 / 分类"
-          className="input h-8 w-[240px]"
-          onChange={(event) => setKeyword(event.target.value)}
-        />
-        <div className="flex overflow-hidden rounded-ctl border border-line bg-white text-[12px]">
-          {(
-            [
-              ['all', '全部'],
-              ['closed', '闭式'],
-              ['open', '开式']
-            ] as const
-          ).map(([value, label]) => (
+      {failedExports.length > 0 && (
+        <div className="mb-2 overflow-hidden rounded-ctl border border-amber-200 bg-amber-50/70 text-[12px] text-amber-800">
+          <div className="flex items-center gap-2 px-3 py-1.5">
+            <span className="truncate">上次导出有 {failedExports.length} 个文件没写成</span>
             <button
-              key={value}
               type="button"
-              className={`px-3 py-[7px] transition-colors ${
-                kind === value ? 'bg-brand text-white' : 'text-slate-600 hover:bg-brand-50 hover:text-brand'
-              }`}
-              onClick={() => setKind(value)}
+              className="shrink-0 text-amber-800 underline decoration-amber-300 decoration-dotted underline-offset-2 hover:text-amber-900"
+              onClick={() => setFailedOpen((prev) => !prev)}
             >
-              {label}
+              {failedOpen ? '收起' : '看明细'}
             </button>
-          ))}
+            <button
+              type="button"
+              className="ml-auto shrink-0 rounded px-1 text-[13px] leading-none text-amber-600 hover:bg-amber-100 hover:text-amber-800"
+              title="不看了，关掉这条"
+              onClick={() => {
+                setFailedExports([])
+                setFailedOpen(false)
+              }}
+            >
+              ×
+            </button>
+          </div>
+          {failedOpen && (
+            <ul className="max-h-[150px] overflow-auto border-t border-amber-200/70 px-3 py-1.5">
+              {failedExports.map((item) => (
+                <li key={item.file} className="flex gap-2 py-0.5">
+                  <span className="shrink-0 font-medium">{item.file}</span>
+                  <span className="min-w-0 truncate text-amber-700/80">{item.reason || '没给出原因'}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-        <span
-          className="max-w-[420px] truncate rounded bg-slate-100 px-2 py-1 text-[11px] text-slate-500"
-          title={exportDir}
-        >
-          保存到：{exportDir || '读取中…'}
-        </span>
-        <button
-          type="button"
-          className="text-[11px] text-slate-500 hover:text-brand"
-          disabled={transfer !== null}
-          onClick={() => void pickDir()}
-        >
-          {transfer === 'dir' ? '选择中…' : '改目录'}
-        </button>
-        {visibleCards.length > 0 && (
-          <button
-            type="button"
-            className="text-[11px] text-slate-500 hover:text-brand"
-            onClick={() => void collapseAll()}
-          >
-            {collapsed.size >= visibleCards.length ? '全部展开' : '全部折叠'}
-          </button>
-        )}
-        <span className="text-[11px] text-slate-400" title="每个分类第一行前的 ⠿ 可以按住拖动，整组会一起换位置">
-          行首 ⠿ 拖动可调分类顺序
-        </span>
+      )}
+
+      <div className="sticky top-0 z-20 -mx-1 mb-2 bg-[#f4f6f9]/95 px-1 pb-1 pt-1 backdrop-blur-sm before:pointer-events-none before:absolute before:-top-5 before:left-0 before:right-0 before:h-5 before:bg-[#f4f6f9] before:content-['']">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-[240px]">
+            <input
+              value={keyword}
+              placeholder="搜塔型 / 规格 / 分类"
+              className="input h-8 w-full pr-7"
+              onChange={(event) => {
+                const nextKeyword = event.target.value
+                setKeyword(nextKeyword)
+                if (!hitsOnly) return
+                const nextKw = searchKey(nextKeyword)
+                if (!nextKw) {
+                  setHitsOnly(false)
+                  setHitScope(new Set())
+                  return
+                }
+                setHitScope(buildHitScope(nextKw))
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.preventDefault()
+                  clearSearch()
+                }
+              }}
+            />
+            {keyword !== '' && (
+              <button
+                type="button"
+                aria-label="清空搜索"
+                className="absolute right-1 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-[13px] text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                onClick={clearSearch}
+              >
+                ×
+              </button>
+            )}
+          </div>
+          <div className="flex overflow-hidden rounded-ctl border border-line bg-white text-[12px]">
+            {(
+              [
+                ['all', '全部'],
+                ['closed', '闭式'],
+                ['open', '开式']
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                className={`px-3 py-[7px] transition-colors ${
+                  kind === value ? 'bg-brand text-white' : 'text-slate-600 hover:bg-brand-50 hover:text-brand'
+                }`}
+                onClick={() => setKind(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {keyword.trim() !== '' && (
+            <button
+              type="button"
+              className={`rounded-full border px-2 py-[3px] text-[11px] transition-colors ${
+                hitsOnly
+                  ? 'border-brand/30 bg-brand-50 text-brand'
+                  : 'border-line bg-white text-slate-500 hover:border-brand/40 hover:text-brand'
+              }`}
+              onClick={toggleHitsOnly}
+            >
+              {hitsOnly ? '显示全部行' : '只看命中行'}
+            </button>
+          )}
+          {(missingTotal > 0 || missingOnly) && (
+            <button
+              type="button"
+              className={`rounded-full border px-2 py-[3px] text-[11px] transition-colors ${
+                missingOnly
+                  ? 'border-amber-300 bg-amber-50 text-amber-700'
+                  : 'border-line bg-white text-slate-500 hover:border-amber-300 hover:text-amber-700'
+              }`}
+              onClick={toggleMissing}
+            >
+              {missingOnly ? '退出缺数量' : `缺数量 ${missingTotal}`}
+            </button>
+          )}
+          <div className="ml-auto flex items-center gap-1.5 text-[11px] text-slate-500">
+            <button
+              type="button"
+              className="flex max-w-[190px] items-center gap-1 truncate rounded bg-slate-100 px-2 py-1 hover:bg-slate-200/70 disabled:hover:bg-slate-100"
+              title={exportDir || '还没读到保存目录'}
+              disabled={!exportDir}
+              onClick={() => void openExportDir()}
+            >
+              <span className="shrink-0 text-slate-400">保存到</span>
+              <span className="truncate">{exportLabel || '读取中…'}</span>
+              <span className="shrink-0 text-slate-400">↗</span>
+            </button>
+            <button
+              type="button"
+              className="rounded px-1.5 py-0.5 text-slate-500 hover:bg-white hover:text-brand disabled:cursor-not-allowed disabled:opacity-40"
+              disabled={transfer !== null}
+              onClick={() => void pickDir()}
+            >
+              {transfer === 'dir' ? '选择中…' : '改目录'}
+            </button>
+          </div>
+        </div>
+        <div className="mt-1 flex flex-wrap items-center gap-3 text-[10px] text-slate-400">
+          <span title="每个分类第一行前的 ⠿ 可以按住拖动，整组会一起换位置">⠿ 按住分类首行可拖动排序</span>
+          {visibleCards.length > 0 && (
+            <>
+              <span className="h-px w-px" />
+              <button
+                type="button"
+                className="hover:text-brand disabled:cursor-not-allowed disabled:opacity-40"
+                disabled={visibleCards.every((card) => collapsed.has(card.id))}
+                onClick={() => void setAllCollapsed(false)}
+              >
+                全部收起
+              </button>
+              <button
+                type="button"
+                className="hover:text-brand disabled:cursor-not-allowed disabled:opacity-40"
+                disabled={visibleCards.every((card) => !collapsed.has(card.id))}
+                onClick={() => void setAllCollapsed(true)}
+              >
+                全部展开
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
-      {undoRow !== null && (
-        <div className="mb-2 flex items-center gap-2 rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[12px] text-amber-800">
-          <span className="truncate">
-            已删除 {undoRow.towerModel} · {undoRow.row.category} {undoRow.row.spec}
-          </span>
-          <button
-            type="button"
-            className="ml-auto shrink-0 rounded border border-amber-300 bg-white px-2 py-0.5 text-[11px] text-amber-800 hover:bg-amber-100"
-            onClick={() => void undoDelete()}
-          >
-            撤销
-          </button>
+      {(undoRow !== null || categoryUndo !== null) && (
+        <div className="pointer-events-none fixed bottom-4 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-[560px] -translate-x-1/2 flex-col gap-2">
+          {undoRow !== null && (
+            <div className="pointer-events-auto flex items-center gap-2 rounded-card border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-800 shadow-[0_8px_28px_rgba(15,23,42,0.16)]">
+              <span className="truncate">
+                已删除 {undoRow.towerModel} · {undoRow.row.category} {undoRow.row.spec}
+              </span>
+              <button
+                type="button"
+                disabled={undoingDelete}
+                className="ml-auto shrink-0 rounded border border-amber-300 bg-white px-2 py-0.5 text-[11px] text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                onClick={() => void undoDelete()}
+              >
+                {undoingDelete ? '撤销中…' : '撤销'}
+              </button>
+            </div>
+          )}
+          {categoryUndo !== null && (
+            <div className="pointer-events-auto flex items-center gap-2 rounded-card border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-800 shadow-[0_8px_28px_rgba(15,23,42,0.16)]">
+              <span className="truncate">已调整 {categoryUndo.towerModel} 的分类顺序</span>
+              <button
+                type="button"
+                className="ml-auto shrink-0 rounded border border-amber-300 bg-white px-2 py-0.5 text-[11px] text-amber-800 hover:bg-amber-100"
+                onClick={() => void undoCategoryOrder()}
+              >
+                撤销
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -1096,8 +1876,11 @@ export default function TowerCards(): JSX.Element {
                 type="button"
                 className="btn"
                 onClick={() => {
-                  setKeyword('')
+                  clearSearch()
                   setKind('all')
+                  setMissingOnly(false)
+                  setMissingCardId(null)
+                  setMissingScope(new Set())
                 }}
               >
                 清空搜索和筛选
@@ -1111,36 +1894,58 @@ export default function TowerCards(): JSX.Element {
           />
         )
       ) : (
-        <div className="grid items-start gap-3 lg:grid-cols-2 2xl:grid-cols-3">
-          {visibleCards.map((card) => {
+        <div
+          className={`flex items-start gap-3 ${
+            undoRow !== null || categoryUndo !== null ? 'pb-16' : ''
+          }`}
+        >
+          {cardColumns.map((columnCards, column) => (
+            <div key={column} className="flex min-w-0 flex-1 flex-col gap-3">
+              {columnCards.map((card) => {
             const rows = sortRows(rowsOf.get(card.towerModel) ?? [], card.categoryOrder)
-            const byUnit = new Map<string, number>()
-            let missing = 0
-            for (const row of rows) {
-              if (row.qtyPerTower === null) {
-                missing += 1
-                continue
-              }
-              const unit = row.unit || '件'
-              byUnit.set(unit, (byUnit.get(unit) ?? 0) + row.qtyPerTower)
-            }
-            const unitText = [...byUnit.entries()]
-              .map(([unit, total]) => `${unit} ${Number(total.toFixed(2))}`)
-              .join(' / ')
+            const kw = kwKey
+            const modelHit = kw !== '' && searchKey(card.towerModel).includes(kw)
+            const hitCount = modelHit ? rows.length : rows.filter((row) => rowHit(row, kw)).length
+            const { text: unitText, missing, unitCount } = unitSummary(rows)
             const summary = [
               `${rows.length} 项`,
-              unitText || '',
+              kw ? (modelHit ? '型号命中' : `${hitCount}/${rows.length} 命中`) : '',
+              unitCount > 1 ? `${unitCount} 种单位` : unitText
+            ]
+              .filter((item) => item !== '')
+              .join(' · ')
+            const summaryTip = [
+              `${rows.length} 项`,
+              unitText,
               missing > 0 ? `缺数量 ${missing} 项` : ''
             ]
               .filter((item) => item !== '')
               .join(' · ')
-            const folded = collapsed.has(card.id)
+            const missingActive = missingOnly || missingCardId === card.id
+            let displayRows = rows
+            if (missingActive) displayRows = displayRows.filter((row) => missingScope.has(row.id))
+            if (kw && hitsOnly && !modelHit) displayRows = displayRows.filter((row) => hitScope.has(row.id))
+            const rowFiltered = missingActive || (kw !== '' && hitsOnly && !modelHit)
+            const folded = collapsed.has(card.id) && kw === '' && !missingActive
             return (
               <section
                 key={card.id}
-                className="rounded-card border border-line bg-white p-3 shadow-card transition-shadow hover:shadow-pop"
+                data-card-id={card.id}
+                title={folded ? '点卡片任意空白处展开' : undefined}
+                onClick={
+                  folded
+                    ? (event) => {
+                        // 卡头里的按钮各管各的，点它们不算「点空白」
+                        if ((event.target as HTMLElement).closest('button')) return
+                        void toggleCollapse(card)
+                      }
+                    : undefined
+                }
+                className={`rounded-card border bg-white p-3 shadow-card transition-shadow hover:shadow-pop ${
+                  folded ? 'cursor-pointer' : ''
+                } ${focusCardId === card.id ? 'border-brand/60 ring-2 ring-brand/30' : 'border-line'}`}
               >
-                <div className="mb-2 flex items-center gap-2">
+                <div className="relative mb-2 flex items-center gap-2">
                   <button
                     type="button"
                     className="shrink-0 text-[11px] text-slate-400 transition-colors hover:text-brand"
@@ -1149,7 +1954,9 @@ export default function TowerCards(): JSX.Element {
                   >
                     {folded ? '▸' : '▾'}
                   </button>
-                  <span className="text-[14px] font-semibold tracking-[-0.2px] text-slate-800">{card.towerModel}</span>
+                  <span className="shrink-0 whitespace-nowrap text-[14px] font-semibold tracking-[-0.2px] text-slate-800">
+                    {card.towerModel}
+                  </span>
                   <button
                     type="button"
                     className={`rounded-full border px-2 py-[1px] text-[11px] transition-colors ${
@@ -1162,55 +1969,163 @@ export default function TowerCards(): JSX.Element {
                   >
                     {kindOf(card) === 'closed' ? '闭式' : '开式'}
                   </button>
-                  <span
-                    className="max-w-[300px] truncate rounded-full bg-slate-50 px-2 py-[2px] text-[11px] text-slate-500"
-                    title={summary}
-                  >
-                    {summary}
-                  </span>
-                  <span className="ml-auto flex shrink-0 items-center gap-2 text-[11px]">
+                  {unitCount > 1 ? (
                     <button
                       type="button"
-                      className="text-slate-400 hover:text-brand"
+                      data-summary-card={card.id}
+                      className="min-w-0 truncate rounded-full bg-slate-50 px-2 py-[2px] text-[11px] text-slate-500 underline decoration-slate-300 decoration-dotted underline-offset-2 hover:bg-slate-100"
+                      title={`${summaryTip}；点开看每种单位合计`}
                       onClick={() => {
-                        setRenameTarget(card)
-                        setRenameTo(card.towerModel)
+                        setCardMenu(null)
+                        setSummaryCard((prev) => (prev === card.id ? null : card.id))
                       }}
                     >
-                      改名
+                      {summary}
                     </button>
+                  ) : (
+                    <span
+                      className="min-w-0 truncate rounded-full bg-slate-50 px-2 py-[2px] text-[11px] text-slate-500"
+                      title={summaryTip}
+                    >
+                      {summary}
+                    </span>
+                  )}
+                  {missing > 0 && (
                     <button
                       type="button"
-                      className="text-slate-400 hover:text-brand"
+                      className={`shrink-0 rounded-full border px-2 py-[2px] text-[11px] transition-colors ${
+                        missingCardId === card.id
+                          ? 'border-amber-300 bg-amber-50 text-amber-700'
+                          : 'border-amber-200 bg-amber-50/60 text-amber-700 hover:bg-amber-100'
+                      }`}
+                      title="点一下只看这张卡缺数量的行"
+                      onClick={() => toggleCardMissing(card.id)}
+                    >
+                      缺 {missing} 项
+                    </button>
+                  )}
+                  <span className="relative ml-auto flex shrink-0 items-center gap-2 text-[11px]">
+                    {/* 三列时每列只 440 出头，卡头塞不下这么多，改名/复制收进 ⋯ 菜单 */}
+                    {columnCount < 3 && (
+                      <>
+                        <button
+                          type="button"
+                          className="text-slate-400 hover:text-brand"
+                          onClick={() => {
+                            setCardMenu(null)
+                            setRenameTarget(card)
+                            setRenameTo(card.towerModel)
+                          }}
+                        >
+                          改名
+                        </button>
+                        <button
+                          type="button"
+                          className="text-slate-400 hover:text-brand"
+                          onClick={() => {
+                            setCardMenu(null)
+                            setCopyFrom(card)
+                            setCopyTo(`${card.towerModel}-B`)
+                          }}
+                        >
+                          复制
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      data-card-menu={card.id}
+                      className="rounded px-1 text-[15px] leading-none text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                      title="更多操作"
                       onClick={() => {
-                        setCopyFrom(card)
-                        setCopyTo(`${card.towerModel}-B`)
+                        setSummaryCard(null)
+                        setCardMenu((prev) => (prev === card.id ? null : card.id))
                       }}
                     >
-                      复制
+                      ⋯
                     </button>
-                    <button
-                      type="button"
-                      className="text-brand hover:underline disabled:opacity-50"
-                      title="把这张卡导出成一个 Excel（每种塔型一个文件）"
-                      disabled={exportingModel !== null || transfer !== null}
-                      onClick={() => void saveCard(card)}
-                    >
-                      {exportingModel === card.towerModel ? '导出中…' : '导出 Excel'}
-                    </button>
-                    <button
-                      type="button"
-                      className="text-slate-400 hover:text-red-500"
-                      onClick={() => setRemoveTarget(card)}
-                    >
-                      删除
-                    </button>
+                    {cardMenu === card.id && (
+                      <div
+                        data-card-menu={card.id}
+                        className="absolute right-0 top-6 z-30 w-[152px] overflow-hidden rounded-ctl border border-line bg-white py-1 text-[11px] shadow-pop"
+                      >
+                        <button
+                          type="button"
+                          className="flex w-full items-center px-3 py-1.5 text-left text-brand hover:bg-brand-50 disabled:opacity-50"
+                          disabled={exportingModel !== null || transfer !== null}
+                          onClick={() => {
+                            setCardMenu(null)
+                            void saveCard(card)
+                          }}
+                        >
+                          {exportingModel === card.towerModel ? '导出中…' : '导出 Excel'}
+                        </button>
+                        <button
+                          type="button"
+                          className="flex w-full items-center px-3 py-1.5 text-left text-slate-600 hover:bg-slate-50"
+                          onClick={() => {
+                            setCardMenu(null)
+                            setRenameTarget(card)
+                            setRenameTo(card.towerModel)
+                          }}
+                        >
+                          改名
+                        </button>
+                        <button
+                          type="button"
+                          className="flex w-full items-center px-3 py-1.5 text-left text-slate-600 hover:bg-slate-50"
+                          onClick={() => {
+                            setCardMenu(null)
+                            setCopyFrom(card)
+                            setCopyTo(`${card.towerModel}-B`)
+                          }}
+                        >
+                          复制成新卡
+                        </button>
+                        {card.categoryOrder.length > 0 && (
+                          <button
+                            type="button"
+                            className="flex w-full items-center px-3 py-1.5 text-left text-slate-600 hover:bg-slate-50"
+                            onClick={() => void resetCategoryOrder(card)}
+                          >
+                            恢复默认顺序
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="flex w-full items-center px-3 py-1.5 text-left text-red-500 hover:bg-red-50"
+                          onClick={() => {
+                            setCardMenu(null)
+                            setRemoveTarget(card)
+                          }}
+                        >
+                          删除这张卡
+                        </button>
+                      </div>
+                    )}
                   </span>
                 </div>
 
+                {summaryCard === card.id && unitCount > 1 && (
+                  <div
+                    data-summary-card={card.id}
+                    className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-ctl border border-slate-100 bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-600"
+                  >
+                    <span className="font-medium text-slate-700">单位合计</span>
+                    <span>{unitText}</span>
+                    {missing > 0 && <span className="text-amber-600">其中 {missing} 项未填数量</span>}
+                  </div>
+                )}
+
                 {folded ? (
-                  <div className="border-t border-slate-100 pt-1.5 text-[11px] text-slate-400">
-                    已收起 · {rows.length} 项
+                  <div className="flex flex-wrap items-center gap-x-2 border-t border-slate-100 pt-1.5 text-[11px] text-slate-400">
+                    <span>已收起 · {rows.length} 项</span>
+                    {unitText ? (
+                      <span className={unitCount > 1 ? 'text-amber-600' : ''} title={summaryTip}>
+                        {unitText}
+                      </span>
+                    ) : null}
+                    {missing > 0 ? <span className="text-amber-600">缺 {missing} 项</span> : null}
                   </div>
                 ) : (
                   <>
@@ -1226,58 +2141,130 @@ export default function TowerCards(): JSX.Element {
                     {rows.length === 0 ? (
                       <div className="py-3 text-center text-[12px] text-slate-400">卡里还没物料，点下面加一行</div>
                     ) : (
-                      rows.map((row, index) => {
-                        const first = index === 0 || rows[index - 1].category !== row.category
+                      displayRows.map((row, index) => {
+                        const first = index === 0 || displayRows[index - 1].category !== row.category
+                        const last =
+                          index === displayRows.length - 1 || displayRows[index + 1].category !== row.category
                         const dragging = dragCategory?.cardId === card.id && dragCategory.category === row.category
                         const drop = overRow?.cardId === card.id && overRow.category === row.category ? overRow.after : null
+                        const fullGroupRows = rows.filter((item) => item.category === row.category)
+                        const shownGroupRows = displayRows.filter((item) => item.category === row.category)
+                        const group = unitSummary(fullGroupRows)
+                        const addingHere =
+                          inlineAdd?.cardId === card.id && inlineAdd.category === row.category
                         return (
-                          <RowEditor
-                            key={row.id}
-                            row={row}
-                            onSaved={handleSaved}
-                            onDeleted={handleDeleted}
-                            drag={{
-                              handle: first,
-                              onStart: (event) => {
-                                event.dataTransfer.effectAllowed = 'move'
-                                event.dataTransfer.setData('text/plain', row.category)
-                                setDragCategory({ cardId: card.id, category: row.category })
-                              },
-                              onEnd: () => {
-                                setDragCategory(null)
-                                setOverRow(null)
-                              },
-                              onOver: (event) => {
-                                if (!dragCategory || dragCategory.cardId !== card.id) return
-                                event.preventDefault()
-                                const rect = event.currentTarget.getBoundingClientRect()
-                                const after = event.clientY > rect.top + rect.height / 2
-                                setOverRow({ cardId: card.id, category: row.category, after })
-                              },
-                              onLeave: () => setOverRow(null),
-                              onDrop: (event) => {
-                                if (!dragCategory || dragCategory.cardId !== card.id) return
-                                event.preventDefault()
-                                const rect = event.currentTarget.getBoundingClientRect()
-                                const after = event.clientY > rect.top + rect.height / 2
-                                const from = dragCategory.category
-                                setDragCategory(null)
-                                setOverRow(null)
-                                void moveCategory(card, from, row.category, after)
-                              },
-                              highlight: drop === null || dragging ? 'none' : drop ? 'after' : 'before'
-                            }}
-                          />
+                          <div key={row.id}>
+                            <RowEditor
+                              row={row}
+                              onSaved={handleSaved}
+                              onDeleted={handleDeleted}
+                              keyword={kw}
+                              hit={kw !== '' && rowHit(row, kw)}
+                              onCopy={setCopyRow}
+                              drag={rowFiltered ? undefined : {
+                                handle: first,
+                                onStart: (event) => {
+                                  event.dataTransfer.effectAllowed = 'move'
+                                  event.dataTransfer.setData('text/plain', row.category)
+                                  setDragCategory({ cardId: card.id, category: row.category })
+                                },
+                                onEnd: () => {
+                                  setDragCategory(null)
+                                  setOverRow(null)
+                                },
+                                onOver: (event) => {
+                                  if (!dragCategory || dragCategory.cardId !== card.id) return
+                                  event.preventDefault()
+                                  const rect = event.currentTarget.getBoundingClientRect()
+                                  const after = event.clientY > rect.top + rect.height / 2
+                                  setOverRow({ cardId: card.id, category: row.category, after })
+                                },
+                                onLeave: () => setOverRow(null),
+                                onDrop: (event) => {
+                                  if (!dragCategory || dragCategory.cardId !== card.id) return
+                                  event.preventDefault()
+                                  const rect = event.currentTarget.getBoundingClientRect()
+                                  const after = event.clientY > rect.top + rect.height / 2
+                                  const from = dragCategory.category
+                                  setDragCategory(null)
+                                  setOverRow(null)
+                                  void moveCategory(card, from, row.category, after)
+                                },
+                                highlight: drop === null || dragging ? 'none' : drop ? 'after' : 'before'
+                              }}
+                            />
+                            {last && (
+                              <>
+                                <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 py-1 pl-1 pr-1 text-[10px] text-slate-400">
+                                  <span className="truncate" title={`${row.category} 共 ${fullGroupRows.length} 项`}>
+                                    {row.category} · {fullGroupRows.length} 项
+                                    {group.text ? (
+                                      <span
+                                        className={group.unitCount > 1 ? 'text-amber-600' : ''}
+                                        title={
+                                          group.unitCount > 1
+                                            ? '这个分类里有多种单位，检查一下是不是录错了'
+                                            : undefined
+                                        }
+                                      >
+                                        {group.unitCount > 1 ? ' ● ' : ' · '}
+                                        {group.text}
+                                      </span>
+                                    ) : null}
+                                    {group.missing > 0 ? ` · 缺 ${group.missing} 项` : ''}
+                                    {shownGroupRows.length < fullGroupRows.length
+                                      ? ` · 筛选中 ${shownGroupRows.length}/${fullGroupRows.length}`
+                                      : ''}
+                                  </span>
+                                  {!rowFiltered && (
+                                    <button
+                                      type="button"
+                                      className="ml-auto rounded px-1.5 py-0.5 text-[10px] text-slate-400 hover:bg-brand-50 hover:text-brand"
+                                      onClick={() =>
+                                        setInlineAdd(
+                                          addingHere ? null : { cardId: card.id, category: row.category }
+                                        )
+                                      }
+                                    >
+                                      {addingHere ? '收起' : '＋ 再加一行'}
+                                    </button>
+                                  )}
+                                </div>
+                                {!rowFiltered && addingHere && (
+                                  <div className="px-1 pb-1">
+                                    <AddRow
+                                      towerModel={card.towerModel}
+                                      onAdded={handleAdded}
+                                      existingSpecs={rows.map((item) => item.spec)}
+                                      defaultCategory={row.category}
+                                      defaultUnit={row.unit || '件'}
+                                      compact
+                                      initialOpen
+                                      onClose={() => setInlineAdd(null)}
+                                    />
+                                  </div>
+                                )}
+                              </>
+                            )}
+                          </div>
                         )
                       })
                     )}
 
-                    <AddRow towerModel={card.towerModel} onAdded={handleAdded} />
+                    {rows.length === 0 && (
+                      <AddRow
+                        towerModel={card.towerModel}
+                        onAdded={handleAdded}
+                        existingSpecs={rows.map((item) => item.spec)}
+                      />
+                    )}
                   </>
                 )}
               </section>
             )
           })}
+            </div>
+          ))}
         </div>
       )}
 
@@ -1497,6 +2484,13 @@ export default function TowerCards(): JSX.Element {
           </div>
         )}
       </Modal>
+
+      <DuplicateRowModal
+        source={copyRow}
+        existingSpecs={copyRow ? (rowsOf.get(copyRow.towerModel) ?? []).map((row) => row.spec) : []}
+        onClose={() => setCopyRow(null)}
+        onAdded={handleAdded}
+      />
     </div>
   )
 }

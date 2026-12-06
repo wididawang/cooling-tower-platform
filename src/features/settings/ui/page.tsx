@@ -1,7 +1,69 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { AppInfo, AppLogTail, BackupInfo, BackupInspect, RestoreStatus, Settings as SettingsData } from '@shared/types'
 import { toastError, toastSuccess } from '@renderer/store/toastStore'
 import { formatBytes, formatDateTime } from '@renderer/utils/format'
+
+/** 设置页每张卡的收起状态，关程序再打开也保持 */
+const FOLDED_KEY = 'cooling.settings.foldedCards'
+
+function readFolded(): Set<string> {
+  try {
+    const raw = window.localStorage.getItem(FOLDED_KEY)
+    if (!raw) return new Set()
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return new Set()
+    return new Set(parsed.filter((item): item is string => typeof item === 'string'))
+  } catch {
+    return new Set()
+  }
+}
+
+function FoldCard({
+  title,
+  hint,
+  extra,
+  actions,
+  folded,
+  onToggle,
+  children
+}: {
+  title: string
+  hint?: string
+  extra?: ReactNode
+  actions?: ReactNode
+  folded: boolean
+  onToggle: () => void
+  children: ReactNode
+}): JSX.Element {
+  return (
+    <div className="card px-4 py-3">
+      <div
+        role="button"
+        tabIndex={0}
+        title={folded ? '点一下展开这张卡' : '点一下收起这张卡'}
+        className="-mx-1 flex cursor-pointer items-center gap-2 rounded px-1 py-0.5 hover:bg-slate-50"
+        onClick={(event) => {
+          // 标题行上的按钮各管各的，点它们不折叠
+          if ((event.target as HTMLElement).closest('button')) return
+          onToggle()
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' && event.key !== ' ') return
+          if ((event.target as HTMLElement).closest('button')) return
+          event.preventDefault()
+          onToggle()
+        }}
+      >
+        <span className="shrink-0 text-[11px] text-slate-400">{folded ? '▸' : '▾'}</span>
+        <span className="shrink-0 text-[13px] font-medium text-slate-700">{title}</span>
+        {hint ? <span className="min-w-0 truncate text-[12px] text-slate-400">{hint}</span> : null}
+        {extra}
+        {actions ? <span className="ml-auto flex shrink-0 items-center gap-2">{actions}</span> : null}
+      </div>
+      {folded ? null : <div className="mt-2">{children}</div>}
+    </div>
+  )
+}
 
 function baseName(file: string): string {
   const parts = file.split(/[\\/]/)
@@ -38,6 +100,24 @@ export default function Settings(): JSX.Element {
   const [restoreBusy, setRestoreBusy] = useState(false)
   const [logTail, setLogTail] = useState<AppLogTail | null>(null)
   const [loadingLog, setLoadingLog] = useState(false)
+  const [folded, setFolded] = useState<Set<string>>(() => readFolded())
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(FOLDED_KEY, JSON.stringify([...folded]))
+    } catch {
+      // 存不下就算了，下次打开全部展开
+    }
+  }, [folded])
+
+  const toggleFold = (id: string): void => {
+    setFolded((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
 
   const loadLog = useCallback(async (): Promise<void> => {
     setLoadingLog(true)
@@ -238,8 +318,12 @@ export default function Settings(): JSX.Element {
     <div className="flex max-w-[920px] flex-col gap-4">
       <h1 className="page-title">设置</h1>
 
-      <div className="card px-4 py-3">
-        <div className="mb-2 text-[13px] font-medium text-slate-700">项目资料根目录</div>
+      <FoldCard
+        title="项目资料根目录"
+        hint="新建项目时在这里建编号目录"
+        folded={folded.has('rootDir')}
+        onToggle={() => toggleFold('rootDir')}
+      >
         <div className="mb-2 break-all rounded border border-line bg-[#f9fafb] px-3 py-2 font-mono text-[12px] text-slate-700">
           {settings?.rootDir ?? '—'}
         </div>
@@ -251,10 +335,14 @@ export default function Settings(): JSX.Element {
             新建项目时在这个目录下建 &lt;项目编号&gt; 和 7 个规范子目录；改这里不会搬动已有资料。
           </span>
         </div>
-      </div>
+      </FoldCard>
 
-      <div className="card px-4 py-3">
-        <div className="mb-2 text-[13px] font-medium text-slate-700">资料库根目录</div>
+      <FoldCard
+        title="资料库根目录"
+        hint="资料库只索引这里已有的文件"
+        folded={folded.has('libraryRoot')}
+        onToggle={() => toggleFold('libraryRoot')}
+      >
         <div className="mb-2 break-all rounded border border-line bg-[#f9fafb] px-3 py-2 font-mono text-[12px] text-slate-700">
           {settings?.libraryRoot ?? '—'}
         </div>
@@ -266,10 +354,14 @@ export default function Settings(): JSX.Element {
             资料库只索引这里已有的文件，不复制、不搬动；扫描后可按“闭式 / 开式”分类查。
           </span>
         </div>
-      </div>
+      </FoldCard>
 
-      <div className="card px-4 py-3">
-        <div className="mb-2 text-[13px] font-medium text-slate-700">单台用料 Excel 保存目录</div>
+      <FoldCard
+        title="单台用料 Excel 保存目录"
+        hint="每个塔型一个 Excel"
+        folded={folded.has('materialDir')}
+        onToggle={() => toggleFold('materialDir')}
+      >
         <div className="mb-2 break-all rounded border border-line bg-[#f9fafb] px-3 py-2 font-mono text-[12px] text-slate-700">
           {settings?.materialExportDir ?? '—'}
         </div>
@@ -286,30 +378,32 @@ export default function Settings(): JSX.Element {
             每个塔型存一个 Excel，文件名就是塔型名；在「单台用料」页点卡片上的「保存」或顶部的「全部导出」写到这里。
           </span>
         </div>
-      </div>
+      </FoldCard>
 
-      <div className="card px-4 py-3">
-        <div className="mb-2 flex items-center gap-3">
-          <span className="text-[13px] font-medium text-slate-700">备份与恢复</span>
-          <span className="text-[12px] text-slate-400">
-            备份只含数据库（塔型库、物料、采购单、设置），不含项目图纸和附件文件。
-          </span>
-          {backups.length > 0 && (
-            <span className="text-[12px] text-slate-500">
+      <FoldCard
+        title="备份与恢复"
+        hint="备份只含数据库，不含项目图纸和附件"
+        extra={
+          backups.length > 0 ? (
+            <span className="shrink-0 text-[12px] text-slate-500">
               共 {backups.length} 份 · 占用 {formatBytes(backups.reduce((sum, item) => sum + item.sizeBytes, 0))}
             </span>
-          )}
+          ) : null
+        }
+        actions={
           <button
             type="button"
-            className="btn ml-auto"
+            className="btn"
             disabled={backingUp}
             onClick={() => void runBackup()}
           >
             {backingUp ? '备份中…' : '立即备份'}
           </button>
-        </div>
-
-        <div className="flex items-center gap-3 border-t border-[#eef0f3] pt-2">
+        }
+        folded={folded.has('backup')}
+        onToggle={() => toggleFold('backup')}
+      >
+        <div className="flex items-center gap-3">
           <span className="text-[12px] text-slate-500">保留份数</span>
           <input
             className="input w-[100px]"
@@ -437,46 +531,52 @@ export default function Settings(): JSX.Element {
             })
           )}
         </div>
-      </div>
+      </FoldCard>
 
-      <div className="card px-4 py-3">
-        <div className="mb-2 flex items-center gap-3">
-          <span className="text-[13px] font-medium text-slate-700">运行日志</span>
-          <span className="text-[12px] text-slate-400">
-            打不开文件、导出失败、识别报错都记在这里，出问题把下面几行发给维护的人
-          </span>
-          <button
-            type="button"
-            className="btn ml-auto"
-            disabled={loadingLog}
-            onClick={() => void loadLog()}
-          >
-            {loadingLog ? '读取中…' : '刷新'}
-          </button>
-          <button type="button" className="btn" disabled={!logTail} onClick={() => void openLogDir()}>
-            打开日志文件夹
-          </button>
-        </div>
+      <FoldCard
+        title="运行日志"
+        hint="打不开文件、导出失败、识别报错都记在这里"
+        actions={
+          <>
+            <button
+              type="button"
+              className="btn"
+              disabled={loadingLog}
+              onClick={() => void loadLog()}
+            >
+              {loadingLog ? '读取中…' : '刷新'}
+            </button>
+            <button type="button" className="btn" disabled={!logTail} onClick={() => void openLogDir()}>
+              打开日志文件夹
+            </button>
+          </>
+        }
+        folded={folded.has('log')}
+        onToggle={() => toggleFold('log')}
+      >
         <div className="mb-1 text-[12px] text-slate-500">
           {logTail && logTail.lines.length > 0
             ? `${logTail.file} · 最近 ${logTail.lines.length} 行`
             : '还没有日志'}
         </div>
         <pre className="max-h-[280px] overflow-auto whitespace-pre-wrap rounded border border-line bg-[#f9fafb] px-3 py-2 font-mono text-[11px] leading-5 text-slate-700">{logTail && logTail.lines.length > 0 ? logTail.lines.join('\n') : '暂无日志'}</pre>
-      </div>
+      </FoldCard>
 
-      <div className="card px-4 py-3">
-        <div className="mb-2 flex items-center justify-between">
-          <span className="text-[13px] font-medium text-slate-700">数据与版本</span>
+      <FoldCard
+        title="数据与版本"
+        actions={
           <button type="button" className="btn" onClick={() => void openDataDir()}>
             打开数据目录
           </button>
-        </div>
+        }
+        folded={folded.has('about')}
+        onToggle={() => toggleFold('about')}
+      >
         <InfoRow label="平台版本" value={info ? `v${info.version}` : '—'} />
         <InfoRow label="数据目录" value={info?.dataDir ?? '—'} />
         <InfoRow label="数据库文件" value={info?.dbPath ?? '—'} />
         <InfoRow label="备份目录" value={info?.backupDir ?? '—'} />
-      </div>
+      </FoldCard>
     </div>
   )
 }

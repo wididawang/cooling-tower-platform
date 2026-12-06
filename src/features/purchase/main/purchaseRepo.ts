@@ -352,7 +352,8 @@ function mapCard(row: MaterialCardRow): MaterialCard {
   return {
     id: row.id,
     towerModel: row.tower_model,
-    kind: row.kind === 'closed' ? 'closed' : 'open',
+    // kind 为空的老卡按型号猜一个，别一律当成开式：KBL 卡显示成开式会让人以为筛错了
+    kind: row.kind === 'closed' || row.kind === 'open' ? row.kind : guessCardKind(row.tower_model),
     note: row.note,
     itemCount: row.item_count,
     totalQtyPerTower: row.total_qty,

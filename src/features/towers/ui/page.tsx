@@ -1438,13 +1438,20 @@ export default function TowerCards(): JSX.Element {
     }
   }
 
-  /** 折叠前先把正在编辑的行落库，不然输入框一卸载，刚敲的内容就没了 */
+  /**
+   * 折叠 / 展开一张卡。展开的那张会顺手把别的卡收起来，只留一张详细开着；
+   * 点已经展开的卡就是把这张收起来。
+   */
   const toggleCollapse = async (card: MaterialCard): Promise<void> => {
     await flushAllRows()
     setCollapsed((prev) => {
       const next = new Set(prev)
-      if (next.has(card.id)) next.delete(card.id)
-      else next.add(card.id)
+      if (next.has(card.id)) {
+        for (const item of visibleCards) next.add(item.id)
+        next.delete(card.id)
+        return next
+      }
+      next.add(card.id)
       return next
     })
   }
@@ -1601,26 +1608,18 @@ export default function TowerCards(): JSX.Element {
   const exportLabel = exportDir.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || exportDir
   const effectiveColumns = Math.min(columnCount, Math.max(visibleCards.length, 1))
 
-  /** 按估算行数把卡放进当前最矮的一列，长短卡混排时两列不会一高一低 */
+  /**
+   * 卡片按顺序切段分列，位置固定。
+   * 展开 / 收起只让同一列下面的卡顺延，不会因为某张卡变高就换到别的列。
+   */
   const cardColumns = useMemo(() => {
-    const columns: { height: number; cards: MaterialCard[] }[] = Array.from(
-      { length: effectiveColumns },
-      () => ({ height: 0, cards: [] as MaterialCard[] })
-    )
-    for (const card of visibleCards) {
-      const rows = rowsOf.get(card.towerModel) ?? []
-      const folded = collapsed.has(card.id) && tokens.length === 0 && !missingOnly && missingCardId === null
-      const groups = new Set(rows.map((row) => row.category)).size
-      const estimate = folded ? 3 : rows.length + groups + 4
-      let target = columns[0]
-      for (const column of columns) {
-        if (column.height < target.height) target = column
-      }
-      target.cards.push(card)
-      target.height += estimate
+    const per = Math.max(Math.ceil(visibleCards.length / effectiveColumns), 1)
+    const columns: MaterialCard[][] = []
+    for (let index = 0; index < effectiveColumns; index += 1) {
+      columns.push(visibleCards.slice(index * per, (index + 1) * per))
     }
-    return columns.map((column) => column.cards)
-  }, [visibleCards, effectiveColumns, rowsOf, collapsed, tokens, missingOnly, missingCardId])
+    return columns.filter((column) => column.length > 0)
+  }, [visibleCards, effectiveColumns])
 
   return (
     <div className="flex min-h-full flex-col">

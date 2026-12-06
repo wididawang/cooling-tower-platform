@@ -53,6 +53,7 @@ import {
   restoreDeleted,
   restoreMaterialCard,
   saveGroupTemplate,
+  setMaterialCardCategoryOrder,
   setMaterialCardKind,
   setOrderStatus,
   undoDelete,
@@ -170,6 +171,11 @@ export function registerPurchaseIpc(): void {
     CHANNELS.material.setCardKind,
     z.object({ id: idSchema, kind: z.enum(['open', 'closed']) }),
     (input): MaterialCard => setMaterialCardKind(input.id, input.kind)
+  )
+  handle(
+    CHANNELS.material.setCardCategoryOrder,
+    z.object({ id: idSchema, order: z.array(text(40)).max(60) }),
+    (input): MaterialCard => setMaterialCardCategoryOrder(input.id, input.order)
   )
   handle(CHANNELS.material.removeCard, idSchema, (id): void => removeMaterialCard(id))
   handle(CHANNELS.material.deletedCards, z.undefined(), (): MaterialCardDeleted[] => listDeletedMaterialCards())

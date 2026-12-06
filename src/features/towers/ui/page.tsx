@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { KeyboardEvent } from 'react'
+import type { DragEvent, KeyboardEvent } from 'react'
 import type { Material, MaterialCard, MaterialCardDeleted, MaterialExportProgress } from '@shared/types'
 import EmptyState from '@renderer/components/EmptyState'
 import Modal from '@renderer/components/Modal'
@@ -11,7 +11,7 @@ import { CATEGORY_ORDER, qtyProblem, unitOfCategory } from '@features/purchase/m
 const UNIT_OPTIONS = ['张', '件', '套', '根', '台', '米', '个']
 
 /** 列顺序：分类 / 规格 / 单台数量 / 单位 / 备注 / 状态 + 删 */
-const ROW_GRID = 'grid-cols-[80px_minmax(88px,1fr)_74px_46px_minmax(60px,1fr)_40px]'
+const ROW_GRID = 'grid-cols-[88px_minmax(88px,1fr)_74px_46px_minmax(60px,1fr)_40px]'
 
 /** 停下来多久自动存一次；失焦会立刻存，所以这只是兜底 */
 const AUTOSAVE_MS = 900
@@ -30,14 +30,18 @@ function kindOf(card: MaterialCard): 'open' | 'closed' {
   return card.kind === 'closed' || card.kind === 'open' ? card.kind : isClosed(card.towerModel) ? 'closed' : 'open'
 }
 
-function rankOf(category: string): number {
+function rankOf(category: string, order: string[]): number {
+  const custom = order.indexOf(category)
+  if (custom >= 0) return custom
   const index = CATEGORY_ORDER.indexOf(category as (typeof CATEGORY_ORDER)[number])
-  return index === -1 ? CATEGORY_ORDER.length : index
+  return order.length + (index === -1 ? CATEGORY_ORDER.length : index)
 }
 
-/** 只在整页重新读库时排一次；编辑过程中不重排，免得行到处跳 */
-function sortRows(rows: Material[]): Material[] {
-  return [...rows].sort((a, b) => rankOf(a.category) - rankOf(b.category) || a.spec.localeCompare(b.spec, 'zh-CN'))
+/** 分类按卡自己的顺序排；没拖过就按模板默认顺序，同一分类里按规格排 */
+function sortRows(rows: Material[], order: string[] = []): Material[] {
+  return [...rows].sort(
+    (a, b) => rankOf(a.category, order) - rankOf(b.category, order) || a.spec.localeCompare(b.spec, 'zh-CN')
+  )
 }
 
 const cellInput =
@@ -73,12 +77,26 @@ function sameDraft(left: Draft, right: Draft): boolean {
 
 type RowStatus = 'idle' | 'dirty' | 'saving' | 'error'
 
+interface RowDragProps {
+  /** 这一行是不是某个分类的第一行：只有第一行显示拖拽把手 */
+  handle: boolean
+  onStart: (event: DragEvent<HTMLSpanElement>) => void
+  onEnd: () => void
+  onOver: (event: DragEvent<HTMLDivElement>) => void
+  onLeave: () => void
+  onDrop: (event: DragEvent<HTMLDivElement>) => void
+  /** 拖到这一行上时的落点提示：插到这一行上面还是下面 */
+  highlight: 'none' | 'before' | 'after'
+}
+
 interface RowEditorProps {
   row: Material
   /** 保存成功：把新值替换回列表，不再整页刷新 */
   onSaved: (next: Material) => void
   /** 点了删除；返回 false 表示没删成，行还在，可以继续编辑 */
   onDeleted: (row: Material) => Promise<boolean>
+  /** 拖动分类时由卡片传进来的把手与落点处理 */
+  drag?: RowDragProps
 }
 
 /**
@@ -86,7 +104,7 @@ interface RowEditorProps {
  * 改动停下来 0.9 秒自动存、失焦立刻存；保存期间继续输入会在这次存完后补存一次，不会丢字。
  * 改分类/规格走单条 UPDATE，行 id 不变，所以按 Tab 能顺着往下填。
  */
-function RowEditor({ row, onSaved, onDeleted }: RowEditorProps): JSX.Element {
+function RowEditor({ row, onSaved, onDeleted, drag }: RowEditorProps): JSX.Element {
   const [draft, setDraft] = useState<Draft>(() => draftOf(row))
   const [status, setStatus] = useState<RowStatus>('idle')
   const [errorText, setErrorText] = useState('')
@@ -249,21 +267,49 @@ function RowEditor({ row, onSaved, onDeleted }: RowEditorProps): JSX.Element {
   }
 
   return (
-    <div className="border-t border-slate-100">
+    <div
+      className={`border-t border-slate-100 ${
+        drag?.highlight === 'before'
+          ? 'shadow-[inset_0_2px_0_0_#1d5db1]'
+          : drag?.highlight === 'after'
+            ? 'shadow-[inset_0_-2px_0_0_#1d5db1]'
+            : ''
+      }`}
+      onDragOver={drag?.onOver}
+      onDragLeave={drag?.onLeave}
+      onDrop={drag?.onDrop}
+    >
       <div className={`group grid ${ROW_GRID} items-center gap-1 py-0.5 hover:bg-slate-50/70`}>
-        <input
-          value={draft.category}
-          list="tower-category-options"
-          className={cellInput}
-          placeholder="分类"
-          title={draft.category}
-          onChange={(event) => categoryChanged(event.target.value)}
-          onBlur={() => void flushRef.current()}
-          onKeyDown={(event) => {
-            if (!keyGuard(event)) return
-            if (event.key === 'Enter') event.currentTarget.blur()
-          }}
-        />
+        <div className="flex min-w-0 items-center gap-0.5">
+          {drag ? (
+            drag.handle ? (
+              <span
+                draggable
+                title="按住拖动这个分类，整组会一起换位置"
+                className="shrink-0 cursor-grab select-none text-[10px] leading-none text-slate-300 hover:text-brand active:cursor-grabbing"
+                onDragStart={drag.onStart}
+                onDragEnd={drag.onEnd}
+              >
+                ⠿
+              </span>
+            ) : (
+              <span className="w-[10px] shrink-0" />
+            )
+          ) : null}
+          <input
+            value={draft.category}
+            list="tower-category-options"
+            className={`${cellInput} min-w-0 flex-1`}
+            placeholder="分类"
+            title={draft.category}
+            onChange={(event) => categoryChanged(event.target.value)}
+            onBlur={() => void flushRef.current()}
+            onKeyDown={(event) => {
+              if (!keyGuard(event)) return
+              if (event.key === 'Enter') event.currentTarget.blur()
+            }}
+          />
+        </div>
         <input
           value={draft.spec}
           className={cellInput}
@@ -511,6 +557,8 @@ export default function TowerCards(): JSX.Element {
   const [exportProgress, setExportProgress] = useState<MaterialExportProgress | null>(null)
   const [undoRow, setUndoRow] = useState<{ row: Material; towerModel: string } | null>(null)
   const undoRowRef = useRef<Material | null>(null)
+  const [dragCategory, setDragCategory] = useState<{ cardId: string; category: string } | null>(null)
+  const [overRow, setOverRow] = useState<{ cardId: string; category: string; after: boolean } | null>(null)
 
   const reload = async (): Promise<void> => {
     const [cardResult, materialResult] = await Promise.all([
@@ -580,6 +628,29 @@ export default function TowerCards(): JSX.Element {
     }
     return list
   }, [materials])
+
+  /** 把整组分类拖到另一组前面/后面：顺序存到卡片上，下次打开还是这个顺序 */
+  const moveCategory = async (
+    card: MaterialCard,
+    from: string,
+    to: string,
+    after: boolean
+  ): Promise<void> => {
+    if (from === to) return
+    const rows = sortRows(rowsOf.get(card.towerModel) ?? [], card.categoryOrder)
+    const categories = [...new Set(rows.map((row) => row.category))]
+    if (!categories.includes(from) || !categories.includes(to)) return
+    const next = categories.filter((category) => category !== from)
+    const target = next.indexOf(to)
+    if (target < 0) return
+    next.splice(target + (after ? 1 : 0), 0, from)
+    const result = await window.api.material.setCardCategoryOrder(card.id, next)
+    if (!result.ok) {
+      toastError(result.error)
+      return
+    }
+    setCards((prev) => prev.map((item) => (item.id === card.id ? result.data : item)))
+  }
 
   const visibleCards = useMemo(() => {
     const kw = keyword.trim().toLowerCase()
@@ -993,6 +1064,9 @@ export default function TowerCards(): JSX.Element {
             {collapsed.size >= visibleCards.length ? '全部展开' : '全部折叠'}
           </button>
         )}
+        <span className="text-[11px] text-slate-400" title="每个分类第一行前的 ⠿ 可以按住拖动，整组会一起换位置">
+          行首 ⠿ 拖动可调分类顺序
+        </span>
       </div>
 
       {undoRow !== null && (
@@ -1039,7 +1113,7 @@ export default function TowerCards(): JSX.Element {
       ) : (
         <div className="grid items-start gap-3 lg:grid-cols-2 2xl:grid-cols-3">
           {visibleCards.map((card) => {
-            const rows = rowsOf.get(card.towerModel) ?? []
+            const rows = sortRows(rowsOf.get(card.towerModel) ?? [], card.categoryOrder)
             const byUnit = new Map<string, number>()
             let missing = 0
             for (const row of rows) {
@@ -1152,14 +1226,50 @@ export default function TowerCards(): JSX.Element {
                     {rows.length === 0 ? (
                       <div className="py-3 text-center text-[12px] text-slate-400">卡里还没物料，点下面加一行</div>
                     ) : (
-                      rows.map((row) => (
-                        <RowEditor
-                          key={row.id}
-                          row={row}
-                          onSaved={handleSaved}
-                          onDeleted={handleDeleted}
-                        />
-                      ))
+                      rows.map((row, index) => {
+                        const first = index === 0 || rows[index - 1].category !== row.category
+                        const dragging = dragCategory?.cardId === card.id && dragCategory.category === row.category
+                        const drop = overRow?.cardId === card.id && overRow.category === row.category ? overRow.after : null
+                        return (
+                          <RowEditor
+                            key={row.id}
+                            row={row}
+                            onSaved={handleSaved}
+                            onDeleted={handleDeleted}
+                            drag={{
+                              handle: first,
+                              onStart: (event) => {
+                                event.dataTransfer.effectAllowed = 'move'
+                                event.dataTransfer.setData('text/plain', row.category)
+                                setDragCategory({ cardId: card.id, category: row.category })
+                              },
+                              onEnd: () => {
+                                setDragCategory(null)
+                                setOverRow(null)
+                              },
+                              onOver: (event) => {
+                                if (!dragCategory || dragCategory.cardId !== card.id) return
+                                event.preventDefault()
+                                const rect = event.currentTarget.getBoundingClientRect()
+                                const after = event.clientY > rect.top + rect.height / 2
+                                setOverRow({ cardId: card.id, category: row.category, after })
+                              },
+                              onLeave: () => setOverRow(null),
+                              onDrop: (event) => {
+                                if (!dragCategory || dragCategory.cardId !== card.id) return
+                                event.preventDefault()
+                                const rect = event.currentTarget.getBoundingClientRect()
+                                const after = event.clientY > rect.top + rect.height / 2
+                                const from = dragCategory.category
+                                setDragCategory(null)
+                                setOverRow(null)
+                                void moveCategory(card, from, row.category, after)
+                              },
+                              highlight: drop === null || dragging ? 'none' : drop ? 'after' : 'before'
+                            }}
+                          />
+                        )
+                      })
                     )}
 
                     <AddRow towerModel={card.towerModel} onAdded={handleAdded} />

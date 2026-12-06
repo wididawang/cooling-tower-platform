@@ -324,6 +324,7 @@ interface MaterialCardRow {
   tower_model: string
   kind: string | null
   note: string | null
+  category_order: string | null
   item_count: number
   total_qty: number
   created_at: string
@@ -336,6 +337,17 @@ const CARD_ITEM_COUNT_SQL =
 const CARD_TOTAL_QTY_SQL =
   '(SELECT COALESCE(SUM(m.qty_per_tower), 0) FROM materials m WHERE m.card_id = c.id OR (m.card_id IS NULL AND m.tower_model = c.tower_model))'
 
+function parseCategoryOrder(raw: string | null): string[] {
+  if (!raw) return []
+  try {
+    const value: unknown = JSON.parse(raw)
+    if (!Array.isArray(value)) return []
+    return value.filter((item): item is string => typeof item === 'string' && item.trim() !== '')
+  } catch {
+    return []
+  }
+}
+
 function mapCard(row: MaterialCardRow): MaterialCard {
   return {
     id: row.id,
@@ -344,6 +356,7 @@ function mapCard(row: MaterialCardRow): MaterialCard {
     note: row.note,
     itemCount: row.item_count,
     totalQtyPerTower: row.total_qty,
+    categoryOrder: parseCategoryOrder(row.category_order),
     createdAt: row.created_at,
     updatedAt: row.updated_at
   }
@@ -450,6 +463,32 @@ export function setMaterialCardKind(id: string, kind: 'open' | 'closed'): Materi
   return readCard(id)
 }
 
+/** 保存一张卡的分类顺序：去重、去空，只认这一张卡里真实存在的分类 */
+export function setMaterialCardCategoryOrder(id: string, order: string[]): MaterialCard {
+  const db = getDb()
+  const card = db.prepare('SELECT id, deleted_at FROM material_cards WHERE id = ?').get(id) as
+    | { id: string; deleted_at: string | null }
+    | undefined
+  if (!card) throw new AppError('这张卡已经不存在了')
+  if (card.deleted_at) throw new AppError('回收站里的卡不能改分类顺序，先恢复')
+  const alive = new Set(
+    (
+      db.prepare('SELECT DISTINCT category FROM materials WHERE card_id = ?').all(id) as { category: string }[]
+    ).map((row) => row.category)
+  )
+  const clean: string[] = []
+  for (const item of order) {
+    const category = item.trim()
+    if (category && alive.has(category) && !clean.includes(category)) clean.push(category)
+  }
+  db.prepare('UPDATE material_cards SET category_order = ?, updated_at = ? WHERE id = ?').run(
+    clean.length > 0 ? JSON.stringify(clean) : null,
+    new Date().toISOString(),
+    id
+  )
+  return readCard(id)
+}
+
 export function copyMaterialCard(input: MaterialCardCopyInput): MaterialCard {
   const db = getDb()
   const source = input.fromModel.trim()
@@ -461,17 +500,17 @@ export function copyMaterialCard(input: MaterialCardCopyInput): MaterialCard {
 
   const now = new Date().toISOString()
   const cardId = randomUUID()
+  const sourceOrder =
+    (
+      db
+        .prepare('SELECT category_order FROM material_cards WHERE tower_model = ? AND deleted_at IS NULL')
+        .get(source) as { category_order: string | null } | undefined
+    )?.category_order ?? null
   const run = db.transaction(() => {
     db.prepare(
-      'INSERT INTO material_cards (id, tower_model, kind, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
-    ).run(
-      cardId,
-      target,
-      guessCardKind(target),
-      null,
-      now,
-      now
-    )
+      `INSERT INTO material_cards (id, tower_model, kind, note, category_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(cardId, target, guessCardKind(target), null, sourceOrder, now, now)
     const insert = db.prepare(
       `INSERT INTO materials (id, category, tower_model, card_id, name, spec, unit, qty_per_tower, note, source, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`

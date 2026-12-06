@@ -37,6 +37,8 @@ export interface MaterialCard {
   itemCount: number
   /** 单台数量合计，只用于卡片上的一眼概览 */
   totalQtyPerTower: number
+  /** 分类显示顺序，用户拖动分类后存这里；空数组按默认模板顺序 */
+  categoryOrder: string[]
   createdAt: string
   updatedAt: string
 }
@@ -257,6 +259,7 @@ export interface MaterialApi {
   copyCard: (input: MaterialCardCopyInput) => Promise<Result<MaterialCard>>
   renameCard: (id: string, towerModel: string) => Promise<Result<MaterialCard>>
   setCardKind: (id: string, kind: 'open' | 'closed') => Promise<Result<MaterialCard>>
+  setCardCategoryOrder: (id: string, order: string[]) => Promise<Result<MaterialCard>>
   removeCard: (id: string) => Promise<Result<void>>
   /** 回收站：超 30 天自动清掉 */
   deletedCards: () => Promise<Result<MaterialCardDeleted[]>>

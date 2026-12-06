@@ -83,6 +83,7 @@ export const CHANNELS = {
     copyCard: 'material:copy-card',
     renameCard: 'material:rename-card',
     setCardKind: 'material:set-card-kind',
+  setCardCategoryOrder: 'material:set-card-category-order',
     removeCard: 'material:remove-card',
     deletedCards: 'material:deleted-cards',
     restoreCard: 'material:restore-card',

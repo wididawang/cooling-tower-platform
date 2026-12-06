@@ -163,6 +163,8 @@ const api: Api = {
       invoke<MaterialCard>(CHANNELS.material.renameCard, { id, towerModel }),
     setCardKind: (id: string, kind: 'open' | 'closed') =>
       invoke<MaterialCard>(CHANNELS.material.setCardKind, { id, kind }),
+    setCardCategoryOrder: (id: string, order: string[]) =>
+      invoke<MaterialCard>(CHANNELS.material.setCardCategoryOrder, { id, order }),
     removeCard: (id: string) => invoke<void>(CHANNELS.material.removeCard, id),
     deletedCards: () => invoke<MaterialCardDeleted[]>(CHANNELS.material.deletedCards),
     restoreCard: (id: string) => invoke<void>(CHANNELS.material.restoreCard, id),

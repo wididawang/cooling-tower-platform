@@ -1931,16 +1931,19 @@ export default function TowerCards(): JSX.Element {
               <section
                 key={card.id}
                 data-card-id={card.id}
-                title={folded ? '点卡片任意空白处展开' : undefined}
-                onClick={
-                  folded
-                    ? (event) => {
-                        // 卡头里的按钮各管各的，点它们不算「点空白」
-                        if ((event.target as HTMLElement).closest('button')) return
-                        void toggleCollapse(card)
-                      }
-                    : undefined
-                }
+                title={folded ? '点卡片任意空白处展开' : '点卡片空白处收起'}
+                onClick={(event) => {
+                  // 按钮、输入框、拖拽把手、行与加行表单、单位合计面板各管各的，点它们不算「点空白」
+                  const target = event.target as HTMLElement
+                  if (
+                    target.closest(
+                      'button, input, select, textarea, a, label, [draggable="true"], [data-no-fold], [data-summary-card]'
+                    )
+                  ) {
+                    return
+                  }
+                  void toggleCollapse(card)
+                }}
                 className={`rounded-card border bg-white p-3 shadow-card transition-shadow hover:shadow-pop ${
                   folded ? 'cursor-pointer' : ''
                 } ${focusCardId === card.id ? 'border-brand/60 ring-2 ring-brand/30' : 'border-line'}`}
@@ -2153,7 +2156,7 @@ export default function TowerCards(): JSX.Element {
                         const addingHere =
                           inlineAdd?.cardId === card.id && inlineAdd.category === row.category
                         return (
-                          <div key={row.id}>
+                          <div key={row.id} data-no-fold>
                             <RowEditor
                               row={row}
                               onSaved={handleSaved}
@@ -2231,7 +2234,7 @@ export default function TowerCards(): JSX.Element {
                                   )}
                                 </div>
                                 {!rowFiltered && addingHere && (
-                                  <div className="px-1 pb-1">
+                                  <div className="px-1 pb-1" data-no-fold>
                                     <AddRow
                                       towerModel={card.towerModel}
                                       onAdded={handleAdded}
@@ -2252,11 +2255,13 @@ export default function TowerCards(): JSX.Element {
                     )}
 
                     {rows.length === 0 && (
-                      <AddRow
-                        towerModel={card.towerModel}
-                        onAdded={handleAdded}
-                        existingSpecs={rows.map((item) => item.spec)}
-                      />
+                      <div data-no-fold>
+                        <AddRow
+                          towerModel={card.towerModel}
+                          onAdded={handleAdded}
+                          existingSpecs={rows.map((item) => item.spec)}
+                        />
+                      </div>
                     )}
                   </>
                 )}

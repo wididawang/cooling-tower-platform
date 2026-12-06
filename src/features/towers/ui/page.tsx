@@ -11,7 +11,8 @@ import { CATEGORY_ORDER, qtyProblem, unitOfCategory } from '@features/purchase/m
 const UNIT_OPTIONS = ['张', '件', '套', '根', '台', '米', '个']
 
 /** 列顺序：分类 / 规格 / 单台数量 / 单位 / 备注 / 状态 + 复制/删 */
-const ROW_GRID = 'grid-cols-[88px_minmax(88px,1fr)_74px_46px_minmax(60px,1fr)_62px]'
+const ROW_GRID =
+  'grid-cols-[88px_minmax(88px,1fr)_74px_46px_minmax(60px,1fr)_62px] 2xl:grid-cols-[88px_minmax(72px,1fr)_68px_46px_minmax(52px,1fr)_62px]'
 
 /** 搜索和查重统一口径：全角转半角、乘号统一成 *、去掉所有空白、转小写 */
 function searchKey(text: string): string {
@@ -109,7 +110,7 @@ function sortRows(rows: Material[], order: string[] = []): Material[] {
 }
 
 const cellInput =
-  'w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-[12px] text-slate-700 outline-none hover:border-line focus:border-brand focus:bg-white'
+  'w-full min-w-0 rounded border border-transparent bg-transparent px-1 py-0.5 text-[12px] text-slate-700 outline-none hover:border-line focus:border-brand focus:bg-white'
 
 interface Draft {
   category: string
@@ -913,7 +914,7 @@ export default function TowerCards(): JSX.Element {
     previous: string[]
   } | null>(null)
   const [columnCount, setColumnCount] = useState<number>(() =>
-    typeof window === 'undefined' ? 2 : window.innerWidth >= 1536 ? 3 : window.innerWidth >= 1024 ? 2 : 1
+    typeof window === 'undefined' ? 2 : window.innerWidth >= 1536 ? 3 : window.innerWidth >= 1200 ? 2 : 1
   )
   const [missingScope, setMissingScope] = useState<Set<string>>(new Set())
   const [hitScope, setHitScope] = useState<Set<string>>(new Set())
@@ -1004,9 +1005,70 @@ export default function TowerCards(): JSX.Element {
     }
   }, [collapsed])
 
+  // 老版本可能存了好几张同时展开；读库后把多出来的收起来，保证一屏只开一张
+  const normalizedOpenRef = useRef(false)
+  useEffect(() => {
+    if (normalizedOpenRef.current || cards.length === 0) return
+    normalizedOpenRef.current = true
+    const openCards = cards.filter((card) => !collapsed.has(card.id))
+    if (openCards.length <= 1) return
+    setCollapsed((prev) => {
+      const next = new Set(prev)
+      for (const card of openCards.slice(1)) next.add(card.id)
+      return next
+    })
+  }, [cards, collapsed])
+
+  // 搜索 / 筛选一变就把卡摊开，否则命中的行藏在收起态里，等于白搜；退出筛选再还原成原来那副样子
+  const filterSig = `${keyword}\u0001${kind}\u0001${missingOnly ? '1' : '0'}`
+  const lastFilterSig = useRef(filterSig)
+  const preFilterCollapsed = useRef<Set<string> | null>(null)
+  useEffect(() => {
+    if (lastFilterSig.current === filterSig) return
+    lastFilterSig.current = filterSig
+    if (parseTokens(keyword).length > 0 || missingOnly || kind !== 'all') {
+      setCollapsed((prev) => {
+        if (preFilterCollapsed.current === null) preFilterCollapsed.current = new Set(prev)
+        return prev.size === 0 ? prev : new Set<string>()
+      })
+      return
+    }
+    const back = preFilterCollapsed.current
+    preFilterCollapsed.current = null
+    if (back !== null) setCollapsed(back)
+  }, [filterSig, keyword, missingOnly, kind])
+
+  /**
+   * 手风琴切换会连带收起别的卡，被点的那张会被顶上或顶下。
+   * 这里把它钉回原来的屏幕高度，眼睛不用重新找。
+   */
+  const collapseAnchor = useRef<{ id: string; top: number } | null>(null)
+  useEffect(() => {
+    const anchor = collapseAnchor.current
+    if (anchor === null) return
+    collapseAnchor.current = null
+    const frame = window.requestAnimationFrame(() => {
+      const node = document.querySelector(`[data-card-id="${anchor.id}"]`)
+      if (node === null) return
+      const delta = node.getBoundingClientRect().top - anchor.top
+      if (Math.abs(delta) <= 2) return
+      // 页面滚动在 main 里，不是 window，往上一层找能滚的容器
+      let scroller: HTMLElement | null = node.parentElement
+      while (scroller !== null) {
+        const overflowY = window.getComputedStyle(scroller).overflowY
+        if ((overflowY === 'auto' || overflowY === 'scroll') && scroller.scrollHeight > scroller.clientHeight) break
+        scroller = scroller.parentElement
+      }
+      if (scroller === null) return
+      const max = scroller.scrollHeight - scroller.clientHeight
+      scroller.scrollTop = Math.min(Math.max(scroller.scrollTop + delta, 0), max)
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [collapsed])
+
   useEffect(() => {
     const updateColumns = (): void => {
-      setColumnCount(window.innerWidth >= 1536 ? 3 : window.innerWidth >= 1024 ? 2 : 1)
+      setColumnCount(window.innerWidth >= 1536 ? 3 : window.innerWidth >= 1200 ? 2 : 1)
     }
     updateColumns()
     window.addEventListener('resize', updateColumns)
@@ -1148,7 +1210,7 @@ export default function TowerCards(): JSX.Element {
     setMissingOnly(true)
   }
 
-  /** 卡头「缺 N 项」：只筛这一张卡，其他卡不动 */
+  /** 卡头「缺 N 项」：只筛这一张卡，同时只让这张卡开着 */
   const toggleCardMissing = (cardId: string): void => {
     if (missingCardId === cardId) {
       setMissingCardId(null)
@@ -1157,6 +1219,12 @@ export default function TowerCards(): JSX.Element {
     setMissingOnly(false)
     setMissingScope(new Set(materials.filter((row) => row.qtyPerTower === null).map((row) => row.id)))
     setMissingCardId(cardId)
+    setCollapsed((prev) => {
+      const next = new Set(prev)
+      for (const item of cards) next.add(item.id)
+      next.delete(cardId)
+      return next
+    })
   }
 
   const buildHitScope = (words: string[]): Set<string> => {
@@ -1193,6 +1261,13 @@ export default function TowerCards(): JSX.Element {
     setMissingCardId(null)
     setMissingScope(new Set())
     setFocusCardId(id)
+    // 新卡要直接摊开才看得见内容，其它卡跟着收起来
+    setCollapsed((prev) => {
+      const next = new Set(prev)
+      for (const card of cards) next.add(card.id)
+      next.delete(id)
+      return next
+    })
   }
 
   const tokens = useMemo(() => parseTokens(keyword), [keyword])
@@ -1219,6 +1294,21 @@ export default function TowerCards(): JSX.Element {
   )
 
   const filtered = keyword.trim() !== '' || kind !== 'all' || missingOnly || missingCardId !== null
+
+  /** 筛选时顶上不该还写全量行数——按当前真正摊在屏幕上的行数算 */
+  const shownRowCount = useMemo(() => {
+    if (!filtered) return materials.length
+    let total = 0
+    for (const card of visibleCards) {
+      let rows = rowsOf.get(card.towerModel) ?? []
+      if (missingOnly || missingCardId === card.id) rows = rows.filter((row) => missingScope.has(row.id))
+      if (tokens.length > 0 && hitsOnly && !modelHitsAll(searchKey(card.towerModel), tokens)) {
+        rows = rows.filter((row) => hitScope.has(row.id))
+      }
+      total += rows.length
+    }
+    return total
+  }, [filtered, materials.length, visibleCards, rowsOf, missingOnly, missingCardId, missingScope, tokens, hitsOnly, hitScope])
 
   /** 行数变了就把卡片项数拉新，复制/删除弹窗里显示的才是真数 */
   const refreshCards = async (): Promise<void> => {
@@ -1439,19 +1529,19 @@ export default function TowerCards(): JSX.Element {
   }
 
   /**
-   * 折叠 / 展开一张卡。展开的那张会顺手把别的卡收起来，只留一张详细开着；
-   * 点已经展开的卡就是把这张收起来。
+   * 开合一张卡：点折叠的就只开这张（别的自动收起），点开着的就全部收起。
+   * 这样不管怎么点，一屏里最多只有一张卡是摊开的。
    */
   const toggleCollapse = async (card: MaterialCard): Promise<void> => {
     await flushAllRows()
+    const node = document.querySelector(`[data-card-id="${card.id}"]`)
+    if (node !== null) {
+      collapseAnchor.current = { id: card.id, top: node.getBoundingClientRect().top }
+    }
     setCollapsed((prev) => {
       const next = new Set(prev)
-      if (next.has(card.id)) {
-        for (const item of visibleCards) next.add(item.id)
-        next.delete(card.id)
-        return next
-      }
-      next.add(card.id)
+      for (const item of visibleCards) next.add(item.id)
+      if (prev.has(card.id)) next.delete(card.id)
       return next
     })
   }
@@ -1642,7 +1732,7 @@ export default function TowerCards(): JSX.Element {
         <span className="ml-auto flex items-center gap-1.5 text-[12px] text-slate-400">
           {filtered ? `共 ${cards.length} 张 · 匹配 ${visibleCards.length} 张` : `共 ${cards.length} 张卡`}
           <span className="text-slate-300">·</span>
-          <span>{materials.length} 项</span>
+          <span title={filtered ? '当前筛出来的行数' : '全部单台用料行数'}>{shownRowCount} 项</span>
           <button
             type="button"
             disabled={missingTotal === 0 && !missingOnly}
@@ -1832,6 +1922,7 @@ export default function TowerCards(): JSX.Element {
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-3 text-[10px] text-slate-400">
           <span title="每个分类第一行前的 ⠿ 可以按住拖动，整组会一起换位置">⠿ 按住分类首行可拖动排序</span>
+          <span title="点卡片任意空白处开合，同一时间只留一张详细开着">点空白开合 · 一次一张</span>
           {visibleCards.length > 0 && (
             <>
               <span className="h-px w-px" />
@@ -1952,7 +2043,15 @@ export default function TowerCards(): JSX.Element {
               displayRows = displayRows.filter((row) => hitScope.has(row.id))
             }
             const rowFiltered = missingActive || (tokens.length > 0 && hitsOnly && !modelHit)
-            const folded = collapsed.has(card.id) && tokens.length === 0 && !missingActive
+            const folded = collapsed.has(card.id)
+            // 收起时给一眼分类构成，扫榜单时不用挨个点开
+            const categories = [...new Set(rows.map((row) => row.category))]
+            const categoryText =
+              categories.length === 0
+                ? ''
+                : categories.length <= 3
+                  ? categories.join('、')
+                  : `${categories.slice(0, 3).join('、')} 等 ${categories.length} 类`
             return (
               <section
                 key={card.id}
@@ -1986,7 +2085,11 @@ export default function TowerCards(): JSX.Element {
               >
                 <div
                   className="relative mb-2 flex cursor-pointer items-center gap-2"
-                  title={folded ? '点卡片任意空白处展开，也能点这个小箭头' : '点卡片空白处收起，也能点这个小箭头'}
+                  title={
+                    folded
+                      ? '点卡片任意空白处展开（其它卡会自动收起）'
+                      : '点卡片空白处收起，整页只留一张开着'
+                  }
                 >
                   <button
                     type="button"
@@ -2161,9 +2264,14 @@ export default function TowerCards(): JSX.Element {
 
                 {folded ? (
                   <div className="flex flex-wrap items-center gap-x-2 border-t border-slate-100 pt-1.5 text-[11px] text-slate-400">
-                    <span>已收起 · {rows.length} 项</span>
-                    {unitText ? (
-                      <span className={unitCount > 1 ? 'text-amber-600' : ''} title={summaryTip}>
+                    <span>已收起</span>
+                    {categoryText ? (
+                      <span className="min-w-0 truncate" title={categories.join('、')}>
+                        {categoryText}
+                      </span>
+                    ) : null}
+                    {unitCount > 1 && unitText ? (
+                      <span className="text-amber-600" title={summaryTip}>
                         {unitText}
                       </span>
                     ) : null}

@@ -891,6 +891,13 @@ export default function TowerCards(): JSX.Element {
   const [materials, setMaterials] = useState<Material[]>([])
   const [loading, setLoading] = useState(true)
   const [keyword, setKeyword] = useState('')
+  /**
+   * keyword 是搜索框里正在打的字（即时回显），query 是真正拿去筛选和重排的口径。
+   * 中间隔 220ms：敲字时只更新输入框，等手停下来才筛一次。
+   * 不这么做的话，每敲一个字符就会把全页卡片摊开、挂上百行，重渲染跟不上手速，
+   * 输入框里的字会被状态回写盖掉，看上去像「卡住不动、得再点一下」。
+   */
+  const [query, setQuery] = useState('')
   const [kind, setKind] = useState<'all' | 'closed' | 'open'>('all')
   const [createOpen, setCreateOpen] = useState(false)
   const [newModel, setNewModel] = useState('')
@@ -906,6 +913,13 @@ export default function TowerCards(): JSX.Element {
   const [failedExports, setFailedExports] = useState<{ file: string; reason: string }[]>([])
   const [failedOpen, setFailedOpen] = useState(false)
   const [collapsed, setCollapsed] = useState<Set<string>>(() => readCollapsed())
+
+  // 手停下来 220ms 才把搜索词交给筛选；敲字期间界面不重排，输入才连贯
+  useEffect(() => {
+    if (keyword === query) return
+    const timer = window.setTimeout(() => setQuery(keyword), 220)
+    return () => window.clearTimeout(timer)
+  }, [keyword, query])
   const [cardMenu, setCardMenu] = useState<string | null>(null)
   const [summaryCard, setSummaryCard] = useState<string | null>(null)
   const [categoryUndo, setCategoryUndo] = useState<{
@@ -1020,13 +1034,13 @@ export default function TowerCards(): JSX.Element {
   }, [cards, collapsed])
 
   // 搜索 / 筛选一变就把卡摊开，否则命中的行藏在收起态里，等于白搜；退出筛选再还原成原来那副样子
-  const filterSig = `${keyword}\u0001${kind}\u0001${missingOnly ? '1' : '0'}`
+  const filterSig = `${query}\u0001${kind}\u0001${missingOnly ? '1' : '0'}`
   const lastFilterSig = useRef(filterSig)
   const preFilterCollapsed = useRef<Set<string> | null>(null)
   useEffect(() => {
     if (lastFilterSig.current === filterSig) return
     lastFilterSig.current = filterSig
-    if (parseTokens(keyword).length > 0 || missingOnly || kind !== 'all') {
+    if (parseTokens(query).length > 0 || missingOnly || kind !== 'all') {
       setCollapsed((prev) => {
         if (preFilterCollapsed.current === null) preFilterCollapsed.current = new Set(prev)
         return prev.size === 0 ? prev : new Set<string>()
@@ -1036,7 +1050,7 @@ export default function TowerCards(): JSX.Element {
     const back = preFilterCollapsed.current
     preFilterCollapsed.current = null
     if (back !== null) setCollapsed(back)
-  }, [filterSig, keyword, missingOnly, kind])
+  }, [filterSig, query, missingOnly, kind])
 
   /**
    * 手风琴切换会连带收起别的卡，被点的那张会被顶上或顶下。
@@ -1249,9 +1263,26 @@ export default function TowerCards(): JSX.Element {
 
   const clearSearch = (): void => {
     setKeyword('')
+    setQuery('')
     setHitsOnly(false)
     setHitScope(new Set())
   }
+
+  // 「只看命中行」开着时，搜索词一变就重算命中行集合；和筛选同一个节奏，两边不会打架
+  useEffect(() => {
+    if (!hitsOnly) return
+    const words = parseTokens(query)
+    if (words.length === 0) {
+      setHitsOnly(false)
+      setHitScope(new Set())
+      return
+    }
+    const ids = new Set<string>()
+    for (const row of materials) {
+      if (rowHit(row, words, searchKey(row.towerModel))) ids.add(row.id)
+    }
+    setHitScope(ids)
+  }, [query, hitsOnly, materials])
 
   /** 新建/复制/改名/恢复后：先撤掉所有筛选，保证新卡一定看得见，再滚过去 */
   const revealCard = (id: string): void => {
@@ -1270,7 +1301,7 @@ export default function TowerCards(): JSX.Element {
     })
   }
 
-  const tokens = useMemo(() => parseTokens(keyword), [keyword])
+  const tokens = useMemo(() => parseTokens(query), [query])
 
   const visibleCards = useMemo(() => {
     return cards.filter((card) => {
@@ -1293,7 +1324,7 @@ export default function TowerCards(): JSX.Element {
     [materials]
   )
 
-  const filtered = keyword.trim() !== '' || kind !== 'all' || missingOnly || missingCardId !== null
+  const filtered = query.trim() !== '' || kind !== 'all' || missingOnly || missingCardId !== null
 
   /** 筛选时顶上不该还写全量行数——按当前真正摊在屏幕上的行数算 */
   const shownRowCount = useMemo(() => {
@@ -1828,18 +1859,9 @@ export default function TowerCards(): JSX.Element {
               placeholder="搜塔型 / 规格 / 分类"
               title="多个词用空格隔开，要同时对得上（型号、分类、规格、备注都算）"
               className="input h-8 w-full pr-7"
-              onChange={(event) => {
-                const nextKeyword = event.target.value
-                setKeyword(nextKeyword)
-                if (!hitsOnly) return
-                const nextWords = parseTokens(nextKeyword)
-                if (nextWords.length === 0) {
-                  setHitsOnly(false)
-                  setHitScope(new Set())
-                  return
-                }
-                setHitScope(buildHitScope(nextWords))
-              }}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(event) => setKeyword(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Escape') {
                   event.preventDefault()

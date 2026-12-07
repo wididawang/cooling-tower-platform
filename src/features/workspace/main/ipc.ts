@@ -2,6 +2,7 @@ import { BrowserWindow, dialog } from 'electron'
 import { z } from 'zod'
 import { CHANNELS } from '@shared/channels'
 import type {
+  CadImportResult,
   Workspace,
   WorkspaceDetail,
   WorkspaceFilePage
@@ -9,6 +10,7 @@ import type {
 import {
   addPaths,
   createWorkspace,
+  importCadFiles,
   listAllWorkspaces,
   openWorkspaceFile,
   queryWorkspaceFiles,
@@ -90,6 +92,32 @@ export function registerWorkspaceIpc(): void {
             })
       if (picked.canceled || picked.filePaths.length === 0) return null
       return addPaths(input.workspaceId, picked.filePaths)
+    }
+  )
+
+  // CAD 卡拖入：复制进「CAD 图纸库」再登记；原文件不动
+  handle(
+    CHANNELS.workspace.importCadFiles,
+    z.object({
+      workspaceId: idSchema,
+      paths: z.array(z.string().trim().min(1).max(500)).min(1).max(200)
+    }),
+    (input): Promise<CadImportResult> => importCadFiles(input.workspaceId, input.paths)
+  )
+
+  // CAD 卡「添加 CAD」：选 dwg/dxf 后同样复制入库
+  handle(
+    CHANNELS.workspace.pickCad,
+    z.object({ workspaceId: idSchema }),
+    async (input): Promise<CadImportResult | null> => {
+      const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+      const picked = await dialog.showOpenDialog(window, {
+        title: '选择 CAD 图纸（可多选，会复制到 CAD 图纸库）',
+        properties: ['openFile', 'multiSelections'],
+        filters: [{ name: 'CAD 图纸（dwg/dxf）', extensions: ['dwg', 'dxf'] }]
+      })
+      if (picked.canceled || picked.filePaths.length === 0) return null
+      return importCadFiles(input.workspaceId, picked.filePaths)
     }
   )
 

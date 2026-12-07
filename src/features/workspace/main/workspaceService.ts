@@ -1,9 +1,10 @@
 import { existsSync } from 'fs'
-import { readdir, stat } from 'fs/promises'
+import { copyFile, mkdir, readdir, stat, utimes } from 'fs/promises'
 import path from 'path'
 import { shell } from 'electron'
 import { classifyFileKind, LIBRARY_SKIP_DIR_NAMES, LIBRARY_SKIP_FILE_SUFFIXES } from '@shared/constants'
 import type {
+  CadImportResult,
   Workspace,
   WorkspaceDetail,
   WorkspaceFile,
@@ -28,6 +29,7 @@ import {
 } from '@features/workspace/main/workspaceRepo'
 import { logger } from '@main/utils/logger'
 import { AppError } from '@main/utils/result'
+import { getSettings } from '@features/settings/main/settingsService'
 
 function assertWorkspace(id: string): Workspace {
   const workspace = listWorkspaces().find((item) => item.id === id)
@@ -172,6 +174,89 @@ export async function addPaths(workspaceId: string, paths: string[]): Promise<Wo
   const detail = workspaceDetail(workspaceId)
   if (!detail) throw new AppError('该窗口不存在或已删除')
   return detail
+}
+
+/** CAD 卡只收这两种图纸；dwt/dgn 属于模板/其他格式，仍按原来的「添加文件」登记，不自动入库 */
+const CAD_LIBRARY_EXTS = new Set(['dwg', 'dxf'])
+
+function pathKey(value: string): string {
+  return process.platform === 'win32' ? path.resolve(value).toLowerCase() : path.resolve(value)
+}
+
+/** 拖进来的文件如果已经在图纸库里，就别复制第二份，直接登记原路径 */
+function isInsideDir(filePath: string, dir: string): boolean {
+  const file = pathKey(filePath)
+  const root = pathKey(dir)
+  return file === root || file.startsWith(root + path.sep)
+}
+
+async function copyCadToLibrary(root: string, source: string): Promise<string> {
+  if (isInsideDir(source, root)) return source
+  const info = await stat(source)
+  const ext = path.extname(source)
+  const base = path.basename(source, ext)
+  let target = path.join(root, path.basename(source))
+  let index = 2
+  while (existsSync(target)) {
+    target = path.join(root, `${base} (${index})${ext}`)
+    index += 1
+  }
+  await copyFile(source, target)
+  // 让卡片里的“修改时间”还是原图纸的时间，方便判断版本
+  await utimes(target, info.atime, info.mtime).catch(() => undefined)
+  return target
+}
+
+/**
+ * CAD 卡拖入/添加：先把 dwg/dxf 复制到设置里的「CAD 图纸库」，
+ * 再把副本登记到卡片。原文件不动；非 CAD 或读不到的文件跳过并回报。
+ */
+export async function importCadFiles(workspaceId: string, paths: string[]): Promise<CadImportResult> {
+  assertWorkspace(workspaceId)
+  const accepted = paths.map((item) => item.trim()).filter((item) => item.length > 0)
+  if (accepted.length === 0) throw new AppError('没有拿到拖入的 CAD 文件路径，请改用「添加 CAD」')
+  const root = getSettings().cadLibraryDir
+  try {
+    await mkdir(root, { recursive: true })
+  } catch {
+    throw new AppError(`CAD 图纸库不可用：${root}，请到设置里换一个目录`)
+  }
+
+  const copied: string[] = []
+  const skipped: string[] = []
+  for (const source of accepted) {
+    if (!existsSync(source)) {
+      skipped.push(`${path.basename(source)}（文件不存在）`)
+      continue
+    }
+    let info
+    try {
+      info = await stat(source)
+    } catch {
+      skipped.push(`${path.basename(source)}（无法读取）`)
+      continue
+    }
+    if (!info.isFile()) {
+      skipped.push(`${path.basename(source)}（不是文件）`)
+      continue
+    }
+    const ext = path.extname(source).toLowerCase().replace('.', '')
+    if (!CAD_LIBRARY_EXTS.has(ext)) {
+      skipped.push(`${path.basename(source)}（不是 dwg/dxf）`)
+      continue
+    }
+    try {
+      copied.push(await copyCadToLibrary(root, source))
+    } catch (error) {
+      skipped.push(`${path.basename(source)}（复制失败：${error instanceof Error ? error.message : '未知错误'}）`)
+    }
+  }
+  if (copied.length === 0) {
+    throw new AppError(`没有可导入的 CAD（只收 dwg/dxf）：${skipped.slice(0, 3).join('；')}`)
+  }
+  const detail = await addPaths(workspaceId, copied)
+  logger.info(`CAD 入库：卡片 ${workspaceId} 新增 ${copied.length} 个，目录 ${root}`)
+  return { detail, imported: copied.length, skipped, dir: root }
 }
 
 export async function removeRoot(workspaceId: string, rootPath: string): Promise<WorkspaceDetail> {

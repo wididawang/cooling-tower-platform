@@ -1,6 +1,6 @@
 import type { AttachmentCategory, FileKind, LibraryCategory, ProjectStatus } from '@shared/types'
 
-export const APP_NAME = '冷却塔技术平台'
+export const APP_NAME = '科尔德冷却设备技术平台'
 
 export const APP_VERSION = '0.5.0'
 

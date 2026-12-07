@@ -11,7 +11,38 @@ import { AppError } from '@main/utils/result'
 const KEY_ROOT_DIR = 'rootDir'
 const KEY_BACKUP_KEEP = 'backupKeep'
 const KEY_LIBRARY_ROOT = 'libraryRoot'
+const KEY_LIBRARY_ROOTS = 'libraryRoots'
 const KEY_MATERIAL_DIR = 'materialExportDir'
+const KEY_PURCHASE_DIR = 'purchaseExportDir'
+const KEY_INVENTORY_DIR = 'inventoryExportDir'
+const KEY_CAD_DIR = 'cadLibraryDir'
+
+/** 采购清单 Excel 的默认去处：按用户要求放在产出盘的「采购清单库」，可在设置或建单确认窗里改 */
+const DEFAULT_PURCHASE_DIR = 'G:\\LC\\AI产出\\采购清单库'
+
+/** 库存材料 Excel 的默认去处：按用户要求放在产出盘的「库存材料库」，可在设置或库存页里改 */
+const DEFAULT_INVENTORY_DIR = 'G:\\LC\\AI产出\\库存材料库'
+
+/** CAD 图纸库默认去处：拖入/添加的 dwg/dxf 复制到这里，可在设置里改 */
+const DEFAULT_CAD_DIR = 'G:\\LC\\AI产出\\CAD图纸库'
+
+/** 旧版本只存了一个 libraryRoot，读的时候自动当成“一个来源目录” */
+function parseRoots(storedRoots: string | undefined, fallback: string): string[] {
+  if (storedRoots) {
+    try {
+      const parsed: unknown = JSON.parse(storedRoots)
+      if (Array.isArray(parsed)) {
+        return parsed
+          .filter((item): item is string => typeof item === 'string')
+          .map((item) => item.trim())
+          .filter((item) => item.length > 0)
+      }
+    } catch {
+      // 存坏了就当没有，回退到单目录，不让资料库整体打不开
+    }
+  }
+  return [fallback]
+}
 
 function parseBackupKeep(stored: string | undefined): number {
   const value = Number.parseInt(stored ?? '', 10)
@@ -30,10 +61,67 @@ export function getSettings(): Settings {
   const storedLibraryRoot = stored[KEY_LIBRARY_ROOT]?.trim()
   const libraryRoot =
     storedLibraryRoot && storedLibraryRoot.length > 0 ? storedLibraryRoot : DEFAULT_LIBRARY_ROOT
+  const libraryRoots = parseRoots(stored[KEY_LIBRARY_ROOTS], libraryRoot)
   const storedMaterialDir = stored[KEY_MATERIAL_DIR]?.trim()
   const materialExportDir =
     storedMaterialDir && storedMaterialDir.length > 0 ? storedMaterialDir : defaultMaterialDir()
-  return { rootDir, libraryRoot, backupKeep: parseBackupKeep(stored[KEY_BACKUP_KEEP]), materialExportDir }
+  const storedPurchaseDir = stored[KEY_PURCHASE_DIR]?.trim()
+  const purchaseExportDir =
+    storedPurchaseDir && storedPurchaseDir.length > 0 ? storedPurchaseDir : DEFAULT_PURCHASE_DIR
+  const storedInventoryDir = stored[KEY_INVENTORY_DIR]?.trim()
+  const inventoryExportDir =
+    storedInventoryDir && storedInventoryDir.length > 0 ? storedInventoryDir : DEFAULT_INVENTORY_DIR
+  const storedCadDir = stored[KEY_CAD_DIR]?.trim()
+  const cadLibraryDir = storedCadDir && storedCadDir.length > 0 ? storedCadDir : DEFAULT_CAD_DIR
+  return {
+    rootDir,
+    libraryRoot: libraryRoots[0] ?? '',
+    libraryRoots,
+    backupKeep: parseBackupKeep(stored[KEY_BACKUP_KEEP]),
+    materialExportDir,
+    purchaseExportDir,
+    inventoryExportDir,
+    cadLibraryDir
+  }
+}
+
+/** Windows 下同一个目录可能写成 G:\lc 或 g:\LC，比较和去重都按小写绝对路径 */
+function rootKey(value: string): string {
+  return process.platform === 'win32' ? path.resolve(value).toLowerCase() : path.resolve(value)
+}
+
+/**
+ * 保存来源目录列表：逐个校验是绝对路径且真实存在，去掉重复和被包含的子目录
+ * （父目录已经扫了，再扫子目录只会出现重复条目）。
+ */
+export function saveLibraryRoots(roots: string[]): string[] {
+  const unique: string[] = []
+  const keys: string[] = []
+  for (const raw of roots) {
+    const value = raw.trim()
+    if (!value) continue
+    if (!path.isAbsolute(value)) throw new AppError(`来源目录必须是绝对路径：${value}`)
+    if (!existsSync(value)) throw new AppError(`来源目录不存在：${value}`)
+    const key = rootKey(value)
+    if (keys.includes(key)) continue
+    const insideExisting = keys.some((item) => key.startsWith(item + path.sep))
+    if (insideExisting) continue
+    // 新目录是已有目录的父级：把被它包住的旧目录摘掉
+    for (let index = keys.length - 1; index >= 0; index -= 1) {
+      const existing = keys[index]
+      if (existing && existing.startsWith(key + path.sep)) {
+        keys.splice(index, 1)
+        unique.splice(index, 1)
+      }
+    }
+    keys.push(key)
+    unique.push(path.resolve(value))
+  }
+  // 允许清空：界面上的来源记录可以全部关掉，磁盘文件不动，只是暂时不扫
+  setSetting(KEY_LIBRARY_ROOTS, JSON.stringify(unique))
+  // 旧的单目录配置同步成第一个，别让设置页显示成过时的路径
+  setSetting(KEY_LIBRARY_ROOT, unique[0] ?? '')
+  return unique
 }
 
 /**
@@ -70,12 +158,16 @@ export async function updateSettings(patch: SettingsPatch): Promise<Settings> {
     }
     setSetting(KEY_BACKUP_KEEP, String(patch.backupKeep))
   }
+  if (patch.libraryRoots !== undefined) {
+    saveLibraryRoots(patch.libraryRoots)
+  }
   if (patch.libraryRoot !== undefined) {
     const libraryRoot = patch.libraryRoot.trim()
     if (!libraryRoot) throw new AppError('资料库目录不能为空')
     if (!path.isAbsolute(libraryRoot)) throw new AppError('资料库目录必须是绝对路径，例如 G:\\lc')
     if (!existsSync(libraryRoot)) throw new AppError('该目录不存在，请选择一个已存在的文件夹')
-    setSetting(KEY_LIBRARY_ROOT, libraryRoot)
+    // 设置页选的是“唯一来源”，会覆盖资料库页里加的多目录；资料库页的增删走 libraryRoots
+    saveLibraryRoots([libraryRoot])
   }
   if (patch.materialExportDir !== undefined) {
     const materialExportDir = patch.materialExportDir.trim()
@@ -87,6 +179,37 @@ export async function updateSettings(patch: SettingsPatch): Promise<Settings> {
     const usable = await isDirUsable(materialExportDir)
     if (!usable) throw new AppError('该目录不可创建或不可写，请换一个目录')
     setSetting(KEY_MATERIAL_DIR, materialExportDir)
+  }
+  if (patch.purchaseExportDir !== undefined) {
+    const purchaseExportDir = patch.purchaseExportDir.trim()
+    if (!purchaseExportDir) throw new AppError('采购清单保存目录不能为空')
+    if (!path.isAbsolute(purchaseExportDir)) {
+      throw new AppError('采购清单保存目录必须是绝对路径，例如 G:\\LC\\AI产出\\采购清单库')
+    }
+    // 和单台用料一样：目录可以还不存在，先建出来试写一次，提前发现盘符/权限问题
+    const usable = await isDirUsable(purchaseExportDir)
+    if (!usable) throw new AppError('该目录不可创建或不可写，请换一个目录')
+    setSetting(KEY_PURCHASE_DIR, purchaseExportDir)
+  }
+  if (patch.inventoryExportDir !== undefined) {
+    const inventoryExportDir = patch.inventoryExportDir.trim()
+    if (!inventoryExportDir) throw new AppError('库存材料保存目录不能为空')
+    if (!path.isAbsolute(inventoryExportDir)) {
+      throw new AppError('库存材料保存目录必须是绝对路径，例如 G:\\LC\\AI产出\\库存材料库')
+    }
+    const usable = await isDirUsable(inventoryExportDir)
+    if (!usable) throw new AppError('该目录不可创建或不可写，请换一个目录')
+    setSetting(KEY_INVENTORY_DIR, inventoryExportDir)
+  }
+  if (patch.cadLibraryDir !== undefined) {
+    const cadLibraryDir = patch.cadLibraryDir.trim()
+    if (!cadLibraryDir) throw new AppError('CAD 图纸保存目录不能为空')
+    if (!path.isAbsolute(cadLibraryDir)) {
+      throw new AppError('CAD 图纸保存目录必须是绝对路径，例如 G:\\LC\\AI产出\\CAD图纸库')
+    }
+    const usable = await isDirUsable(cadLibraryDir)
+    if (!usable) throw new AppError('该目录不可创建或不可写，请换一个目录')
+    setSetting(KEY_CAD_DIR, cadLibraryDir)
   }
   return getSettings()
 }

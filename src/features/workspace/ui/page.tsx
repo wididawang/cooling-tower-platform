@@ -218,6 +218,105 @@ function CardDetail({ card, keyword, initialKind, onOpenFile, onFileAction }: Ca
   )
 }
 
+interface CadCardProps {
+  card: Workspace
+  files: WorkspaceFile[]
+  loading: boolean
+  busy: boolean
+  dragging: boolean
+  onAdd: () => void
+  onViewAll: () => void
+  onOpenFile: (file: WorkspaceFile) => void
+  onDragEnter: () => void
+  onDragLeave: () => void
+  onDrop: (event: React.DragEvent<HTMLDivElement>) => void
+}
+
+/** CAD 图纸页的一张塔型卡：只管这个型号登记了哪些 dwg/dxf，采购导出时按型号带出来 */
+function CadCard({
+  card,
+  files,
+  loading,
+  busy,
+  dragging,
+  onAdd,
+  onViewAll,
+  onOpenFile,
+  onDragEnter,
+  onDragLeave,
+  onDrop
+}: CadCardProps): JSX.Element {
+  const total = Math.max(card.byKind.cad ?? 0, files.length)
+  return (
+    <div
+      className={`card flex h-[300px] w-full break-inside-avoid flex-col gap-2 p-3 transition-colors ${
+        dragging ? 'border-brand bg-[#f7faff]' : ''
+      }`}
+      onDragEnter={(event) => {
+        event.preventDefault()
+        onDragEnter()
+      }}
+      onDragOver={(event) => event.preventDefault()}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+    >
+      <div className="flex shrink-0 items-center gap-2">
+        <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-slate-800" title={card.name}>
+          {card.name}
+        </span>
+        <span className="shrink-0 rounded bg-[#f3eefb] px-1.5 py-0.5 text-[11px] text-[#5b3aa8]">
+          CAD {total}
+        </span>
+      </div>
+      <div className="shrink-0 truncate text-[11px] text-slate-400">{card.note || '未写备注'}</div>
+
+      <div className="min-h-0 flex-1 overflow-auto rounded border border-line bg-[#fbfcfe] p-1.5">
+        {loading && files.length === 0 ? (
+          <div className="flex h-full items-center justify-center text-[11px] text-slate-400">读取中…</div>
+        ) : files.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center gap-1 px-3 text-center text-[11px] leading-5 text-slate-400">
+            <span>把 dwg / dxf 拖进这张卡，或点「添加 CAD」</span>
+            <span>文件会先复制到 CAD 图纸库，再登记到这里</span>
+          </div>
+        ) : (
+          <div className="space-y-0.5">
+            {files.slice(0, 4).map((file) => (
+              <button
+                key={file.id}
+                type="button"
+                className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left hover:bg-white"
+                title={file.path}
+                onClick={() => onOpenFile(file)}
+              >
+                <span className="shrink-0 rounded bg-[#f3eefb] px-1 py-0.5 text-[10px] text-[#5b3aa8]">
+                  {file.ext ? file.ext.toUpperCase() : 'CAD'}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-[11px] text-slate-700">{file.name}</span>
+                <span className="shrink-0 text-[10px] text-slate-400">{formatBytes(file.sizeBytes)}</span>
+              </button>
+            ))}
+            {files.length > 4 ? (
+              <div className="px-1.5 pt-1 text-[10px] text-slate-400">还有 {files.length - 4} 个，点「查看全部」</div>
+            ) : null}
+          </div>
+        )}
+      </div>
+
+      <div className="flex shrink-0 items-center gap-2">
+        <button type="button" className="btn-primary h-7 px-2 text-[11px]" disabled={busy} onClick={onAdd}>
+          添加 CAD
+        </button>
+        <button type="button" className="btn h-7 px-2 text-[11px]" onClick={onViewAll}>
+          查看全部
+        </button>
+        <span className="ml-auto text-[10px] text-slate-400">
+          {dragging ? '松手就入库' : files.length > 0 ? formatDateTime(files[0].modifiedAt) : ''}
+        </span>
+      </div>
+    </div>
+  )
+}
+
 export default function Workspace(): JSX.Element {
   const list = useWorkspaceStore((state) => state.list)
   const activeId = useWorkspaceStore((state) => state.activeId)
@@ -230,13 +329,16 @@ export default function Workspace(): JSX.Element {
   const removeById = useWorkspaceStore((state) => state.removeById)
   const addPathsTo = useWorkspaceStore((state) => state.addPathsTo)
   const pickAndAdd = useWorkspaceStore((state) => state.pickAndAdd)
+  const importCad = useWorkspaceStore((state) => state.importCad)
+  const pickCad = useWorkspaceStore((state) => state.pickCad)
   const removeRoot = useWorkspaceStore((state) => state.removeRoot)
   const rescan = useWorkspaceStore((state) => state.rescan)
   const setKeyword = useWorkspaceStore((state) => state.setKeyword)
 
-  const [view, setView] = useState<'query' | 'towers'>(() => {
+  const [view, setView] = useState<'query' | 'towers' | 'cad'>(() => {
     try {
-      return window.localStorage.getItem('workspaceView') === 'towers' ? 'towers' : 'query'
+      const saved = window.localStorage.getItem('workspaceView')
+      return saved === 'towers' || saved === 'cad' ? saved : 'query'
     } catch {
       return 'query'
     }
@@ -255,6 +357,9 @@ export default function Workspace(): JSX.Element {
   const [sourceTarget, setSourceTarget] = useState<string | null>(null)
   const [fileAction, setFileAction] = useState<FileAction | null>(null)
   const [detailTarget, setDetailTarget] = useState<{ card: Workspace; initialKind: FileKind | '' } | null>(null)
+  /** CAD 图纸页：按卡片一次性取前 500 个 CAD，卡片里直接列文件 */
+  const [cadFiles, setCadFiles] = useState<Record<string, WorkspaceFile[]>>({})
+  const [cadLoading, setCadLoading] = useState(false)
 
   useEffect(() => {
     const boot = async (): Promise<void> => {
@@ -279,6 +384,37 @@ export default function Workspace(): JSX.Element {
     window.localStorage.setItem('workspaceView', view)
   }, [view])
 
+  useEffect(() => {
+    if (view !== 'cad') return
+    if (list.length === 0) {
+      setCadFiles({})
+      setCadLoading(false)
+      return
+    }
+    let cancelled = false
+    setCadLoading(true)
+    void Promise.all(
+      list.map(async (card) => {
+        const result = await window.api.workspace.query({
+          workspaceId: card.id,
+          kind: 'cad',
+          page: 1,
+          pageSize: 500
+        })
+        return [card.id, result.ok ? result.data.items : []] as [string, WorkspaceFile[]]
+      })
+    )
+      .then((entries) => {
+        if (!cancelled) setCadFiles(Object.fromEntries(entries) as Record<string, WorkspaceFile[]>)
+      })
+      .finally(() => {
+        if (!cancelled) setCadLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [view, list])
+
   const toggleCollapse = (id: string): void => {
     setCollapsed((previous) => (previous.includes(id) ? previous.filter((item) => item !== id) : [...previous, id]))
   }
@@ -298,6 +434,10 @@ export default function Workspace(): JSX.Element {
 
   const matchedCards = useMemo(() => list.filter((item) => matchesCardName(item.name, keyword)), [list, keyword])
   const allCollapsed = list.length > 0 && list.every((item) => collapsed.includes(item.id))
+  const cadTotal = useMemo(
+    () => list.reduce((sum, card) => sum + (card.byKind.cad ?? 0), 0),
+    [list]
+  )
 
   const focusAnd = async (id: string, action: () => Promise<void>): Promise<void> => {
     await select(id)
@@ -318,6 +458,22 @@ export default function Workspace(): JSX.Element {
     await addPathsTo(id, paths)
     setCollapsed((previous) => previous.filter((item) => item !== id))
     toastSuccess(`已加入 ${paths.length} 项并扫描完成`)
+  }
+
+  /** CAD 卡拖入：只收 dwg/dxf，主进程会先复制到设置里的 CAD 图纸库再登记副本 */
+  const handleCadDrop = async (id: string, event: React.DragEvent<HTMLDivElement>): Promise<void> => {
+    event.preventDefault()
+    event.stopPropagation()
+    setDragCard(null)
+    const files = Array.from(event.dataTransfer.files ?? [])
+    if (files.length === 0) return
+    const paths = window.api.workspace.pathsFromDrop(files)
+    if (paths.length === 0) {
+      toastError('系统没读出拖入文件的路径，请改用「添加 CAD」')
+      return
+    }
+    await select(id)
+    await importCad(id, paths)
   }
 
   const openFile = async (file: WorkspaceFile): Promise<void> => {
@@ -377,6 +533,16 @@ export default function Workspace(): JSX.Element {
             aria-pressed={view === 'towers'}
           >
             塔型界面
+          </button>
+          <button
+            type="button"
+            className={`rounded px-2.5 py-1 text-[12px] ${
+              view === 'cad' ? 'bg-brand text-white' : 'text-slate-600 hover:text-brand'
+            }`}
+            onClick={() => setView('cad')}
+            aria-pressed={view === 'cad'}
+          >
+            CAD 图纸
           </button>
         </div>
         <span className="ml-auto rounded bg-[#f1f3f5] px-2 py-0.5 text-[11px] text-slate-500">
@@ -477,7 +643,7 @@ export default function Workspace(): JSX.Element {
           </div>
           </div>
         </div>
-      ) : (
+      ) : view === 'towers' ? (
         <>
           {/* 塔型界面：建卡、拖文件、按类型拆小卡片 */}
           <div className="flex shrink-0 items-center gap-2">
@@ -548,6 +714,63 @@ export default function Workspace(): JSX.Element {
                 <EmptyState
                   title="还没有卡片"
                   description="点“新建卡片窗口”建一张，或者直接把 G 盘上的资料文件夹拖进卡片里。软件只登记路径并分类，不改动原文件。"
+                />
+              </div>
+            )}
+          </div>
+        </>
+      ) : (
+        <>
+          {/* CAD 图纸界面：按塔型卡片登记 dwg/dxf，采购保存时按型号自动带出来 */}
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <span className="text-[13px] font-medium text-slate-800">CAD 图纸</span>
+            <span className="text-[11px] text-slate-400">
+              共 {list.length} 个塔型 · {cadTotal.toLocaleString()} 个 CAD；新建采购单保存时，会按塔型把这里的 CAD 调出来让你选
+            </span>
+            <span className="ml-auto rounded bg-[#f1f3f5] px-2 py-0.5 text-[11px] text-slate-500">
+              只登记路径：导出时复制，不改原文件
+            </span>
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-auto">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {list.map((card) => (
+                <CadCard
+                  key={card.id}
+                  card={card}
+                  files={cadFiles[card.id] ?? []}
+                  loading={cadLoading}
+                  busy={busy}
+                  dragging={dragCard === card.id}
+                  onAdd={() =>
+                    void focusAnd(card.id, async () => {
+                      await pickCad(card.id)
+                    })
+                  }
+                  onViewAll={() => setDetailTarget({ card, initialKind: 'cad' })}
+                  onOpenFile={(file) => void openFile(file)}
+                  onDragEnter={() => setDragCard(card.id)}
+                  onDragLeave={() => setDragCard((current) => (current === card.id ? null : current))}
+                  onDrop={(event) => void handleCadDrop(card.id, event)}
+                />
+              ))}
+
+              <button
+                type="button"
+                className="card flex h-[300px] w-full flex-col items-center justify-center gap-2 border-dashed text-slate-400 hover:border-brand hover:text-brand"
+                onClick={() => void createWindow()}
+              >
+                <span className="text-[26px] leading-none">＋</span>
+                <span className="text-[12px]">新建塔型卡片</span>
+                <span className="text-[11px]">一个卡片放一个型号的 CAD</span>
+              </button>
+            </div>
+
+            {list.length === 0 && (
+              <div className="mt-3">
+                <EmptyState
+                  title="还没有塔型卡片"
+                  description="先建一张塔型卡片，把每个型号的 dwg/dxf 加进去；采购单保存时会按塔型自动弹出来让你选。"
                 />
               </div>
             )}

@@ -1,5 +1,6 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { APP_NAME, APP_VERSION } from '@shared/constants'
+import logo from '../assets/logo.png'
 import ErrorBoundary from '@renderer/components/ErrorBoundary'
 
 interface NavItem {
@@ -22,6 +23,7 @@ type NavIconName =
   | 'parts'
   | 'cut'
   | 'check'
+  | 'stock'
   | 'settings'
 
 const NAV_ITEMS: NavItem[] = [
@@ -29,6 +31,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/projects', label: '项目台账', section: '业务', icon: 'project' },
   { to: '/bom', label: '采购清单', section: '业务', icon: 'bom' },
   { to: '/unit-materials', label: '单台用料', section: '业务', icon: 'layers' },
+  { to: '/inventory', label: '库存材料', section: '业务', icon: 'stock' },
   { to: '/library', label: '资料库', section: '资料', icon: 'library' },
   { to: '/workspace', label: '冷却塔项目文件', section: '资料', icon: 'tower' },
   { to: '/parts', label: '板件清单', section: '生产', icon: 'parts' },
@@ -100,6 +103,13 @@ function NavIcon({ name }: { name: NavIconName }): JSX.Element {
         <path d="M8.2 12.4l2.6 2.7 5-6.2" />
       </>
     ),
+    stock: (
+      <>
+        <path d="M4 8.2l8-4 8 4v9.6l-8 4-8-4z" />
+        <path d="M4 8.2l8 4 8-4M12 12.2v9.4" />
+        <path d="M8 6.2l8 4" />
+      </>
+    ),
     settings: (
       <>
         <circle cx="12" cy="12" r="3.3" />
@@ -119,9 +129,7 @@ export default function AppLayout(): JSX.Element {
   return (
     <div className="flex h-full flex-col">
       <header className="flex h-[52px] shrink-0 items-center gap-2.5 border-b border-line bg-white px-5">
-        <span className="flex h-6 w-6 items-center justify-center rounded-[7px] bg-gradient-to-br from-[#2f78d2] to-[#164a90] text-[12px] font-semibold text-white">
-          冷
-        </span>
+        <img src={logo} alt="" className="h-6 w-6 rounded-[7px] object-contain" />
         <span className="text-[14px] font-semibold tracking-[-0.2px] text-slate-800">{APP_NAME}</span>
         <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500">v{APP_VERSION}</span>
         <span className="ml-auto flex items-center gap-1.5 text-[12px] text-slate-400">

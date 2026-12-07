@@ -1,27 +1,43 @@
 import { BrowserWindow, dialog, shell } from 'electron'
+import { mkdirSync, readdirSync, statSync } from 'fs'
+import path from 'path'
 import { z } from 'zod'
 import { CHANNELS } from '@shared/channels'
 import type {
   AnalysisCandidate,
+  DraftPreview,
   Material,
   MaterialCard,
   MaterialCardDeleted,
+  MaterialCleanupResult,
   MaterialExportResult,
   MaterialImportResult,
+  MaterialOldExportsResult,
   PurchaseDeletedEntry,
   PurchaseGroup,
   PurchaseItem,
   PurchaseOrder,
   PurchaseOrderDetail,
+  PurchaseExportResult,
   PurchaseUndoResult
 } from '@shared/types'
-import { checkDraftReady, generateDraft } from '@features/purchase/main/purchaseService'
-import { exportOrderFile } from '@features/purchase/main/purchaseExport'
+import {
+  checkDraftReady,
+  createMultiOrderFromPreview,
+  createOrderFromPreview,
+  generateDraft,
+  previewDraft
+} from '@features/purchase/main/purchaseService'
+import { exportOrderFile, exportOrderToDir } from '@features/purchase/main/purchaseExport'
+import { listCadCandidates, pickCadFiles } from '@features/purchase/main/purchaseCad'
 import { analyzeFiles } from '@features/purchase/main/purchaseAnalyze'
 import {
+  cleanupOldMaterialExports,
   exportAllCards,
   exportCard,
   getMaterialExportDir,
+  listOldMaterialExports,
+  openMaterialExportDir,
   pickAndImport,
   pickMaterialExportDir
 } from '@features/purchase/main/materialTransfer'
@@ -41,6 +57,7 @@ import {
   moveItem,
   moveItemTo,
   purgeDeleted,
+  purgeAllDeleted,
   purgeMaterialCard,
   redoDelete,
   clearUndo,
@@ -64,6 +81,8 @@ import {
   upsertMaterial
 } from '@features/purchase/main/purchaseRepo'
 import { handle } from '@main/ipc/registerIpc'
+import { AppError } from '@main/utils/result'
+import { getSettings } from '@features/settings/main/settingsService'
 
 const idSchema = z.string().trim().min(1, '缺少 ID').max(80)
 const text = (max: number): z.ZodString => z.string().trim().min(1).max(max)
@@ -141,6 +160,42 @@ function collectExportIssues(detail: PurchaseOrderDetail): string[] {
   return issues
 }
 
+/** 能识别的合同 / 技术方案后缀：和选择文件框保持一套 */
+const CONTRACT_EXTS = new Set(['.pdf', '.doc', '.docx', '.xlsx', '.xlsm', '.txt', '.jpg', '.jpeg', '.png', '.bmp'])
+const MAX_ANALYZE_FILES = 20
+
+/**
+ * 拖进来的可能是一个文件夹（里面装着合同和技术方案），展开成文件列表。
+ * 只读一层，不递归翻整个盘；读不了的目录直接跳过，不让整次识别失败。
+ */
+function expandContractPaths(paths: string[]): string[] {
+  const files: string[] = []
+  for (const raw of paths) {
+    const value = raw.trim()
+    if (!value) continue
+    const isDir = (() => {
+      try {
+        return statSync(value).isDirectory()
+      } catch {
+        return false
+      }
+    })()
+    if (!isDir) {
+      files.push(value)
+      continue
+    }
+    try {
+      for (const name of readdirSync(value)) {
+        if (!CONTRACT_EXTS.has(path.extname(name).toLowerCase())) continue
+        files.push(path.join(value, name))
+      }
+    } catch {
+      // 目录读不了（无权限 / 已被移走）就当没拖这一项
+    }
+  }
+  return files.slice(0, MAX_ANALYZE_FILES)
+}
+
 export function registerPurchaseIpc(): void {
   handle(CHANNELS.material.list, materialQuerySchema, (query): Material[] => listMaterials(query ?? {}))
   handle(CHANNELS.material.models, z.undefined(), (): string[] => listMaterialModels())
@@ -157,15 +212,11 @@ export function registerPurchaseIpc(): void {
     }),
     (input): MaterialCard => createMaterialCard(input)
   )
-  handle(
-    CHANNELS.material.copyCard,
-    z.object({ fromModel: text(60), toModel: text(60) }),
-    (input): MaterialCard => copyMaterialCard(input)
+  handle(CHANNELS.material.copyCard, z.object({ fromModel: text(60), toModel: text(60) }), (input): MaterialCard =>
+    copyMaterialCard(input)
   )
-  handle(
-    CHANNELS.material.renameCard,
-    z.object({ id: idSchema, towerModel: text(60) }),
-    (input): MaterialCard => renameMaterialCard(input.id, input.towerModel)
+  handle(CHANNELS.material.renameCard, z.object({ id: idSchema, towerModel: text(60) }), (input): MaterialCard =>
+    renameMaterialCard(input.id, input.towerModel)
   )
   handle(
     CHANNELS.material.setCardKind,
@@ -184,28 +235,44 @@ export function registerPurchaseIpc(): void {
 
   // 单台用料 Excel：每张卡一个文件，存到自定义目录；导入按文件名找同名卡
   handle(CHANNELS.material.exportDir, z.undefined(), (): string => getMaterialExportDir())
+  handle(CHANNELS.material.openExportDir, z.undefined(), (): Promise<void> => openMaterialExportDir())
   handle(CHANNELS.material.pickExportDir, z.undefined(), (): Promise<string | null> => pickMaterialExportDir())
-  handle(
-    CHANNELS.material.exportCard,
-    z.object({ towerModel: text(60) }),
-    (input): Promise<MaterialExportResult> => exportCard(input.towerModel)
+  handle(CHANNELS.material.exportCard, z.object({ towerModel: text(60) }), (input): Promise<MaterialExportResult> =>
+    exportCard(input.towerModel)
   )
   handle(CHANNELS.material.exportAll, z.undefined(), (): Promise<MaterialExportResult> => exportAllCards())
   handle(
-    CHANNELS.material.importFiles,
-    z.undefined(),
-    (): Promise<MaterialImportResult | null> => pickAndImport()
+    CHANNELS.material.oldExports,
+    z.object({
+      keepFiles: z.array(z.string().min(1).max(500)).max(100),
+      models: z.array(text(60)).max(100).nullable()
+    }),
+    (input): Promise<MaterialOldExportsResult> => listOldMaterialExports(input)
   )
+  handle(
+    CHANNELS.material.cleanupOldExports,
+    z.object({
+      keepFiles: z.array(z.string().min(1).max(500)).max(100),
+      files: z.array(z.string().min(1).max(260)).max(100)
+    }),
+    (input): Promise<MaterialCleanupResult> => cleanupOldMaterialExports(input.keepFiles, input.files)
+  )
+  handle(CHANNELS.material.importFiles, z.undefined(), (): Promise<MaterialImportResult | null> => pickAndImport())
 
   handle(CHANNELS.purchase.list, z.undefined(), (): PurchaseOrder[] => listOrders())
   handle(CHANNELS.purchase.detail, idSchema, (id): PurchaseOrderDetail => getOrderDetail(id))
-  handle(CHANNELS.purchase.create, z.object({
-    model: text(60),
-    customer: z.string().max(120).optional(),
-    towerQty: z.number().int('台数只能填整数').min(1, '台数至少 1 台').max(1000).optional(),
-    note: z.string().max(300).optional(),
-    sourceFiles: z.array(z.string().min(1).max(500)).max(20).optional()
-  }), (input): PurchaseOrderDetail => createOrder(input))
+  handle(
+    CHANNELS.purchase.create,
+    z.object({
+      model: text(60),
+      customer: z.string().max(120).optional(),
+      projectId: z.string().max(80).nullable().optional(),
+      towerQty: z.number().int('台数只能填整数').min(1, '台数至少 1 台').max(1000).optional(),
+      note: z.string().max(300).optional(),
+      sourceFiles: z.array(z.string().min(1).max(500)).max(20).optional()
+    }),
+    (input): PurchaseOrderDetail => createOrder(input)
+  )
   handle(CHANNELS.purchase.remove, idSchema, (id): void => removeOrder(id))
   handle(CHANNELS.purchase.setStatus, z.object({ id: idSchema, status: statusSchema }), (input): PurchaseOrder =>
     setOrderStatus(input.id, input.status)
@@ -216,7 +283,13 @@ export function registerPurchaseIpc(): void {
       id: idSchema,
       model: z.string().trim().min(1, '型号不能为空').max(40).optional(),
       customer: z.string().max(120).nullable().optional(),
+      projectId: z.string().max(80).nullable().optional(),
       towerQty: z.number().int('台数只能填整数').min(1, '台数至少 1 台').max(1000).optional(),
+      towers: z
+        .array(z.object({ model: text(60), qty: z.number().int().min(1).max(1000) }))
+        .min(2)
+        .max(20)
+        .optional(),
       note: z.string().max(500).nullable().optional(),
       shipDate: z.string().max(40).nullable().optional(),
       shipAddress: z.string().max(200).nullable().optional(),
@@ -228,57 +301,80 @@ export function registerPurchaseIpc(): void {
   handle(CHANNELS.purchase.addItem, itemSchema, (input): PurchaseItem => addItem(input))
   handle(CHANNELS.purchase.updateItem, itemPatchSchema, (patch): PurchaseItem => updateItem(patch))
   handle(CHANNELS.purchase.removeItem, idSchema, (id): void => removeItem(id))
-  handle(
-    CHANNELS.purchase.moveItem,
-    z.object({ id: idSchema, dir: z.enum(['up', 'down']) }),
-    (input): void => moveItem(input.id, input.dir)
+  handle(CHANNELS.purchase.moveItem, z.object({ id: idSchema, dir: z.enum(['up', 'down']) }), (input): void =>
+    moveItem(input.id, input.dir)
   )
-  handle(
-    CHANNELS.purchase.moveItemTo,
-    z.object({ id: idSchema, targetId: idSchema }),
-    (input): void => moveItemTo(input.id, input.targetId)
+  handle(CHANNELS.purchase.moveItemTo, z.object({ id: idSchema, targetId: idSchema }), (input): void =>
+    moveItemTo(input.id, input.targetId)
   )
   handle(
     CHANNELS.purchase.saveGroupTemplate,
-    z.object({ groups: z.array(z.object({ key: text(40), name: text(20) })).min(1).max(40) }),
+    z.object({
+      groups: z
+        .array(z.object({ key: text(40), name: text(20) }))
+        .min(1)
+        .max(40)
+    }),
     (input): PurchaseGroup[] => saveGroupTemplate(input.groups)
   )
   handle(
     CHANNELS.purchase.updateGroups,
     z.object({
       orderId: idSchema,
-      groups: z.array(z.object({ key: text(40), name: text(20) })).min(1).max(40)
+      groups: z
+        .array(z.object({ key: text(40), name: text(20) }))
+        .min(1)
+        .max(40)
     }),
     (input): PurchaseGroup[] => updateGroups(input.orderId, input.groups)
   )
-  handle(
-    CHANNELS.purchase.removeGroup,
-    z.object({ orderId: idSchema, key: text(40) }),
-    (input): void => removeGroup(input.orderId, input.key)
+  handle(CHANNELS.purchase.removeGroup, z.object({ orderId: idSchema, key: text(40) }), (input): void =>
+    removeGroup(input.orderId, input.key)
   )
-  handle(
-    CHANNELS.purchase.undoDelete,
-    z.object({ orderId: idSchema }),
-    (input): PurchaseUndoResult | null => undoDelete(input.orderId)
+  handle(CHANNELS.purchase.undoDelete, z.object({ orderId: idSchema }), (input): PurchaseUndoResult | null =>
+    undoDelete(input.orderId)
   )
-  handle(
-    CHANNELS.purchase.redoDelete,
-    z.object({ orderId: idSchema }),
-    (input): PurchaseUndoResult | null => redoDelete(input.orderId)
+  handle(CHANNELS.purchase.redoDelete, z.object({ orderId: idSchema }), (input): PurchaseUndoResult | null =>
+    redoDelete(input.orderId)
   )
   handle(CHANNELS.purchase.clearUndo, z.object({ orderId: idSchema }), (input): void => clearUndo(input.orderId))
   handle(CHANNELS.purchase.listDeleted, z.undefined(), (): PurchaseDeletedEntry[] => listDeleted())
-  handle(
-    CHANNELS.purchase.restoreDeleted,
-    z.object({ kind: z.enum(['order', 'item']), id: idSchema }),
-    (input): void => restoreDeleted(input.kind, input.id)
+  handle(CHANNELS.purchase.restoreDeleted, z.object({ kind: z.enum(['order', 'item']), id: idSchema }), (input): void =>
+    restoreDeleted(input.kind, input.id)
   )
-  handle(
-    CHANNELS.purchase.purgeDeleted,
-    z.object({ kind: z.enum(['order', 'item']), id: idSchema }),
-    (input): void => purgeDeleted(input.kind, input.id)
+  handle(CHANNELS.purchase.purgeDeleted, z.object({ kind: z.enum(['order', 'item']), id: idSchema }), (input): void =>
+    purgeDeleted(input.kind, input.id)
   )
-  handle(CHANNELS.purchase.generateDraft, idSchema, (id): PurchaseOrderDetail => generateDraft(id))
+  handle(CHANNELS.purchase.purgeAllDeleted, z.undefined(), (): { orders: number; items: number } => purgeAllDeleted())
+  handle(
+    CHANNELS.purchase.generateDraft,
+    z.object({
+      id: idSchema,
+      plan: z
+        .object({
+          rows: z
+            .array(
+              z.object({
+                category: z.string().trim().max(40),
+                name: z.string().max(120).optional(),
+                spec: z.string().max(200),
+                unit: z.string().max(20),
+                qty: z.number().min(0).max(1000000),
+                note: z.string().max(120).optional(),
+                evidence: z.string().max(200).optional()
+              })
+            )
+            .max(300)
+            .optional(),
+          inventoryUse: z
+            .array(z.object({ itemId: idSchema, qty: z.number().min(0.001, '使用数量要大于 0').max(1000000) }))
+            .max(100)
+            .optional()
+        })
+        .optional()
+    }),
+    (input): PurchaseOrderDetail => generateDraft(input.id, input.plan)
+  )
   // 建单前预检：型号有没有卡、卡里有没有填数量，避免建出一张生成不了的空单
   handle(
     CHANNELS.purchase.checkDraft,
@@ -286,8 +382,8 @@ export function registerPurchaseIpc(): void {
     (input): { cardModel: string; rowCount: number } => checkDraftReady(input.model)
   )
 
-  // 选合同/技术方案，按规则识别型号与台数（离线，不调外部模型）
-  handle(CHANNELS.purchase.analyzeFiles, z.undefined(), async (): Promise<AnalysisCandidate | null> => {
+  // 选合同/技术方案，按规则识别型号与台数；勾了联网识别就走在线模型，失败保留本机结果
+  handle(CHANNELS.purchase.analyzeFiles, z.boolean().optional(), async (online): Promise<AnalysisCandidate | null> => {
     const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
     const picked = await dialog.showOpenDialog(window, {
       title: '选择合同或技术方案',
@@ -298,9 +394,128 @@ export function registerPurchaseIpc(): void {
       ]
     })
     if (picked.canceled || picked.filePaths.length === 0) return null
-    const candidate = await analyzeFiles(picked.filePaths)
+    const candidate = await analyzeFiles(picked.filePaths, { online })
     recordAnalysisRun(picked.filePaths.join(';'), candidate.model, candidate.notes.join('；'))
     return candidate
+  })
+
+  // 拖入的文件路径直接识别；拖进文件夹时展开成里面的合同 / 技术方案
+  handle(
+    CHANNELS.purchase.analyzePaths,
+    z.object({
+      paths: z.array(z.string().trim().min(1).max(500)).min(1, '没有拿到文件路径').max(200),
+      online: z.boolean().optional()
+    }),
+    async (input): Promise<AnalysisCandidate> => {
+      const expanded = expandContractPaths(input.paths)
+      if (expanded.length === 0) throw new AppError('拖进来的文件夹里没有能识别的合同 / 技术方案')
+      const candidate = await analyzeFiles(expanded, { online: input.online })
+      recordAnalysisRun(expanded.join(';'), candidate.model, candidate.notes.join('；'))
+      return candidate
+    }
+  )
+
+  // 建单前试算：界面把它铺成清单确认窗口，这一步不写库
+  handle(
+    CHANNELS.purchase.previewDraft,
+    z.object({ model: text(60), towerQty: z.number().int('台数只能填整数').min(1, '台数至少 1 台').max(1000) }),
+    (input): DraftPreview => previewDraft(input.model, input.towerQty)
+  )
+
+  // 用户确认清单后一次性建单 + 写明细；带 rows 就按确认窗里手改后的行存（只影响本单）
+  handle(
+    CHANNELS.purchase.createFromPreview,
+    z.object({
+      model: text(60),
+      customer: z.string().max(120).optional(),
+      projectId: z.string().max(80).nullable().optional(),
+      towerQty: z.number().int('台数只能填整数').min(1, '台数至少 1 台').max(1000),
+      note: z.string().max(300).optional(),
+      sourceFiles: z.array(z.string().min(1).max(500)).max(20).optional(),
+      rows: z
+        .array(
+          z.object({
+            category: z.string().trim().max(40),
+            name: z.string().max(120).optional(),
+            spec: z.string().max(200),
+            unit: z.string().max(20),
+            qty: z.number().min(0.001, '数量要大于 0').max(1000000),
+            note: z.string().max(120).optional(),
+            evidence: z.string().max(200).optional()
+          })
+        )
+        .max(300)
+        .optional(),
+      inventoryUse: z
+        .array(z.object({ itemId: idSchema, qty: z.number().min(0.001, '使用数量要大于 0').max(1000000) }))
+        .max(100)
+        .optional()
+    }),
+    (input): PurchaseOrderDetail => createOrderFromPreview(input)
+  )
+
+  // 多塔型合并订单：一张单号，明细按 towerModel 分开；导出时每台塔各一份 Excel
+  handle(
+    CHANNELS.purchase.createMultiFromPreview,
+    z.object({
+      model: text(120),
+      customer: z.string().max(120).optional(),
+      projectId: z.string().max(80).nullable().optional(),
+      towerQty: z.number().int().min(1).max(1000),
+      towers: z
+        .array(z.object({ model: text(60), qty: z.number().int().min(1).max(1000) }))
+        .min(2)
+        .max(20),
+      note: z.string().max(300).optional(),
+      sourceFiles: z.array(z.string().min(1).max(500)).max(20).optional(),
+      rows: z
+        .array(
+          z.object({
+            category: z.string().trim().max(40),
+            name: z.string().max(120).optional(),
+            spec: z.string().max(200),
+            unit: z.string().max(20),
+            qty: z.number().min(0.001, '数量要大于 0').max(1000000),
+            towerModel: text(60),
+            note: z.string().max(120).optional(),
+            evidence: z.string().max(200).optional()
+          })
+        )
+        .min(1)
+        .max(600)
+    }),
+    (input): PurchaseOrderDetail => createMultiOrderFromPreview(input)
+  )
+
+  // 存到设置里的采购清单目录：建「塔型+单位+台数+日期」子文件夹，放 Excel、合同/方案、选中 CAD
+  handle(
+    CHANNELS.purchase.exportToDir,
+    z.object({
+      id: idSchema,
+      cadFiles: z.array(z.string().max(4096)).max(50).optional()
+    }),
+    async (input): Promise<PurchaseExportResult> => {
+      const saved = await exportOrderToDir(input.id, input.cadFiles ?? [])
+      void shell.openPath(saved.dir)
+      return saved
+    }
+  )
+
+  // 按塔型调「冷却塔项目文件 → CAD 图纸」里登记的文件，给确认窗弹选择用
+  handle(CHANNELS.purchase.cadCandidates, z.object({ model: z.string().max(80) }), (input) =>
+    listCadCandidates(input.model)
+  )
+
+  // 卡片里没有时手动挑 CAD，返回绝对路径给确认窗
+  handle(CHANNELS.purchase.pickCadFiles, z.undefined(), () => pickCadFiles())
+
+  // 只打开保存目录；目录删了会自动重建，避免按钮点了没反应
+  handle(CHANNELS.purchase.openExportDir, z.undefined(), async (): Promise<{ dir: string }> => {
+    const dir = getSettings().purchaseExportDir
+    mkdirSync(dir, { recursive: true })
+    const error = await shell.openPath(dir)
+    if (error) throw new AppError(`打不开采购清单目录：${error}`)
+    return { dir }
   })
 
   // 按模板导出 xlsx：先检查空规格/零数量/空组件，再让用户选保存位置，导完直接打开
@@ -322,6 +537,21 @@ export function registerPurchaseIpc(): void {
       if (answer.response === 0) return null
     }
     const defaultName = `${detail.order.model.replace(/[\\/:*?"<>|]/g, '_')}-配置表-${detail.order.code}.xlsx`
+    if (detail.order.towers.length > 1) {
+      // 合并订单：每台塔一份独立 Excel，放在用户选的同一个文件夹里
+      const pickedDir = await dialog.showOpenDialog(window, {
+        title: '选择塔型 Excel 保存文件夹',
+        properties: ['openDirectory', 'createDirectory']
+      })
+      if (pickedDir.canceled || !pickedDir.filePaths[0]) return null
+      const dir = pickedDir.filePaths[0]
+      for (const tower of detail.order.towers) {
+        const name = `${tower.model.replace(/[\\/:*?"<>|]/g, '_')}-配置表-${detail.order.code}.xlsx`
+        await exportOrderFile(id, path.join(dir, name), tower)
+      }
+      void shell.openPath(dir)
+      return dir
+    }
     const picked = await dialog.showSaveDialog(window, {
       title: '导出采购配置表',
       defaultPath: defaultName,

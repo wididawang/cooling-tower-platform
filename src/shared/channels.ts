@@ -25,7 +25,11 @@ export const CHANNELS = {
     get: 'project:get',
     create: 'project:create',
     update: 'project:update',
-    remove: 'project:remove'
+    remove: 'project:remove',
+    /** 最近删除列表 */
+    listDeleted: 'project:listDeleted',
+    /** 从最近删除恢复 */
+    restore: 'project:restore'
   },
   attachment: {
     list: 'attachment:list',
@@ -45,7 +49,15 @@ export const CHANNELS = {
     set: 'settings:set',
     pickRootDir: 'settings:pickRootDir',
     pickLibraryRoot: 'settings:pickLibraryRoot',
-    pickMaterialDir: 'settings:pickMaterialDir'
+    pickMaterialDir: 'settings:pickMaterialDir',
+    pickPurchaseDir: 'settings:pickPurchaseDir',
+    pickInventoryDir: 'settings:pickInventoryDir',
+    pickCadDir: 'settings:pickCadDir'
+  },
+  ai: {
+    get: 'ai:get',
+    set: 'ai:set',
+    test: 'ai:test'
   },
   library: {
     scan: 'library:scan',
@@ -56,7 +68,11 @@ export const CHANNELS = {
     setDirCategory: 'library:setDirCategory',
     reveal: 'library:reveal',
     open: 'library:open',
-    exportIndex: 'library:exportIndex'
+    exportIndex: 'library:exportIndex',
+    roots: 'library:roots',
+    pickRoot: 'library:pickRoot',
+    addRoot: 'library:addRoot',
+    removeRoot: 'library:removeRoot'
   },
   workspace: {
     list: 'workspace:list',
@@ -66,6 +82,8 @@ export const CHANNELS = {
     remove: 'workspace:remove',
     addPaths: 'workspace:addPaths',
     pickAndAdd: 'workspace:pickAndAdd',
+    importCadFiles: 'workspace:importCadFiles',
+    pickCad: 'workspace:pickCad',
     removeRoot: 'workspace:removeRoot',
     rescan: 'workspace:rescan',
     query: 'workspace:query',
@@ -83,16 +101,19 @@ export const CHANNELS = {
     copyCard: 'material:copy-card',
     renameCard: 'material:rename-card',
     setCardKind: 'material:set-card-kind',
-  setCardCategoryOrder: 'material:set-card-category-order',
+    setCardCategoryOrder: 'material:set-card-category-order',
     removeCard: 'material:remove-card',
     deletedCards: 'material:deleted-cards',
     restoreCard: 'material:restore-card',
     purgeCard: 'material:purge-card',
     exportDir: 'material:export-dir',
+    openExportDir: 'material:open-export-dir',
     pickExportDir: 'material:pick-export-dir',
     exportCard: 'material:export-card',
     exportAll: 'material:export-all',
     exportProgress: 'material:export-progress',
+    oldExports: 'material:old-exports',
+    cleanupOldExports: 'material:cleanup-old-exports',
     importFiles: 'material:import-files'
   },
   purchase: {
@@ -116,10 +137,49 @@ export const CHANNELS = {
     listDeleted: 'purchase:listDeleted',
     restoreDeleted: 'purchase:restoreDeleted',
     purgeDeleted: 'purchase:purgeDeleted',
+    purgeAllDeleted: 'purchase:purgeAllDeleted',
     generateDraft: 'purchase:generateDraft',
     checkDraft: 'purchase:checkDraft',
     exportXlsx: 'purchase:exportXlsx',
-    analyzeFiles: 'purchase:analyzeFiles'
+    analyzeFiles: 'purchase:analyzeFiles',
+    /** 拖入的合同 / 技术方案：直接给路径就识别，不再弹文件选择框 */
+    analyzePaths: 'purchase:analyzePaths',
+    /** 建单前按「单台用量 × 台数」先算一遍，只给界面看，不写库 */
+    previewDraft: 'purchase:previewDraft',
+    /** 用户确认清单后一次性建单 + 写明细 */
+    createFromPreview: 'purchase:createFromPreview',
+    createMultiFromPreview: 'purchase:createMultiFromPreview',
+    /** 存到设置里的采购清单目录：Excel + 原合同/方案 + 选中 CAD 子文件夹 */
+    exportToDir: 'purchase:exportToDir',
+    /** 按塔型找「冷却塔项目文件 → CAD 图纸」里已登记的 CAD */
+    cadCandidates: 'purchase:cadCandidates',
+    /** 手动挑 CAD 图纸 */
+    pickCadFiles: 'purchase:pickCadFiles',
+    /** 打开设置里的采购清单目录 */
+    openExportDir: 'purchase:openExportDir'
+  },
+  inventory: {
+    list: 'inventory:list',
+    create: 'inventory:create',
+    update: 'inventory:update',
+    remove: 'inventory:remove',
+    /** 建采购清单时读一次库存，只读不扣减 */
+    match: 'inventory:match',
+    movements: 'inventory:movements',
+    orderUsage: 'inventory:order-usage',
+    returnOrder: 'inventory:return-order',
+    /** 库存材料表导出 Excel（写到设置里的库存材料库） */
+    exportExcel: 'inventory:export-excel',
+    /** 选一个库存材料 Excel 准备导入 */
+    pickImportFile: 'inventory:pick-import-file',
+    /** 先读一遍 Excel，列出会新增/更新哪些，等用户确认 */
+    importPreview: 'inventory:import-preview',
+    /** 用户确认后导入 */
+    importApply: 'inventory:import-apply',
+    /** 在资源管理器里打开库存 Excel 保存目录 */
+    openExportDir: 'inventory:open-export-dir',
+    /** 用户确认后清理旧导出版本，只留最新 */
+    cleanupOldExports: 'inventory:cleanup-old-exports'
   }
 } as const
 

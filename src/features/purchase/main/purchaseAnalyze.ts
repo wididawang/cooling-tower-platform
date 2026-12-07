@@ -4,6 +4,10 @@ import path from 'path'
 import zlib from 'zlib'
 import { getDb } from '@main/db'
 import { ocrImage } from '@features/purchase/main/purchaseOcr'
+import { extractDocumentWithAi } from '@features/purchase/main/aiExtract'
+import { getAiEndpoint } from '@features/settings/main/aiSettings'
+import type { AiEndpoint } from '@features/settings/main/aiClient'
+import { toErrorMessage } from '@main/utils/result'
 import type { AnalysisCandidate, AnalysisFileResult } from '@shared/types'
 
 // exceljs 体积大，按需加载
@@ -22,6 +26,8 @@ const JSZip = require('jszip') as {
 }
 
 const MAX_TEXT = 200000
+/** 一次拖一整个文件夹时，在线调用只做前几份，避免一份 60 秒把整批拖成几十分钟 */
+const AI_MAX_FILES = 6
 
 async function readXlsx(file: string): Promise<string> {
   const ExcelJS = loadExcelJs()
@@ -203,8 +209,7 @@ export async function readByOcr(
       const candidate = result?.text ?? ''
       if (!candidate.trim()) continue
       const normalized = normalizeText(candidate)
-      const score =
-        (findModels(normalized, known)[0]?.score ?? 0) + (findQtys(normalized)[0]?.score ?? 0)
+      const score = (findModels(normalized, known)[0]?.score ?? 0) + (findQtys(normalized)[0]?.score ?? 0)
       if (score > pageScore) {
         pageScore = score
         pageText = candidate
@@ -341,8 +346,25 @@ function findModels(text: string, known: string[]): Match[] {
 }
 
 const CN_DIGIT: Record<string, number> = {
-  零: 0, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9,
-  壹: 1, 贰: 2, 叁: 3, 肆: 4, 伍: 5, 陆: 6, 柒: 7, 捌: 8, 玖: 9
+  零: 0,
+  一: 1,
+  二: 2,
+  三: 3,
+  四: 4,
+  五: 5,
+  六: 6,
+  七: 7,
+  八: 8,
+  九: 9,
+  壹: 1,
+  贰: 2,
+  叁: 3,
+  肆: 4,
+  伍: 5,
+  陆: 6,
+  柒: 7,
+  捌: 8,
+  玖: 9
 }
 
 /** 只解析 1–99 的中文数字：十五、二十、二十三 */
@@ -419,9 +441,144 @@ export function findQtys(text: string): Match[] {
 function findCirculation(text: string): Match | null {
   const compact = text.replace(/\s+/g, ' ')
   // 单位 m3/h 里带数字 3，必须先吃掉单位再取数值，否则会抓到 3
-  const match = /(?:循环水量|循环水流量|水量)\s*[:：]?\s*(?:m3\/h|m³\/h|吨\/h|T\/h)?\s*[:：]?\s*(\d+(?:\.\d+)?)/i.exec(compact)
+  const match = /(?:循环水量|循环水流量|水量)\s*[:：]?\s*(?:m3\/h|m³\/h|吨\/h|T\/h)?\s*[:：]?\s*(\d+(?:\.\d+)?)/i.exec(
+    compact
+  )
   if (match) return { value: match[1] ?? '', score: 0, snippet: snippetAround(compact, match.index) }
   return null
+}
+
+/** 合同里的甲方/买方标签，只认买方的称呼，不抓乙方、供方、供货单位 */
+const CUSTOMER_LABEL_RE =
+  /(甲\s*方|需\s*方|买\s*方|采\s*购\s*方|采\s*购\s*单\s*位|订\s*货\s*方|订\s*购\s*方|客\s*户|委\s*托\s*方|建\s*设\s*单\s*位|发\s*包\s*方|发\s*包\s*单\s*位|使\s*用\s*单\s*位|单\s*位\s*名\s*称)(?:单位名称|单位|名称)?(?!代表|签字|盖章|联系|电话|地址|开户|税号|日期|意见|签章)/
+
+/** 单位名称的尾巴，按长的先匹配，避免「XX集团有限公司」只截到「XX集团」 */
+const ORG_NAME_RE =
+  /([\u4e00-\u9fa5A-Za-z0-9（）()·-]{2,40}?(?:有限责任公司|股份有限公司|集团有限公司|集团公司|有限公司|分公司|公司|集团|研究院|设计院|学院|大学|学校|医院|中心|事务所|合作社|经营部|商行|酒店|饭店|政府|委员会|管理局|局|厂|办事处|项目部|指挥部))/
+
+/** 把「甲方：XXX公司 地址：...」清成公司名；宁可不填，也不把地址、人名当单位 */
+function cleanCustomerName(raw: string): string | null {
+  // OCR 经常把中文逐字拆成「福 州 聚 利 泰...」，先去掉空格再认公司名
+  let value = raw
+    .replace(/[\s\u00a0\u3000]+/g, '')
+    .replace(/^[\s:：|｜·•、,，;；\-—_]+/, '')
+    .replace(
+      /^[（(]\s*(?:甲方?|乙方?|需方?|供方?|买方?|卖方?|采购方?|供货方?|盖章|签字|公章|签章)\s*[）)]\s*[:：]?\s*/,
+      ''
+    )
+    .replace(/^(?:单位名称|名称|单位)\s*[:：]?\s*/, '')
+  // 「甲方（盖章）：」后面跟的是签字页，不能拿来当单位名称
+  if (/^[（(]?\s*(?:盖章|签字|公章|签章)/.test(value)) return null
+  value = value.split(/[|｜\n\r\t]/)[0] ?? ''
+  value =
+    value.split(
+      /(?:乙\s*方|供\s*方|卖\s*方|承\s*包\s*方|受\s*托\s*方|代\s*理\s*方|地\s*址|联\s*系\s*人|联\s*系\s*电\s*话|电\s*话|传\s*真|开\s*户\s*行|账\s*号|税\s*号|统\s*一\s*社\s*会\s*信\s*用\s*代\s*码|法\s*定\s*代\s*表\s*人|委\s*托\s*代\s*表\s*人|盖\s*章|签\s*字|日\s*期|邮\s*编)/
+    )[0] ?? ''
+  value = value
+    .replace(/^[\s:：|｜·•、,，;；\-—_]+/, '')
+    .replace(/[（(]\s*(?:盖章|签字|公章|签章)\s*[）)]/g, '')
+    .trim()
+  const org = ORG_NAME_RE.exec(value)
+  if (!org) return null
+  const name = (org[1] ?? '').trim()
+  return name.length >= 3 ? name : null
+}
+
+/** 从合同正文里抓甲方单位名称；以后面得到的具体公司名优先，泛泛的「单位名称」兜底 */
+export function findCustomer(text: string): Match | null {
+  const lines = text.split(/\r?\n/)
+  const found: Match[] = []
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? ''
+    const label = CUSTOMER_LABEL_RE.exec(line)
+    if (!label) continue
+    const labelText = (label[1] ?? '').replace(/\s+/g, '')
+    const before = line.slice(Math.max(0, label.index - 8), label.index)
+    // 「供货单位名称」「销售单位名称」是卖方，不能当甲方
+    if (labelText === '单位名称' && /供货|供应|销售|乙方|供方/.test(before)) continue
+    const rest = line.slice(label.index + label[0].length)
+    let value = cleanCustomerName(rest)
+    if (!value) {
+      // 甲方单独占一行/一格，名字在紧挨着的下一两行；遇到乙方就停，别串行
+      for (let next = index + 1; next < Math.min(lines.length, index + 3); next += 1) {
+        const candidate = (lines[next] ?? '').trim()
+        if (!candidate) continue
+        if (CUSTOMER_LABEL_RE.test(candidate)) break
+        if (/(?:乙\s*方|供\s*方|卖\s*方|承\s*包\s*方|受\s*托\s*方)/.test(candidate)) break
+        value = cleanCustomerName(candidate)
+        if (value) break
+      }
+    }
+    if (!value) continue
+    const score = /甲方/.test(labelText)
+      ? 95
+      : /需方|买方|采购|订购|订货|建设|发包|使用/.test(labelText)
+        ? 85
+        : /客户|委托/.test(labelText)
+          ? 75
+          : 60
+    found.push({ value, score, snippet: line.trim().slice(0, 100) })
+  }
+  return found.sort((left, right) => right.score - left.score)[0] ?? null
+}
+
+/** 一个方案里可能有好几个塔型；只认「方案 / 设备型号 / 塔型」明确标出来的型号 */
+export function findTowerModels(text: string, known: string[]): { model: string; qty: number }[] {
+  const lines = text.split(/\r?\n/)
+  const found: { model: string; qty: number; at: number }[] = []
+  const labelRe = /(?:方案\s*[一二三四五六七八九十0-9]+|设备型号|产品型号|塔型)/
+
+  const canonical = (model: string): string | null => {
+    const compact = model.replace(/[\s\-_]/g, '').toUpperCase()
+    const kbl = /KBL(\d{2,4})(?:T|型)?/.exec(compact)
+    if (kbl) return `KBL-${kbl[1]}T`
+    const open = /^(\d{2,4})K(?:-([A-Z]))?$/.exec(compact)
+    if (open) return `${open[1]}K${open[2] ? `-${open[2]}` : ''}`
+    return null
+  }
+
+  const pickModel = (segment: string): string | null => {
+    const hit = findModels(segment, known)[0]
+    if (hit) {
+      const value = canonical(hit.value)
+      if (value) return value
+    }
+    const kbl = /K\s*B\s*L\s*-\s*(\d{2,4})\s*(?:T|型)?/i.exec(segment)
+    if (kbl) return `KBL-${kbl[1]}T`
+    const open = /\b(\d{2,4})\s*K\s*(?:-\s*([A-Z]))?\b/i.exec(segment)
+    if (open) return `${open[1]}K${open[2] ? `-${open[2].toUpperCase()}` : ''}`
+    return null
+  }
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? ''
+    const label = labelRe.exec(line)
+    if (!label) continue
+    let model = pickModel(line.slice(label.index + label[0].length))
+    if (!model) {
+      // 表格里「设备型号」和型号经常分两行/两格
+      for (let next = index + 1; next < Math.min(lines.length, index + 3); next += 1) {
+        const candidate = (lines[next] ?? '').trim()
+        if (!candidate) continue
+        if (labelRe.test(candidate)) break
+        model = pickModel(candidate)
+        if (model) break
+      }
+    }
+    if (!model) continue
+    // 每台塔的台数默认 1；文档里的「3KW*4台」是风机数量，不能拿来当塔数
+    const tail = line.slice(label.index + label[0].length)
+    const explicit = /^[\s、,，:：|]*(\d{1,3})\s*台/.exec(tail)
+    const qty = explicit ? Number(explicit[1]) : 1
+    if (qty < 1 || qty > 1000) continue
+    found.push({ model, qty, at: index })
+  }
+
+  const unique = new Map<string, { model: string; qty: number; at: number }>()
+  for (const item of found) {
+    if (!unique.has(item.model)) unique.set(item.model, item)
+  }
+  return [...unique.values()].map(({ model, qty }) => ({ model, qty }))
 }
 
 interface FileAnalysis {
@@ -430,7 +587,7 @@ interface FileAnalysis {
   qtys: Match[]
 }
 
-async function analyzeFile(file: string, known: string[]): Promise<FileAnalysis> {
+async function analyzeFile(file: string, known: string[], aiEndpoint: AiEndpoint | null): Promise<FileAnalysis> {
   const ext = path.extname(file).toLowerCase()
   const warnings: string[] = []
   let text = ''
@@ -466,9 +623,7 @@ async function analyzeFile(file: string, known: string[]): Promise<FileAnalysis>
         if (inputs.dir) await rm(inputs.dir, { recursive: true, force: true }).catch(() => undefined)
       }
     } else if (!text.trim()) {
-      warnings.push(
-        ext === '.pdf' ? 'PDF 没能读出文字（可能是扫描件或特殊字体），需要人工看' : '文件里没读到文字'
-      )
+      warnings.push(ext === '.pdf' ? 'PDF 没能读出文字（可能是扫描件或特殊字体），需要人工看' : '文件里没读到文字')
     }
   }
 
@@ -476,33 +631,87 @@ async function analyzeFile(file: string, known: string[]): Promise<FileAnalysis>
   const models = findModels(normalized, known)
   const qtys = findQtys(normalized)
   const circulation = findCirculation(normalized)
-  if (models[0]) warnings.push(`型号识别：${models[0].value}（原文：${models[0].snippet}）`)
-  if (qtys[0]) warnings.push(`台数识别：${qtys[0].value} 台（原文：${qtys[0].snippet}）`)
+  const customer = findCustomer(normalized)
+  const towerList = findTowerModels(normalized, known)
+  const multiTower = towerList.length >= 2
+  if (multiTower) {
+    warnings.push(`识别到 ${towerList.length} 个塔型：${towerList.map((tower) => tower.model).join('、')}；每型台数先按 1 台，请在确认窗核对`)
+  } else if (models[0]) {
+    warnings.push(`型号识别：${models[0].value}（原文：${models[0].snippet}）`)
+  }
+  if (!multiTower && qtys[0]) warnings.push(`台数识别：${qtys[0].value} 台（原文：${qtys[0].snippet}）`)
+  if (customer) warnings.push(`甲方单位识别：${customer.value}（原文：${customer.snippet}）`)
+
+  const result: AnalysisFileResult = {
+    path: file,
+    name: path.basename(file),
+    ext,
+    charCount: text.length,
+    textSource,
+    ocrPages: ocrPages > 0 ? ocrPages : undefined,
+    model: multiTower ? towerList[0]?.model ?? null : models[0]?.value ?? null,
+    towerQty: multiTower ? null : qtys[0] ? Number(qtys[0].value) : null,
+    towers: multiTower ? towerList : undefined,
+    customer: customer?.value ?? null,
+    circulation: circulation?.value ?? null,
+    snippets: [],
+    warnings,
+    modelOptions: models.slice(0, 4).map((item) => item.value),
+    qtyOptions: multiTower ? [] : qtys.slice(0, 3).map((item) => Number(item.value))
+  }
+
+  // 只有真的读到文字才值得发在线模型；扫描件先用本机 OCR 转成文字，原文件不出本机
+  if (aiEndpoint && text.trim().length >= 20) {
+    try {
+      const online = await extractDocumentWithAi(aiEndpoint, {
+        name: result.name,
+        text,
+        knownModels: known
+      })
+      result.online = online.insight
+      // 在线模型能读懂甲方/需方字段，优先用它；它没给就保留本机规则认出的单位
+      if (online.insight.customer?.trim()) result.customer = online.insight.customer.trim()
+      const confidence = online.insight.confidence
+      if (online.towerModel && !multiTower) {
+        result.model = online.towerModel
+        result.modelOptions = [online.towerModel, ...online.modelOptions, ...result.modelOptions]
+        if (!models.some((item) => normalizeModel(item.value) === normalizeModel(online.towerModel ?? ''))) {
+          models.push({
+            value: online.towerModel,
+            score: 85 + Math.round(confidence * 15),
+            snippet: online.insight.summary || `在线识别：${online.towerModel}`
+          })
+        }
+      }
+      if (online.towerQty !== null && !multiTower) {
+        result.towerQty = online.towerQty
+        result.qtyOptions = [online.towerQty, ...result.qtyOptions]
+        if (!qtys.some((item) => Number(item.value) === online.towerQty)) {
+          qtys.push({
+            value: String(online.towerQty),
+            score: 85 + Math.round(confidence * 15),
+            snippet: online.insight.summary || `在线识别：${online.towerQty} 台`
+          })
+        }
+      }
+      if (online.circulation && !result.circulation) result.circulation = online.circulation
+      result.modelOptions = [...new Set(result.modelOptions)].slice(0, 6)
+      result.qtyOptions = [...new Set(result.qtyOptions)].slice(0, 5)
+      warnings.push(`在线识别：${online.insight.docType}${online.insight.summary ? `，${online.insight.summary}` : ''}`)
+    } catch (error) {
+      warnings.push(`在线识别没成功：${toErrorMessage(error, '请检查设置页的接口和密钥')}；已保留本机识别结果`)
+    }
+  } else if (aiEndpoint) {
+    warnings.push('在线识别跳过：这份文件没读到可用文字')
+  }
 
   const snippets: string[] = []
-  for (const item of [models[0], qtys[0], circulation]) {
+  for (const item of [models[0], qtys[0], circulation, customer]) {
     if (item && !snippets.includes(item.snippet)) snippets.push(item.snippet)
   }
+  result.snippets = snippets
 
-  return {
-    result: {
-      path: file,
-      name: path.basename(file),
-      ext,
-      charCount: text.length,
-      textSource,
-      ocrPages: ocrPages > 0 ? ocrPages : undefined,
-      model: models[0]?.value ?? null,
-      towerQty: qtys[0] ? Number(qtys[0].value) : null,
-      circulation: circulation?.value ?? null,
-      snippets,
-      warnings,
-      modelOptions: models.slice(0, 4).map((item) => item.value),
-      qtyOptions: qtys.slice(0, 3).map((item) => Number(item.value))
-    },
-    models,
-    qtys
-  }
+  return { result, models, qtys }
 }
 
 /** 文件名带「合同/采购/销售」的，比「方案/图纸」更可信 */
@@ -512,10 +721,25 @@ function fileWeight(name: string): number {
   return 10
 }
 
-export async function analyzeFiles(files: string[]): Promise<AnalysisCandidate> {
+export async function analyzeFiles(files: string[], options?: { online?: boolean }): Promise<AnalysisCandidate> {
   const known = loadKnownModels()
+  let aiEndpoint: AiEndpoint | null = null
+  let onlineError: string | null = null
+  if (options?.online) {
+    try {
+      aiEndpoint = getAiEndpoint()
+      if (!aiEndpoint) onlineError = '联网识别还没配置好，已按本机规则识别；到设置页填接口、模型和密钥后可启用'
+    } catch (error) {
+      onlineError = `联网识别配置读取失败：${toErrorMessage(error)}；已按本机规则识别`
+    }
+  }
   const analyses: FileAnalysis[] = []
-  for (const file of files) analyses.push(await analyzeFile(file, known))
+  let onlineAttempts = 0
+  for (const file of files) {
+    const useOnline = aiEndpoint && onlineAttempts < AI_MAX_FILES ? aiEndpoint : null
+    if (useOnline) onlineAttempts += 1
+    analyses.push(await analyzeFile(file, known, useOnline))
+  }
 
   const modelScores = new Map<string, number>()
   const modelCandidates: { value: string; score: number; file: string }[] = []
@@ -550,8 +774,28 @@ export async function analyzeFiles(files: string[]): Promise<AnalysisCandidate> 
   )
 
   const results = analyses.map((analysis) => analysis.result)
+  const towerMap = new Map<string, { model: string; qty: number }>()
+  for (const item of results) {
+    for (const tower of item.towers ?? []) {
+      if (!towerMap.has(tower.model)) towerMap.set(tower.model, tower)
+    }
+  }
+  const towers = towerMap.size >= 2 ? [...towerMap.values()] : undefined
+  const onlineFiles = results.filter((item) => item.online).length
   const notes: string[] = []
-  if (!bestModel) notes.push('没识别出型号，需要手动填或把文件发我解析')
+  if (onlineError) notes.push(onlineError)
+  else if (onlineFiles > 0) {
+    notes.push(`已用在线模型识别 ${onlineFiles} 份文件：只发送本机抽出的文字，不上传原文件`)
+  }
+  if (aiEndpoint && files.length > AI_MAX_FILES) {
+    notes.push(`这次拖了 ${files.length} 份文件，在线识别只处理前 ${AI_MAX_FILES} 份，其余按本机规则识别`)
+  }
+  if (!bestModel && !towers) notes.push('没识别出型号，需要手动填或把文件发我解析')
+  if (towers) {
+    notes.push(
+      `识别到 ${towers.length} 个塔型：${towers.map((tower) => tower.model).join('、')}；每型台数先按 1 台，请在确认窗核对`
+    )
+  }
   const withQty = results.filter((item) => item.towerQty !== null)
   const qtyDiff = withQty.length > 1 && new Set(withQty.map((item) => item.towerQty)).size > 1
   if (qtyDiff) {
@@ -559,9 +803,12 @@ export async function analyzeFiles(files: string[]): Promise<AnalysisCandidate> 
       `多份文件台数不一致：${withQty.map((item) => `${item.name} → ${item.towerQty} 台`).join('；')}，请按实际订单核对`
     )
   }
-  if (!bestQty) notes.push('没识别出台数，默认按 1 台')
-  const conflicts = results.filter((item) => item.model && bestModel && item.model !== bestModel.value)
-  if (conflicts.length > 0) notes.push(`多份文件型号不一致：${conflicts.map((item) => `${item.name} → ${item.model}`).join('；')}`)
+  if (!bestQty && !towers) notes.push('没识别出台数，默认按 1 台')
+  const conflicts = towers
+    ? []
+    : results.filter((item) => item.model && bestModel && item.model !== bestModel.value)
+  if (conflicts.length > 0)
+    notes.push(`多份文件型号不一致：${conflicts.map((item) => `${item.name} → ${item.model}`).join('；')}`)
 
   const modelOptions = [...modelScores.entries()]
     .sort((left, right) => right[1] - left[1])
@@ -572,13 +819,37 @@ export async function analyzeFiles(files: string[]): Promise<AnalysisCandidate> 
     .slice(0, 3)
     .map(([value]) => value)
 
+  const pickMostCommon = (read: (item: (typeof results)[number]) => string | null | undefined): string | null => {
+    const counts = new Map<string, number>()
+    for (const item of results) {
+      const value = read(item)?.trim()
+      if (!value) continue
+      counts.set(value, (counts.get(value) ?? 0) + 1)
+    }
+    let best: string | null = null
+    let bestCount = 0
+    for (const [value, count] of counts) {
+      if (count > bestCount) {
+        best = value
+        bestCount = count
+      }
+    }
+    return best
+  }
+
   return {
-    model: bestModel?.value ?? null,
-    towerQty: bestQty?.value ?? 1,
+    model: towers?.[0]?.model ?? bestModel?.value ?? null,
+    towerQty: towers?.[0]?.qty ?? bestQty?.value ?? 1,
+    towers: towers ?? [],
     circulation: results.find((item) => item.circulation)?.circulation ?? null,
     files: results,
     notes,
     modelOptions,
-    qtyOptions
+    qtyOptions,
+    customer:
+      pickMostCommon((item) => item.online?.customer) ?? pickMostCommon((item) => item.customer),
+    projectName: pickMostCommon((item) => item.online?.projectName),
+    contractNo: pickMostCommon((item) => item.online?.contractNo),
+    onlineFiles
   }
 }

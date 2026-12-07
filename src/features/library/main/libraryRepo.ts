@@ -17,6 +17,9 @@ interface LibraryFileRow {
   modified_at: string
   category: string
   category_source: string
+  root: string
+  summary: string | null
+  keywords: string | null
 }
 
 function toCategory(value: string): LibraryCategory {
@@ -32,7 +35,10 @@ function mapFile(row: LibraryFileRow): LibraryFile {
     sizeBytes: row.size_bytes,
     modifiedAt: row.modified_at,
     category: toCategory(row.category),
-    categorySource: row.category_source === 'manual' ? 'manual' : 'auto'
+    categorySource: row.category_source === 'manual' ? 'manual' : 'auto',
+    root: row.root,
+    summary: row.summary ?? '',
+    keywords: row.keywords ?? ''
   }
 }
 
@@ -52,12 +58,35 @@ export function loadManualCategories(): Map<string, LibraryCategory> {
   return map
 }
 
+export interface ExtractedRow {
+  modifiedAt: string
+  summary: string
+  keywords: string
+}
+
+/**
+ * 上一次扫描抽好的内容：文件没改过就直接复用，重建索引不用把上万份表格再解一遍。
+ * 这样第二次扫描明显更快，也能把解析预算留给真正新增/改动过的文件。
+ */
+export function loadExtracted(): Map<string, ExtractedRow> {
+  const rows = getDb()
+    .prepare(
+      "SELECT path, modified_at, IFNULL(summary, '') AS summary, IFNULL(keywords, '') AS keywords FROM library_files WHERE IFNULL(summary, '') <> ''"
+    )
+    .all() as { path: string; modified_at: string; summary: string; keywords: string }[]
+  const map = new Map<string, ExtractedRow>()
+  for (const row of rows) {
+    map.set(row.path, { modifiedAt: row.modified_at, summary: row.summary, keywords: row.keywords })
+  }
+  return map
+}
+
 /** 批量写文件，放在一个事务里，8 万条也就两三秒 */
 export function insertFiles(files: LibraryFile[]): void {
   const db = getDb()
   const insert = db.prepare(
-    `INSERT INTO library_files (path, dir, name, ext, size_bytes, modified_at, category, category_source, scanned_at)
-     VALUES (@path, @dir, @name, @ext, @sizeBytes, @modifiedAt, @category, @categorySource, @scannedAt)`
+    `INSERT INTO library_files (path, dir, name, ext, size_bytes, modified_at, category, category_source, root, summary, keywords, scanned_at)
+     VALUES (@path, @dir, @name, @ext, @sizeBytes, @modifiedAt, @category, @categorySource, @root, @summary, @keywords, @scannedAt)`
   )
   const write = db.transaction((rows: LibraryFile[]) => {
     for (const row of rows) insert.run({ ...row, scannedAt: new Date().toISOString() })
@@ -124,8 +153,19 @@ function buildWhere(query: LibraryQuery): BuildWhereResult {
   }
   const keyword = query.keyword?.trim()
   if (keyword) {
-    conditions.push("(name LIKE @keyword ESCAPE '\\' OR dir LIKE @keyword ESCAPE '\\')")
-    params.keyword = `%${escapeLike(keyword)}%`
+    // 关键词按空格拆词：每个词都要命中（文件名 / 目录 / 内容摘要 / 提取词任一），
+    // 这样“喷淋泵 7.5kw”这种组合、以及顺序无关的写法都能查到
+    const terms = keyword
+      .split(/\s+/)
+      .filter((term) => term.length > 0)
+      .slice(0, 6)
+    terms.forEach((term, index) => {
+      const key = `keyword${index}`
+      conditions.push(
+        `(name LIKE @${key} ESCAPE '\\' OR dir LIKE @${key} ESCAPE '\\' OR IFNULL(summary, '') LIKE @${key} ESCAPE '\\' OR IFNULL(keywords, '') LIKE @${key} ESCAPE '\\')`
+      )
+      params[key] = `%${escapeLike(term)}%`
+    })
   }
   return { where: conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '', params }
 }
@@ -141,7 +181,7 @@ export function listFiles(query: LibraryQuery): LibraryPage {
   ).count
   const rows = db
     .prepare(
-      `SELECT path, dir, name, ext, size_bytes, modified_at, category, category_source
+      `SELECT path, dir, name, ext, size_bytes, modified_at, category, category_source, root, summary, keywords
        FROM library_files ${where}
        ORDER BY modified_at DESC, path ASC
        LIMIT @limit OFFSET @offset`
@@ -160,6 +200,28 @@ export function listChildDirs(parent: string): LibraryDirNode[] {
   return rows
 }
 
+/** 来源目录变化后，把不属于任何来源的索引记录摘掉；磁盘上的文件不动 */
+export function pruneOutsideRoots(roots: string[]): void {
+  const db = getDb()
+  if (roots.length === 0) {
+    db.exec('DELETE FROM library_files; DELETE FROM library_dirs;')
+    return
+  }
+  const clauses: string[] = []
+  const params: Record<string, string> = {}
+  roots.forEach((root, index) => {
+    clauses.push(`(path = @root${index} OR path LIKE @prefix${index} ESCAPE '\\')`)
+    params[`root${index}`] = root
+    params[`prefix${index}`] = `${escapeLike(root)}\\\\%`
+  })
+  const condition = clauses.join(' OR ')
+  const remove = db.transaction(() => {
+    db.prepare(`DELETE FROM library_files WHERE NOT (${condition})`).run(params)
+    db.prepare(`DELETE FROM library_dirs WHERE NOT (${condition})`).run(params)
+  })
+  remove()
+}
+
 export function countByCategory(): Record<LibraryCategory, number> {
   const rows = getDb()
     .prepare('SELECT category, COUNT(*) AS count FROM library_files GROUP BY category')
@@ -174,6 +236,24 @@ export function totals(): { totalFiles: number; totalBytes: number } {
     .prepare('SELECT COUNT(*) AS files, IFNULL(SUM(size_bytes), 0) AS bytes FROM library_files')
     .get() as { files: number; bytes: number }
   return { totalFiles: row.files, totalBytes: row.bytes }
+}
+
+/** 每个来源目录各有多少文件 */
+export function countByRoot(): Record<string, number> {
+  const rows = getDb()
+    .prepare('SELECT root, COUNT(*) AS count FROM library_files GROUP BY root')
+    .all() as { root: string; count: number }[]
+  const result: Record<string, number> = {}
+  for (const row of rows) result[row.root] = row.count
+  return result
+}
+
+/** 有多少个文件抽出了内容摘要：界面上用来说明“内容检索”覆盖到哪 */
+export function countExtracted(): number {
+  const row = getDb()
+    .prepare("SELECT COUNT(*) AS count FROM library_files WHERE IFNULL(summary, '') <> ''")
+    .get() as { count: number }
+  return row.count
 }
 
 /** 人工改单个文件的分类 */

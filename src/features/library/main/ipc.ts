@@ -1,3 +1,5 @@
+import { BrowserWindow, dialog } from 'electron'
+import type { OpenDialogOptions } from 'electron'
 import { z } from 'zod'
 import { CHANNELS } from '@shared/channels'
 import type {
@@ -8,16 +10,20 @@ import type {
   LibraryStats
 } from '@shared/types'
 import {
+  addLibraryRoot,
   exportLibraryIndex,
   getLibraryRoot,
+  getLibraryRoots,
   getLibraryStats,
   libraryTree,
   openLibraryFile,
   queryLibrary,
+  removeLibraryRoot,
   revealLibraryFile,
   scanLibrary,
   setDirCategory,
-  setFileCategory
+  setFileCategory,
+  syncLibraryIndexRoots
 } from '@features/library/main/libraryService'
 import { handle } from '@main/ipc/registerIpc'
 
@@ -48,6 +54,12 @@ const setDirSchema = z.object({
 })
 
 export function registerLibraryIpc(): void {
+  // 来源目录可能在设置页被换过，启动时把旧索引对齐到当前来源，免得列表里还挂着已关掉的目录
+  try {
+    syncLibraryIndexRoots()
+  } catch {
+    // 索引对齐失败不影响正常使用，扫描时会重建
+  }
   handle(CHANNELS.library.scan, emptySchema, (): Promise<LibraryScanResult> => scanLibrary())
 
   handle(CHANNELS.library.stats, emptySchema, (): LibraryStats => getLibraryStats())
@@ -55,7 +67,7 @@ export function registerLibraryIpc(): void {
   handle(CHANNELS.library.query, querySchema, (input): LibraryPage => queryLibrary(input))
 
   handle(CHANNELS.library.tree, z.string().max(500).optional(), (parent): LibraryDirNode[] =>
-    libraryTree(parent ?? getLibraryRoot())
+    libraryTree(parent ?? '')
   )
 
   handle(CHANNELS.library.setCategory, setCategorySchema, (input): LibraryStats =>
@@ -71,4 +83,22 @@ export function registerLibraryIpc(): void {
   handle(CHANNELS.library.reveal, pathSchema, (target): void => revealLibraryFile(target))
 
   handle(CHANNELS.library.exportIndex, emptySchema, (): LibraryExportResult => exportLibraryIndex())
+
+  handle(CHANNELS.library.roots, emptySchema, (): string[] => getLibraryRoots())
+
+  handle(CHANNELS.library.pickRoot, emptySchema, async (): Promise<string | null> => {
+    const options: OpenDialogOptions = {
+      title: '选择要加入资料库的文件夹（只读索引，不复制、不搬动文件）',
+      defaultPath: getLibraryRoot(),
+      properties: ['openDirectory']
+    }
+    const parent = BrowserWindow.getFocusedWindow()
+    const picked = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
+    if (picked.canceled || picked.filePaths.length === 0) return null
+    return picked.filePaths[0] ?? null
+  })
+
+  handle(CHANNELS.library.addRoot, pathSchema, (dirPath): string[] => addLibraryRoot(dirPath))
+
+  handle(CHANNELS.library.removeRoot, pathSchema, (dirPath): string[] => removeLibraryRoot(dirPath))
 }

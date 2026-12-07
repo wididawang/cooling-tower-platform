@@ -13,12 +13,13 @@ interface ProjectRow {
   root_dir: string | null
   remark: string | null
   deleted_at: string | null
+  original_code: string | null
   created_at: string
   updated_at: string
 }
 
 const SELECT_COLUMNS =
-  'id, code, name, customer, contract_no, tower_type, status, root_dir, remark, deleted_at, created_at, updated_at'
+  'id, code, name, customer, contract_no, tower_type, status, root_dir, remark, deleted_at, original_code, created_at, updated_at'
 
 const PATCH_COLUMNS: Record<keyof ProjectPatch, string> = {
   name: 'name',
@@ -131,7 +132,47 @@ export function softDelete(id: string, deletedAt: string): void {
   if (!row) return
   const released = `${row.code}#删除${deletedAt.replace(/[:.]/g, '').slice(0, 15)}`
   db.prepare(
-    'UPDATE projects SET code = @code, deleted_at = @deletedAt, updated_at = @deletedAt WHERE id = @id AND deleted_at IS NULL'
-  ).run({ id, code: released, deletedAt })
+    `UPDATE projects SET original_code = @originalCode, code = @code, deleted_at = @deletedAt, updated_at = @deletedAt
+     WHERE id = @id AND deleted_at IS NULL`
+  ).run({ id, originalCode: row.code, code: released, deletedAt })
+}
+
+/** 最近删除列表：只读，按删除时间倒序 */
+export function listDeletedProjects(): Project[] {
+  const rows = getDb()
+    .prepare(`SELECT ${SELECT_COLUMNS} FROM projects WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC`)
+    .all() as ProjectRow[]
+  return rows.map(mapRow)
+}
+
+/**
+ * 恢复软删除的项目：优先用原编号；原编号已经被新项目占用时，
+ * 自动改成「原编号-恢复」「原编号-恢复2」…，保证能恢复成功。
+ */
+export function restoreProject(id: string, updatedAt: string): { project: Project; codeChanged: boolean } | null {
+  const db = getDb()
+  const row = db
+    .prepare('SELECT code, original_code FROM projects WHERE id = ? AND deleted_at IS NOT NULL')
+    .get(id) as { code: string; original_code: string | null } | undefined
+  if (!row) return null
+  const base = row.original_code ?? row.code.replace(/#删除[0-9T:-]+$/, '')
+  const isTaken = (code: string): boolean =>
+    db.prepare('SELECT 1 FROM projects WHERE code = ? AND id <> ? LIMIT 1').get(code, id) !== undefined
+  let nextCode = base
+  if (isTaken(nextCode)) {
+    nextCode = `${base}-恢复`
+    let seq = 2
+    while (isTaken(nextCode)) {
+      nextCode = `${base}-恢复${seq}`
+      seq += 1
+    }
+  }
+  db.prepare(
+    `UPDATE projects SET code = @code, original_code = NULL, deleted_at = NULL, updated_at = @updatedAt
+     WHERE id = @id AND deleted_at IS NOT NULL`
+  ).run({ id, code: nextCode, updatedAt })
+  const project = findById(id)
+  if (!project) return null
+  return { project, codeChanged: nextCode !== base }
 }
 

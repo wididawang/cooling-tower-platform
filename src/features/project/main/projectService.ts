@@ -1,5 +1,12 @@
 import { randomUUID } from 'crypto'
-import type { Project, ProjectInput, ProjectListQuery, ProjectPatch, ProjectUpdateInput } from '@shared/types'
+import type {
+  Project,
+  ProjectInput,
+  ProjectListQuery,
+  ProjectPatch,
+  ProjectRestoreResult,
+  ProjectUpdateInput
+} from '@shared/types'
 import * as projectRepo from '@features/project/main/projectRepo'
 import { logger } from '@main/utils/logger'
 import { AppError } from '@main/utils/result'
@@ -88,4 +95,15 @@ export function removeProject(id: string): void {
   if (!current) throw new AppError('项目不存在或已删除')
   projectRepo.softDelete(current.id, new Date().toISOString())
   logger.info(`软删除项目 ${current.code}`)
+}
+
+export function listDeletedProjects(): Project[] {
+  return projectRepo.listDeletedProjects()
+}
+
+export function restoreProject(id: string): ProjectRestoreResult {
+  const result = projectRepo.restoreProject(id, new Date().toISOString())
+  if (!result) throw new AppError('项目不存在或已经被恢复')
+  logger.info(`恢复项目 ${result.project.code}${result.codeChanged ? '（原编号被占用，已改名）' : ''}`)
+  return result
 }

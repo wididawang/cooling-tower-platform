@@ -7,10 +7,12 @@ import { fail, ok, toErrorMessage } from '@main/utils/result'
 import { registerAppIpc } from '@features/settings/main/appIpc'
 import { registerAttachmentIpc } from '@features/project/main/attachmentIpc'
 import { registerDrawingIpc } from '@features/project/main/drawingIpc'
+import { registerInventoryIpc } from '@features/inventory/main/ipc'
 import { registerLibraryIpc } from '@features/library/main/ipc'
 import { registerProjectIpc } from '@features/project/main/projectIpc'
 import { registerPurchaseIpc } from '@features/purchase/main/ipc'
 import { registerSettingsIpc } from '@features/settings/main/settingsIpc'
+import { registerAiIpc } from '@features/settings/main/aiIpc'
 import { registerWorkspaceIpc } from '@features/workspace/main/ipc'
 
 /**
@@ -46,8 +48,10 @@ export function registerAllIpc(): void {
   registerAttachmentIpc()
   registerDrawingIpc()
   registerLibraryIpc()
+  registerInventoryIpc()
   registerPurchaseIpc()
   registerWorkspaceIpc()
   registerSettingsIpc()
+  registerAiIpc()
   logger.info('IPC 通道注册完成')
 }

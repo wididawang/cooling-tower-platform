@@ -1,12 +1,13 @@
 import { create } from 'zustand'
 import type {
+  CadImportResult,
   FileKind,
   Workspace,
   WorkspaceDetail,
   WorkspaceFilePage,
   WorkspaceQuery
 } from '@shared/types'
-import { toastError } from '@renderer/store/toastStore'
+import { toastError, toastSuccess } from '@renderer/store/toastStore'
 
 interface WorkspaceState {
   list: Workspace[]
@@ -28,6 +29,8 @@ interface WorkspaceState {
   addPaths: (paths: string[]) => Promise<void>
   addPathsTo: (id: string, paths: string[]) => Promise<void>
   pickAndAdd: (mode: 'file' | 'directory') => Promise<void>
+  importCad: (id: string, paths: string[]) => Promise<CadImportResult | null>
+  pickCad: (id: string) => Promise<CadImportResult | null>
   removeRoot: (rootPath: string) => Promise<void>
   rescan: () => Promise<void>
   setKeyword: (value: string) => void
@@ -179,6 +182,43 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     set({ detail: result.data })
     await get().loadList()
     await get().loadPage()
+  },
+
+  importCad: async (id, paths) => {
+    set({ busy: true })
+    const result = await window.api.workspace.importCadFiles(id, paths)
+    set({ busy: false })
+    if (!result.ok) {
+      toastError(result.error)
+      return null
+    }
+    if (get().activeId === id) set({ detail: result.data.detail })
+    await get().loadList()
+    await get().loadPage()
+    toastSuccess(`已复制 ${result.data.imported} 个 CAD 到 ${result.data.dir}`)
+    if (result.data.skipped.length > 0) {
+      toastError(`跳过了 ${result.data.skipped.length} 个：${result.data.skipped.slice(0, 2).join('；')}`)
+    }
+    return result.data
+  },
+
+  pickCad: async (id) => {
+    set({ busy: true })
+    const result = await window.api.workspace.pickCad(id)
+    set({ busy: false })
+    if (!result.ok) {
+      toastError(result.error)
+      return null
+    }
+    if (result.data === null) return null
+    if (get().activeId === id) set({ detail: result.data.detail })
+    await get().loadList()
+    await get().loadPage()
+    toastSuccess(`已复制 ${result.data.imported} 个 CAD 到 ${result.data.dir}`)
+    if (result.data.skipped.length > 0) {
+      toastError(`跳过了 ${result.data.skipped.length} 个：${result.data.skipped.slice(0, 2).join('；')}`)
+    }
+    return result.data
   },
 
   removeRoot: async (rootPath) => {

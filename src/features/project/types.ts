@@ -109,12 +109,22 @@ export interface DrawingUpdateInput {
   patch: DrawingPatch
 }
 
+/** 从最近删除恢复的结果：编号被占用时会自动改名 */
+export interface ProjectRestoreResult {
+  project: Project
+  codeChanged: boolean
+}
+
 export interface ProjectApi {
   list: (query?: ProjectListQuery) => Promise<Result<Project[]>>
   get: (id: string) => Promise<Result<Project>>
   create: (input: ProjectInput) => Promise<Result<Project>>
   update: (input: ProjectUpdateInput) => Promise<Result<Project>>
   remove: (id: string) => Promise<Result<void>>
+  /** 最近删除（软删除，不删磁盘文件） */
+  listDeleted: () => Promise<Result<Project[]>>
+  /** 恢复到项目台账 */
+  restore: (id: string) => Promise<Result<ProjectRestoreResult>>
 }
 
 export interface AttachmentApi {

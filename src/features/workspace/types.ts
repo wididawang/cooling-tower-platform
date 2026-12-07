@@ -64,6 +64,14 @@ export interface WorkspaceDetail {
   roots: WorkspaceRoot[]
 }
 
+/** 拖入/添加 CAD 后：复制进图纸库的份数、被跳过的文件、实际目录 */
+export interface CadImportResult {
+  detail: WorkspaceDetail
+  imported: number
+  skipped: string[]
+  dir: string
+}
+
 export interface WorkspaceApi {
   list: () => Promise<Result<Workspace[]>>
   detail: (id: string) => Promise<Result<WorkspaceDetail>>
@@ -72,6 +80,10 @@ export interface WorkspaceApi {
   remove: (id: string) => Promise<Result<void>>
   addPaths: (workspaceId: string, paths: string[]) => Promise<Result<WorkspaceDetail>>
   pickAndAdd: (workspaceId: string, mode: 'file' | 'directory') => Promise<Result<WorkspaceDetail | null>>
+  /** CAD 卡拖入：复制到设置里的图纸库，再把副本登记到卡片 */
+  importCadFiles: (workspaceId: string, paths: string[]) => Promise<Result<CadImportResult>>
+  /** CAD 卡「添加 CAD」：选文件后同样复制入库 */
+  pickCad: (workspaceId: string) => Promise<Result<CadImportResult | null>>
   removeRoot: (workspaceId: string, rootPath: string) => Promise<Result<WorkspaceDetail>>
   rescan: (workspaceId: string) => Promise<Result<WorkspaceDetail>>
   query: (query: WorkspaceQuery) => Promise<Result<WorkspaceFilePage>>

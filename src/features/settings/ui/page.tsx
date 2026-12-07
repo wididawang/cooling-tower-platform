@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import type { AppInfo, AppLogTail, BackupInfo, BackupInspect, RestoreStatus, Settings as SettingsData } from '@shared/types'
+import type {
+  AiSettings,
+  AppInfo,
+  AppLogTail,
+  BackupInfo,
+  BackupInspect,
+  RestoreStatus,
+  Settings as SettingsData
+} from '@shared/types'
 import { toastError, toastSuccess } from '@renderer/store/toastStore'
 import { formatBytes, formatDateTime } from '@renderer/utils/format'
 
@@ -90,6 +98,9 @@ export default function Settings(): JSX.Element {
   const [picking, setPicking] = useState(false)
   const [pickingLibrary, setPickingLibrary] = useState(false)
   const [pickingMaterial, setPickingMaterial] = useState(false)
+  const [pickingPurchase, setPickingPurchase] = useState(false)
+  const [pickingInventory, setPickingInventory] = useState(false)
+  const [pickingCad, setPickingCad] = useState(false)
   const [savingKeep, setSavingKeep] = useState(false)
   const [backups, setBackups] = useState<BackupInfo[]>([])
   const [pendingRestore, setPendingRestore] = useState<RestoreStatus | null>(null)
@@ -100,6 +111,14 @@ export default function Settings(): JSX.Element {
   const [restoreBusy, setRestoreBusy] = useState(false)
   const [logTail, setLogTail] = useState<AppLogTail | null>(null)
   const [loadingLog, setLoadingLog] = useState(false)
+  const [ai, setAi] = useState<AiSettings | null>(null)
+  const [aiEnabled, setAiEnabled] = useState(false)
+  const [aiBaseUrl, setAiBaseUrl] = useState('')
+  const [aiModel, setAiModel] = useState('')
+  const [aiKey, setAiKey] = useState('')
+  const [aiTimeout, setAiTimeout] = useState('60')
+  const [aiBusy, setAiBusy] = useState(false)
+  const [aiTesting, setAiTesting] = useState(false)
   const [folded, setFolded] = useState<Set<string>>(() => readFolded())
 
   useEffect(() => {
@@ -131,14 +150,25 @@ export default function Settings(): JSX.Element {
   }, [])
 
   const refreshBackups = useCallback(async (): Promise<void> => {
-    const [listResult, statusResult] = await Promise.all([
-      window.api.app.backupList(),
-      window.api.app.restoreStatus()
-    ])
+    const [listResult, statusResult] = await Promise.all([window.api.app.backupList(), window.api.app.restoreStatus()])
     if (listResult.ok) setBackups(listResult.data)
     else toastError(listResult.error)
     if (statusResult.ok) setPendingRestore(statusResult.data)
     else toastError(statusResult.error)
+  }, [])
+
+  const refreshAi = useCallback(async (): Promise<void> => {
+    const result = await window.api.ai.get()
+    if (!result.ok) {
+      toastError(result.error)
+      return
+    }
+    setAi(result.data)
+    setAiEnabled(result.data.enabled)
+    setAiBaseUrl(result.data.baseUrl)
+    setAiModel(result.data.model)
+    setAiTimeout(String(result.data.timeoutSec))
+    setAiKey('')
   }, [])
 
   const refresh = useCallback(async (): Promise<void> => {
@@ -157,7 +187,8 @@ export default function Settings(): JSX.Element {
     void refresh()
     void refreshBackups()
     void loadLog()
-  }, [refresh, refreshBackups, loadLog])
+    void refreshAi()
+  }, [refresh, refreshBackups, loadLog, refreshAi])
 
   const runBackup = async (): Promise<void> => {
     setBackingUp(true)
@@ -285,6 +316,125 @@ export default function Settings(): JSX.Element {
     await refresh()
   }
 
+  const pickPurchaseDir = async (): Promise<void> => {
+    setPickingPurchase(true)
+    const picked = await window.api.settings.pickPurchaseDir()
+    if (!picked.ok) {
+      setPickingPurchase(false)
+      toastError(picked.error)
+      return
+    }
+    if (!picked.data) {
+      setPickingPurchase(false)
+      return
+    }
+    const saved = await window.api.settings.set({ purchaseExportDir: picked.data })
+    setPickingPurchase(false)
+    if (!saved.ok) {
+      toastError(saved.error)
+      return
+    }
+    setSettings(saved.data)
+    toastSuccess('采购清单保存目录已切换')
+    await refresh()
+  }
+
+  const pickInventoryDir = async (): Promise<void> => {
+    setPickingInventory(true)
+    const picked = await window.api.settings.pickInventoryDir()
+    if (!picked.ok) {
+      setPickingInventory(false)
+      toastError(picked.error)
+      return
+    }
+    if (!picked.data) {
+      setPickingInventory(false)
+      return
+    }
+    const saved = await window.api.settings.set({ inventoryExportDir: picked.data })
+    setPickingInventory(false)
+    if (!saved.ok) {
+      toastError(saved.error)
+      return
+    }
+    setSettings(saved.data)
+    toastSuccess('库存材料保存目录已切换')
+    await refresh()
+  }
+
+  const pickCadDir = async (): Promise<void> => {
+    setPickingCad(true)
+    const picked = await window.api.settings.pickCadDir()
+    if (!picked.ok) {
+      setPickingCad(false)
+      toastError(picked.error)
+      return
+    }
+    if (!picked.data) {
+      setPickingCad(false)
+      return
+    }
+    const saved = await window.api.settings.set({ cadLibraryDir: picked.data })
+    setPickingCad(false)
+    if (!saved.ok) {
+      toastError(saved.error)
+      return
+    }
+    setSettings(saved.data)
+    toastSuccess('CAD 图纸保存目录已切换')
+    await refresh()
+  }
+
+  const saveAi = async (): Promise<void> => {
+    const timeoutSec = Number.parseInt(aiTimeout, 10)
+    if (!Number.isInteger(timeoutSec) || timeoutSec < 5 || timeoutSec > 120) {
+      toastError('超时时间需为 5 到 120 秒')
+      return
+    }
+    setAiBusy(true)
+    const result = await window.api.ai.set({
+      enabled: aiEnabled,
+      baseUrl: aiBaseUrl,
+      model: aiModel,
+      timeoutSec,
+      ...(aiKey.trim() ? { apiKey: aiKey.trim() } : {})
+    })
+    setAiBusy(false)
+    if (!result.ok) {
+      toastError(result.error)
+      return
+    }
+    setAi(result.data)
+    setAiKey('')
+    toastSuccess(result.data.enabled ? '在线识别设置已保存' : '在线识别已关闭')
+  }
+
+  const clearAiKey = async (): Promise<void> => {
+    setAiBusy(true)
+    const result = await window.api.ai.set({ apiKey: '', enabled: false })
+    setAiBusy(false)
+    if (!result.ok) {
+      toastError(result.error)
+      return
+    }
+    setAi(result.data)
+    setAiEnabled(false)
+    setAiKey('')
+    setAiTimeout(String(result.data.timeoutSec))
+    toastSuccess('已清除 API Key，并关闭联网识别')
+  }
+
+  const testAi = async (): Promise<void> => {
+    setAiTesting(true)
+    const result = await window.api.ai.test()
+    setAiTesting(false)
+    if (!result.ok) {
+      toastError(result.error)
+      return
+    }
+    toastSuccess(`连接正常 · ${result.data.model} · ${result.data.latencyMs} ms`)
+  }
+
   const saveBackupKeep = async (): Promise<void> => {
     const keep = Number.parseInt(keepInput, 10)
     if (!Number.isInteger(keep) || keep < 1 || keep > 365) {
@@ -338,20 +488,25 @@ export default function Settings(): JSX.Element {
       </FoldCard>
 
       <FoldCard
-        title="资料库根目录"
-        hint="资料库只索引这里已有的文件"
+        title="资料库来源目录"
+        hint={`${settings?.libraryRoots?.length ?? 0} 个目录，多个可在资料库页添加`}
         folded={folded.has('libraryRoot')}
         onToggle={() => toggleFold('libraryRoot')}
       >
-        <div className="mb-2 break-all rounded border border-line bg-[#f9fafb] px-3 py-2 font-mono text-[12px] text-slate-700">
-          {settings?.libraryRoot ?? '—'}
+        <div className="mb-2 space-y-1 rounded border border-line bg-[#f9fafb] px-3 py-2 font-mono text-[12px] text-slate-700">
+          {(settings?.libraryRoots ?? []).map((root) => (
+            <div key={root} className="break-all">
+              {root}
+            </div>
+          ))}
+          {settings?.libraryRoots?.length === 0 && <div>—</div>}
         </div>
         <div className="flex items-center gap-3">
           <button type="button" className="btn" disabled={pickingLibrary} onClick={() => void pickLibraryRoot()}>
             {pickingLibrary ? '选择中…' : '选择文件夹'}
           </button>
           <span className="text-[12px] text-slate-400">
-            资料库只索引这里已有的文件，不复制、不搬动；扫描后可按“闭式 / 开式”分类查。
+            这里选的是唯一来源，会替换资料库页里加的多目录；只想再加一个目录，请到“资料库”页点“添加目录”。
           </span>
         </div>
       </FoldCard>
@@ -366,17 +521,156 @@ export default function Settings(): JSX.Element {
           {settings?.materialExportDir ?? '—'}
         </div>
         <div className="flex items-center gap-3">
-          <button
-            type="button"
-            className="btn"
-            disabled={pickingMaterial}
-            onClick={() => void pickMaterialDir()}
-          >
+          <button type="button" className="btn" disabled={pickingMaterial} onClick={() => void pickMaterialDir()}>
             {pickingMaterial ? '选择中…' : '选择文件夹'}
           </button>
           <span className="text-[12px] text-slate-400">
             每个塔型存一个 Excel，文件名就是塔型名；在「单台用料」页点卡片上的「保存」或顶部的「全部导出」写到这里。
           </span>
+        </div>
+      </FoldCard>
+
+      <FoldCard
+        title="采购清单 Excel 保存目录"
+        hint="确认清单后自动导出到这里"
+        folded={folded.has('purchaseDir')}
+        onToggle={() => toggleFold('purchaseDir')}
+      >
+        <div className="mb-2 break-all rounded border border-line bg-[#f9fafb] px-3 py-2 font-mono text-[12px] text-slate-700">
+          {settings?.purchaseExportDir ?? '—'}
+        </div>
+        <div className="flex items-center gap-3">
+          <button type="button" className="btn" disabled={pickingPurchase} onClick={() => void pickPurchaseDir()}>
+            {pickingPurchase ? '选择中…' : '选择文件夹'}
+          </button>
+          <span className="text-[12px] text-slate-400">
+            每张单存一个 Excel（塔型-采购清单-单号）。在采购清单页确认清单后自动写到这里；建单确认窗里也能临时改。
+          </span>
+        </div>
+      </FoldCard>
+
+      <FoldCard
+        title="库存材料 Excel 保存目录"
+        hint="导出库存时写到这里"
+        folded={folded.has('inventoryDir')}
+        onToggle={() => toggleFold('inventoryDir')}
+      >
+        <div className="mb-2 break-all rounded border border-line bg-[#f9fafb] px-3 py-2 font-mono text-[12px] text-slate-700">
+          {settings?.inventoryExportDir ?? '—'}
+        </div>
+        <div className="flex items-center gap-3">
+          <button type="button" className="btn" disabled={pickingInventory} onClick={() => void pickInventoryDir()}>
+            {pickingInventory ? '选择中…' : '选择文件夹'}
+          </button>
+          <span className="text-[12px] text-slate-400">
+            每次导出生成一个带时间的 Excel（库存材料-年月日-时分秒）。库存页上也能直接改这个目录。
+          </span>
+        </div>
+      </FoldCard>
+
+      <FoldCard
+        title="CAD 图纸保存目录"
+        hint="拖入 CAD 时自动复制到这里"
+        folded={folded.has('cadDir')}
+        onToggle={() => toggleFold('cadDir')}
+      >
+        <div className="mb-2 break-all rounded border border-line bg-[#f9fafb] px-3 py-2 font-mono text-[12px] text-slate-700">
+          {settings?.cadLibraryDir ?? '—'}
+        </div>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            className="btn shrink-0 whitespace-nowrap"
+            disabled={pickingCad}
+            onClick={() => void pickCadDir()}
+          >
+            {pickingCad ? '选择中…' : '选择文件夹'}
+          </button>
+          <span className="text-[12px] text-slate-400">
+            在「冷却塔项目文件 → CAD 图纸」里拖入或添加的 dwg/dxf，会先复制到这个图纸库，再把副本登记到塔型卡；原文件不动。
+            默认 G:\LC\AI产出\CAD图纸库。
+          </span>
+        </div>
+      </FoldCard>
+
+      <FoldCard
+        title="联网识别（合同 / 技术方案）"
+        hint={ai?.enabled && ai.hasKey ? '已启用 · 只发文字，不上传原文件' : '可选 · 需自备 OpenAI 兼容接口'}
+        folded={folded.has('ai')}
+        onToggle={() => toggleFold('ai')}
+      >
+        <div className="space-y-3">
+          <div className="rounded border border-[#f0d9a8] bg-[#fffaf0] px-3 py-2 text-[12px] leading-5 text-[#8a6d3b]">
+            采购页识别合同/方案时，先把 PDF/Word 里的文字在本机抽出来（扫描件先走本机 OCR），再把
+            <b>文字</b>发给在线模型做结构化提取；不会上传原 PDF/Word。合同可能含敏感信息，请确认你信任所填的服务商。
+          </div>
+          <label className="flex cursor-pointer items-center gap-2 text-[12px] text-slate-700">
+            <input type="checkbox" checked={aiEnabled} onChange={(event) => setAiEnabled(event.target.checked)} />
+            启用联网识别（采购页默认勾选“在线识别”，失败自动回退本机规则）
+          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="label">接口地址 Base URL</label>
+              <input
+                className="input"
+                placeholder="https://api.deepseek.com/v1"
+                value={aiBaseUrl}
+                onChange={(event) => setAiBaseUrl(event.target.value)}
+              />
+            </div>
+            <div>
+              <label className="label">模型名</label>
+              <input
+                className="input"
+                placeholder="deepseek-chat / doubao-seed-1-6"
+                value={aiModel}
+                onChange={(event) => setAiModel(event.target.value)}
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-[1fr_120px] gap-3">
+            <div>
+              <label className="label">API Key {ai?.hasKey ? '（已保存，留空不修改）' : ''}</label>
+              <input
+                className="input"
+                type="password"
+                autoComplete="off"
+                placeholder={ai?.hasKey ? '已保存，需更换时填新 Key' : '粘贴 API Key'}
+                value={aiKey}
+                onChange={(event) => setAiKey(event.target.value)}
+              />
+            </div>
+            <div>
+              <label className="label">超时（秒）</label>
+              <input
+                className="input"
+                inputMode="numeric"
+                value={aiTimeout}
+                onChange={(event) => setAiTimeout(event.target.value)}
+              />
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="btn-primary" disabled={aiBusy} onClick={() => void saveAi()}>
+              {aiBusy ? '保存中…' : '保存设置'}
+            </button>
+            <button type="button" className="btn" disabled={aiTesting} onClick={() => void testAi()}>
+              {aiTesting ? '测试中…' : '测试连接（用已保存配置）'}
+            </button>
+            {ai?.hasKey ? (
+              <button type="button" className="btn" disabled={aiBusy} onClick={() => void clearAiKey()}>
+                清除 Key
+              </button>
+            ) : null}
+            <span className="text-[11px] text-slate-400">
+              密钥用 Windows 凭据加密（DPAPI）后存本机，不会回传到界面。
+            </span>
+          </div>
+          <div className="text-[11px] leading-5 text-slate-400">
+            兼容 OpenAI Chat Completions 的服务都行：豆包/火山方舟填 https://ark.cn-beijing.volces.com/api/v3，DeepSeek
+            填 https://api.deepseek.com/v1，通义填
+            https://dashscope.aliyuncs.com/compatible-mode/v1。模型名按服务商控制台填。
+          </div>
         </div>
       </FoldCard>
 
@@ -391,12 +685,7 @@ export default function Settings(): JSX.Element {
           ) : null
         }
         actions={
-          <button
-            type="button"
-            className="btn"
-            disabled={backingUp}
-            onClick={() => void runBackup()}
-          >
+          <button type="button" className="btn" disabled={backingUp} onClick={() => void runBackup()}>
             {backingUp ? '备份中…' : '立即备份'}
           </button>
         }
@@ -435,11 +724,24 @@ export default function Settings(): JSX.Element {
             <div className="mt-2 flex items-center gap-2">
               {confirmingRelaunch ? (
                 <>
-                  <span className="text-rose-700">确定现在重启？重启后数据回到 {formatDateTime(pendingRestore.createdAt || pendingRestore.requestedAt)}。</span>
-                  <button type="button" className="btn-primary" disabled={restoreBusy} onClick={() => void relaunchNow()}>
+                  <span className="text-rose-700">
+                    确定现在重启？重启后数据回到{' '}
+                    {formatDateTime(pendingRestore.createdAt || pendingRestore.requestedAt)}。
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={restoreBusy}
+                    onClick={() => void relaunchNow()}
+                  >
                     确定重启
                   </button>
-                  <button type="button" className="btn" disabled={restoreBusy} onClick={() => setConfirmingRelaunch(false)}>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={restoreBusy}
+                    onClick={() => setConfirmingRelaunch(false)}
+                  >
                     再想想
                   </button>
                 </>
@@ -453,7 +755,12 @@ export default function Settings(): JSX.Element {
                   >
                     立即重启
                   </button>
-                  <button type="button" className="btn" disabled={restoreBusy} onClick={() => void cancelPendingRestore()}>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={restoreBusy}
+                    onClick={() => void cancelPendingRestore()}
+                  >
                     取消恢复
                   </button>
                 </>
@@ -468,65 +775,68 @@ export default function Settings(): JSX.Element {
           ) : (
             backups.map((item) => {
               const preview = inspecting && inspecting.file === item.file ? inspecting.summary : null
-              const nearlyEmpty = preview ? preview.cards === 0 && preview.materials === 0 && preview.orders === 0 : false
+              const nearlyEmpty = preview
+                ? preview.cards === 0 && preview.materials === 0 && preview.orders === 0
+                : false
               return (
-              <div
-                key={item.file}
-                className="flex items-center gap-3 border-b border-[#eef0f3] py-2 last:border-b-0"
-              >
-                <span className="font-mono text-[12px] text-slate-700">{formatDateTime(item.createdAt)}</span>
-                <span className="text-[12px] text-slate-500">{formatBytes(item.sizeBytes)}</span>
-                {item.sizeBytes < 1024 * 1024 && (
-                  <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-700">体积很小</span>
-                )}
-                {isPreRestoreBackup(item.file) && (
-                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500">恢复前自动备份</span>
-                )}
-                <span className="ml-auto flex items-center gap-2">
-                  {confirmingFile === item.file ? (
-                    <>
-                      <span className="text-[12px] text-rose-600">
-                        恢复会用这份备份覆盖当前数据
-                        {preview
-                          ? `（里面是 ${preview.cards} 个塔型 / ${preview.materials} 条物料 / ${preview.orders} 张采购单）`
-                          : ''}
-                        ，确定？
-                      </span>
-                      {nearlyEmpty && (
-                        <span className="text-[12px] font-medium text-rose-700">这份备份几乎是空的，恢复后数据会大幅减少</span>
-                      )}
-                      <button
-                        type="button"
-                        className="btn-primary"
-                        disabled={restoreBusy}
-                        onClick={() => void scheduleRestoreTo(item)}
-                      >
-                        {restoreBusy ? '安排中…' : '确认恢复'}
-                      </button>
+                <div key={item.file} className="flex items-center gap-3 border-b border-[#eef0f3] py-2 last:border-b-0">
+                  <span className="font-mono text-[12px] text-slate-700">{formatDateTime(item.createdAt)}</span>
+                  <span className="text-[12px] text-slate-500">{formatBytes(item.sizeBytes)}</span>
+                  {item.sizeBytes < 1024 * 1024 && (
+                    <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-700">体积很小</span>
+                  )}
+                  {isPreRestoreBackup(item.file) && (
+                    <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500">
+                      恢复前自动备份
+                    </span>
+                  )}
+                  <span className="ml-auto flex items-center gap-2">
+                    {confirmingFile === item.file ? (
+                      <>
+                        <span className="text-[12px] text-rose-600">
+                          恢复会用这份备份覆盖当前数据
+                          {preview
+                            ? `（里面是 ${preview.cards} 个塔型 / ${preview.materials} 条物料 / ${preview.orders} 张采购单）`
+                            : ''}
+                          ，确定？
+                        </span>
+                        {nearlyEmpty && (
+                          <span className="text-[12px] font-medium text-rose-700">
+                            这份备份几乎是空的，恢复后数据会大幅减少
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          className="btn-primary"
+                          disabled={restoreBusy}
+                          onClick={() => void scheduleRestoreTo(item)}
+                        >
+                          {restoreBusy ? '安排中…' : '确认恢复'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={restoreBusy}
+                          onClick={() => {
+                            setConfirmingFile(null)
+                            setInspecting(null)
+                          }}
+                        >
+                          取消
+                        </button>
+                      </>
+                    ) : (
                       <button
                         type="button"
                         className="btn"
-                        disabled={restoreBusy}
-                        onClick={() => {
-                          setConfirmingFile(null)
-                          setInspecting(null)
-                        }}
+                        disabled={restoreBusy || pendingRestore !== null}
+                        onClick={() => void previewRestore(item)}
                       >
-                        取消
+                        恢复
                       </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={restoreBusy || pendingRestore !== null}
-                      onClick={() => void previewRestore(item)}
-                    >
-                      恢复
-                    </button>
-                  )}
-                </span>
-              </div>
+                    )}
+                  </span>
+                </div>
               )
             })
           )}
@@ -538,12 +848,7 @@ export default function Settings(): JSX.Element {
         hint="打不开文件、导出失败、识别报错都记在这里"
         actions={
           <>
-            <button
-              type="button"
-              className="btn"
-              disabled={loadingLog}
-              onClick={() => void loadLog()}
-            >
+            <button type="button" className="btn" disabled={loadingLog} onClick={() => void loadLog()}>
               {loadingLog ? '读取中…' : '刷新'}
             </button>
             <button type="button" className="btn" disabled={!logTail} onClick={() => void openLogDir()}>
@@ -555,11 +860,11 @@ export default function Settings(): JSX.Element {
         onToggle={() => toggleFold('log')}
       >
         <div className="mb-1 text-[12px] text-slate-500">
-          {logTail && logTail.lines.length > 0
-            ? `${logTail.file} · 最近 ${logTail.lines.length} 行`
-            : '还没有日志'}
+          {logTail && logTail.lines.length > 0 ? `${logTail.file} · 最近 ${logTail.lines.length} 行` : '还没有日志'}
         </div>
-        <pre className="max-h-[280px] overflow-auto whitespace-pre-wrap rounded border border-line bg-[#f9fafb] px-3 py-2 font-mono text-[11px] leading-5 text-slate-700">{logTail && logTail.lines.length > 0 ? logTail.lines.join('\n') : '暂无日志'}</pre>
+        <pre className="max-h-[280px] overflow-auto whitespace-pre-wrap rounded border border-line bg-[#f9fafb] px-3 py-2 font-mono text-[11px] leading-5 text-slate-700">
+          {logTail && logTail.lines.length > 0 ? logTail.lines.join('\n') : '暂无日志'}
+        </pre>
       </FoldCard>
 
       <FoldCard

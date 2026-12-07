@@ -44,6 +44,10 @@ export default function Projects(): JSX.Element {
   const [saving, setSaving] = useState(false)
   const [removing, setRemoving] = useState<Project | null>(null)
   const [removingBusy, setRemovingBusy] = useState(false)
+  const [deletedOpen, setDeletedOpen] = useState(false)
+  const [deletedList, setDeletedList] = useState<Project[]>([])
+  const [deletedLoading, setDeletedLoading] = useState(false)
+  const [restoringId, setRestoringId] = useState<string | null>(null)
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -131,13 +135,50 @@ export default function Projects(): JSX.Element {
     await load()
   }
 
+  const openDeleted = async (): Promise<void> => {
+    setDeletedOpen(true)
+    setDeletedLoading(true)
+    const result = await window.api.project.listDeleted()
+    setDeletedLoading(false)
+    if (!result.ok) {
+      toastError(result.error)
+      return
+    }
+    setDeletedList(result.data)
+  }
+
+  const restoreProject = async (project: Project): Promise<void> => {
+    setRestoringId(project.id)
+    const result = await window.api.project.restore(project.id)
+    setRestoringId(null)
+    if (!result.ok) {
+      toastError(result.error)
+      return
+    }
+    toastSuccess(
+      result.data.codeChanged
+        ? `项目已恢复；原编号被占用，改成了 ${result.data.project.code}`
+        : `项目 ${result.data.project.code} 已恢复到台账`
+    )
+    const listResult = await window.api.project.listDeleted()
+    if (listResult.ok) setDeletedList(listResult.data)
+    await load()
+  }
+
+  const displayCode = (project: Project): string => project.code.replace(/#删除.*$/, '')
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
         <h1 className="page-title">项目台账</h1>
-        <button type="button" className="btn-primary" onClick={openCreate}>
-          + 新建项目
-        </button>
+        <div className="flex items-center gap-2">
+          <button type="button" className="btn" onClick={() => void openDeleted()}>
+            最近删除
+          </button>
+          <button type="button" className="btn-primary" onClick={openCreate}>
+            + 新建项目
+          </button>
+        </div>
       </div>
 
       <div className="card flex items-center gap-2 px-3 py-2">
@@ -348,8 +389,55 @@ export default function Projects(): JSX.Element {
         <div className="text-[13px] leading-6 text-slate-700">
           确认删除项目 <span className="font-mono font-semibold">{removing?.code}</span> ？
           <div className="mt-2 text-[12px] text-slate-500">
-            只从台账里移除（软删除），磁盘上的项目目录和文件一个都不会删。编号会被释放，之后可以用同一个编号重新建项目；要彻底清理文件，请自己在资源管理器里处理。
+            只从台账里移除（软删除），磁盘上的项目目录和文件一个都不会删。编号会被释放，之后可以用同一个编号重新建项目；删错了可以点右上角「最近删除」恢复。要彻底清理文件，请自己在资源管理器里处理。
           </div>
+        </div>
+      </Modal>
+
+      <Modal open={deletedOpen} title="最近删除的项目" width={760} onClose={() => setDeletedOpen(false)}>
+        <div className="space-y-3">
+          <p className="text-[12px] leading-6 text-slate-500">
+            这里只列台账里删掉的项目，磁盘上的项目目录和文件一直在。恢复只回台账；如果原编号已经被新项目占用，会自动改成「原编号-恢复」。
+          </p>
+          {deletedLoading ? (
+            <div className="py-8 text-center text-[12px] text-slate-400">正在读最近删除…</div>
+          ) : deletedList.length === 0 ? (
+            <EmptyState title="最近删除是空的" description="删除项目后会在这里保留，方便误删后恢复。" />
+          ) : (
+            <div className="max-h-[420px] overflow-auto rounded border border-line">
+              <table className="w-full border-collapse">
+                <thead className="sticky top-0 z-10">
+                  <tr>
+                    <th className="th w-[170px]">原编号</th>
+                    <th className="th">项目名称</th>
+                    <th className="th w-[150px]">客户</th>
+                    <th className="th w-[135px]">删除时间</th>
+                    <th className="th w-[90px]">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {deletedList.map((project) => (
+                    <tr key={project.id} className="h-9 even:bg-[#fafbfc]">
+                      <td className="td font-mono text-slate-600">{displayCode(project)}</td>
+                      <td className="td">{project.name}</td>
+                      <td className="td">{project.customer ?? '—'}</td>
+                      <td className="td whitespace-nowrap text-slate-500">{formatDateTime(project.deletedAt ?? '')}</td>
+                      <td className="td">
+                        <button
+                          type="button"
+                          className="text-brand hover:underline disabled:text-slate-300"
+                          disabled={restoringId !== null}
+                          onClick={() => void restoreProject(project)}
+                        >
+                          {restoringId === project.id ? '恢复中…' : '恢复'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       </Modal>
     </div>

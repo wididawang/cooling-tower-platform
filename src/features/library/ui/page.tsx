@@ -23,14 +23,22 @@ const TYPE_GROUPS: { label: string; exts: string[] }[] = [
   { label: '压缩包', exts: ['zip', 'rar', '7z'] }
 ]
 
+/** 目录名：Windows 路径按反斜杠或斜杠切最后一段 */
+function tailOf(dir: string): string {
+  const parts = dir.split(/[\\/]+/).filter((item) => item.length > 0)
+  return parts[parts.length - 1] ?? dir
+}
+
 interface DirNodeProps {
   node: LibraryDirNode
   depth: number
   selected: string
   onSelect: (dir: string) => void
+  /** 来源目录的顶层节点不显示展开箭头以外的额外样式 */
+  primary?: boolean
 }
 
-function DirNode({ node, depth, selected, onSelect }: DirNodeProps): JSX.Element {
+function DirNode({ node, depth, selected, onSelect, primary }: DirNodeProps): JSX.Element {
   const [open, setOpen] = useState(false)
   const [children, setChildren] = useState<LibraryDirNode[] | null>(null)
 
@@ -58,7 +66,12 @@ function DirNode({ node, depth, selected, onSelect }: DirNodeProps): JSX.Element
         >
           {open ? '▾' : '▸'}
         </button>
-        <button type="button" className="min-w-0 flex-1 truncate text-left" onClick={() => onSelect(node.path)}>
+        <button
+          type="button"
+          className={`min-w-0 flex-1 truncate text-left ${primary ? 'font-medium text-slate-700' : ''}`}
+          title={node.path}
+          onClick={() => onSelect(node.path)}
+        >
           {node.name}
         </button>
         <span className="shrink-0 text-[10px] text-slate-400">{node.totalFiles}</span>
@@ -86,11 +99,13 @@ export default function Library(): JSX.Element {
   const loadStats = useLibraryStore((state) => state.loadStats)
   const loadPage = useLibraryStore((state) => state.loadPage)
 
-  const [rootDirs, setRootDirs] = useState<LibraryDirNode[]>([])
   const [scanning, setScanning] = useState(false)
   const [scanHint, setScanHint] = useState('')
   const [exporting, setExporting] = useState(false)
-  const [rootPath, setRootPath] = useState('G:\\lc')
+  const [pickingRoot, setPickingRoot] = useState(false)
+  const [removingRoot, setRemovingRoot] = useState('')
+
+  const roots = stats?.roots ?? []
 
   useEffect(() => {
     void loadStats()
@@ -103,18 +118,6 @@ export default function Library(): JSX.Element {
     }, 250)
     return () => window.clearTimeout(timer)
   }, [keyword, category, dir, exts, loadPage])
-
-  useEffect(() => {
-    const loadRoot = async (): Promise<void> => {
-      const result = await window.api.settings.get()
-      if (!result.ok) return
-      const root = result.data.libraryRoot
-      setRootPath(root)
-      const tree = await window.api.library.tree(root)
-      if (tree.ok) setRootDirs(tree.data)
-    }
-    void loadRoot()
-  }, [])
 
   const pollRef = useRef<number | null>(null)
   // 扫到一半切去别的页面，把进度轮询停掉，别在一个已经卸载的页面上一直问
@@ -129,12 +132,21 @@ export default function Library(): JSX.Element {
   )
 
   const runScan = async (): Promise<void> => {
+    if (roots.length === 0) {
+      toastError('还没有来源目录，先点“＋添加目录”选一个文件夹')
+      return
+    }
     setScanning(true)
     setScanHint('正在盘点目录…')
     const poll = window.setInterval(() => {
       void window.api.library.stats().then((result) => {
         if (result.ok && result.data.scanning) {
-          setScanHint(`已扫到 ${result.data.scanned} 个文件｜${result.data.currentDir}`)
+          const sample = result.data.currentDir
+          setScanHint(
+            `已扫到 ${result.data.scanned} 个文件｜已抽内容 ${result.data.extracted} 个｜${
+              sample.length > 52 ? `…${sample.slice(-50)}` : sample
+            }`
+          )
         }
       })
     }, 1000)
@@ -152,8 +164,6 @@ export default function Library(): JSX.Element {
       `索引完成：${result.data.totalFiles} 个文件，用时 ${Math.round(result.data.elapsedMs / 1000)} 秒`
     )
     await loadStats()
-    const tree = await window.api.library.tree(rootPath)
-    if (tree.ok) setRootDirs(tree.data)
     await loadPage()
   }
 
@@ -166,6 +176,45 @@ export default function Library(): JSX.Element {
       return
     }
     toastSuccess(`已导出 ${result.data.totalFiles} 条索引到 ${result.data.csvPath}`)
+  }
+
+  const addRoot = async (): Promise<void> => {
+    setPickingRoot(true)
+    const picked = await window.api.library.pickRoot()
+    if (!picked.ok) {
+      setPickingRoot(false)
+      toastError(picked.error)
+      return
+    }
+    if (!picked.data) {
+      setPickingRoot(false)
+      return
+    }
+    const added = await window.api.library.addRoot(picked.data)
+    setPickingRoot(false)
+    if (!added.ok) {
+      toastError(added.error)
+      return
+    }
+    await loadStats()
+    setDir('')
+    toastSuccess(`已加入来源目录：${picked.data}，正在重建索引…`)
+    await runScan()
+  }
+
+  const removeRoot = async (root: string): Promise<void> => {
+    setRemovingRoot(root)
+    const result = await window.api.library.removeRoot(root)
+    setRemovingRoot('')
+    if (!result.ok) {
+      toastError(result.error)
+      return
+    }
+    if (dir && (dir === root || dir.startsWith(`${root}\\`))) setDir('')
+    await loadStats()
+    // 全关掉时查询会返回空页（store 里对空索引是静默清空，不弹错）
+    await loadPage()
+    toastSuccess('已从资料库移除，磁盘上的文件没有动')
   }
 
   const openFile = async (file: LibraryFile): Promise<void> => {
@@ -207,21 +256,79 @@ export default function Library(): JSX.Element {
 
   const totalPages = Math.max(1, Math.ceil(page.total / page.pageSize))
   const hasIndex = (stats?.totalFiles ?? 0) > 0
-  const currentDirName = dir ? dir.replace(rootPath, '').replace(/^\\/, '') || '资料库根目录' : '全部目录'
+  const currentDirName = dir ? tailOf(dir) : '全部目录'
+  const rootNodes: LibraryDirNode[] = roots.map((root) => ({
+    path: root,
+    name: tailOf(root),
+    directFiles: 0,
+    totalFiles: stats?.byRoot[root] ?? 0,
+    totalBytes: 0
+  }))
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="page-title">资料库</h1>
-        <span className="rounded bg-[#f1f3f5] px-2 py-0.5 font-mono text-[11px] text-slate-500">{rootPath}</span>
-        <span className="text-[11px] text-slate-400">文件留在原目录，界面只读不改</span>
+        <span className="text-[11px] text-slate-400">
+          {roots.length} 个来源目录 · {hasIndex ? stats?.totalFiles.toLocaleString() : 0} 个文件 · 内容已抽取{' '}
+          {stats?.extracted ?? 0} 个
+        </span>
         <div className="ml-auto flex items-center gap-2">
           <button type="button" className="btn" disabled={exporting || !hasIndex} onClick={() => void runExport()}>
             {exporting ? '导出中…' : '导出索引'}
           </button>
-          <button type="button" className="btn-primary" disabled={scanning} onClick={() => void runScan()}>
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={scanning}
+            title={roots.length === 0 ? '先添加来源目录' : undefined}
+            onClick={() => void runScan()}
+          >
             {scanning ? '扫描中…' : hasIndex ? '重建索引' : '开始扫描'}
           </button>
+        </div>
+      </div>
+
+      <div className="card px-3 py-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[12px] text-slate-500">扫描这些文件夹：</span>
+          {roots.length === 0 && (
+            <span className="text-[12px] italic text-slate-400">还没有来源目录，点右侧“＋ 添加目录”选一个</span>
+          )}
+          {roots.map((root) => (
+            <span
+              key={root}
+              className="flex max-w-[320px] items-center gap-1 rounded border border-line bg-[#f9fafb] py-0.5 pl-2 pr-1 font-mono text-[11px] text-slate-600"
+              title={root}
+            >
+              <span className="text-slate-400">📁</span>
+              <span className="min-w-0 truncate">{tailOf(root)}</span>
+              <span className="shrink-0 text-slate-300">·</span>
+              <span className="shrink-0 tabular-nums text-slate-400">
+                {(stats?.byRoot[root] ?? 0).toLocaleString()}
+              </span>
+              <button
+                type="button"
+                className="ml-1 shrink-0 rounded px-1 text-[11px] text-slate-400 hover:bg-red-50 hover:text-red-500 disabled:cursor-not-allowed disabled:opacity-40"
+                title="从资料库移除这个来源（不删磁盘文件，随时可以再加回来）"
+                disabled={removingRoot === root || scanning}
+                onClick={() => void removeRoot(root)}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+          <button
+            type="button"
+            className="rounded border border-dashed border-line px-2 py-0.5 text-[12px] text-slate-500 hover:border-brand hover:text-brand"
+            disabled={pickingRoot || scanning}
+            onClick={() => void addRoot()}
+          >
+            {pickingRoot ? '选择中…' : roots.length === 0 ? '＋ 添加目录（先选一个文件夹）' : '＋ 添加目录'}
+          </button>
+        </div>
+        <div className="mt-1 text-[11px] leading-relaxed text-slate-400">
+          只读索引：文件留在原目录，不复制也不改动。扫描记录可以随时全部关掉，文件仍在原处。目录连同子目录一起扫；Excel / Word / 文本类文件会抽出内容摘要和塔型、尺寸、功率等关键词，可直接搜内容。
         </div>
       </div>
 
@@ -241,8 +348,8 @@ export default function Library(): JSX.Element {
 
       <div className="card flex flex-wrap items-center gap-2 px-3 py-2">
         <input
-          className="input max-w-[260px]"
-          placeholder="搜文件名或所在目录"
+          className="input max-w-[300px]"
+          placeholder="搜文件名、目录或内容，如 KBL-300T"
           value={keyword}
           onChange={(event) => setKeyword(event.target.value)}
         />
@@ -294,7 +401,7 @@ export default function Library(): JSX.Element {
       </div>
 
       <div className="flex min-h-0 flex-1 gap-3">
-        <div className="card flex w-[260px] shrink-0 flex-col overflow-hidden">
+        <div className="card flex w-[232px] shrink-0 flex-col overflow-hidden">
           <div className="flex items-center justify-between border-b border-line px-2 py-1.5">
             <button
               type="button"
@@ -315,14 +422,14 @@ export default function Library(): JSX.Element {
             )}
           </div>
           <div className="min-h-0 flex-1 overflow-auto py-1">
-            {rootDirs.map((node) => (
-              <DirNode key={node.path} node={node} depth={0} selected={dir} onSelect={setDir} />
+            {rootNodes.map((node) => (
+              <DirNode key={node.path} node={node} depth={0} selected={dir} onSelect={setDir} primary />
             ))}
-            {rootDirs.length === 0 && (
+            {rootNodes.length === 0 && (
               <div className="px-3 py-4 text-[12px] leading-relaxed text-slate-400">
-                还没有目录数据。
+                还没有来源目录。
                 <br />
-                先点右上角“开始扫描”，把 {rootPath} 盘一遍。
+                点上方“添加目录”选一个文件夹，再点“开始扫描”。
               </div>
             )}
           </div>
@@ -330,84 +437,118 @@ export default function Library(): JSX.Element {
 
         <div className="card flex min-w-0 flex-1 flex-col overflow-hidden">
           {!hasIndex ? (
-            <EmptyState
-              title="索引还没建"
-              description="点“开始扫描”把 G:\lc 里的文件盘一遍：只读文件名、大小、修改时间，不复制也不改文件。盘完就能按“闭式 / 开式”分类查。"
-              action={
-                <button type="button" className="btn" disabled={scanning} onClick={() => void runScan()}>
-                  开始扫描
-                </button>
-              }
-            />
+            roots.length === 0 ? (
+              <EmptyState
+                title="还没有来源目录"
+                description="点上方“＋ 添加目录”选一个文件夹（可以选多个）。资料库只读索引：文件留在原处，不复制也不改动；哪天不想扫了，把来源全部关掉就行。"
+                action={
+                  <button type="button" className="btn-primary" disabled={pickingRoot} onClick={() => void addRoot()}>
+                    {pickingRoot ? '选择中…' : '添加目录'}
+                  </button>
+                }
+              />
+            ) : (
+              <EmptyState
+                title="索引还没建"
+                description="先在顶部确认来源目录，再点“开始扫描”：只读文件名、大小和可解析文件的内容，不复制也不改文件。扫完就能按“闭式 / 开式”分类、按内容关键词查。"
+                action={
+                  <button type="button" className="btn" disabled={scanning} onClick={() => void runScan()}>
+                    开始扫描
+                  </button>
+                }
+              />
+            )
           ) : page.items.length === 0 ? (
-            <EmptyState title="没有匹配的文件" description="换个关键字，或清掉分类 / 类型筛选再试。" />
+            <EmptyState title="没有匹配的文件" description="换个关键字（可以搜内容里的塔型、尺寸），或清掉分类 / 类型筛选再试。" />
           ) : (
             <>
               <div className="min-h-0 flex-1 overflow-auto">
-                <table className="w-full border-collapse">
+                <table className="w-full min-w-[760px] border-collapse">
                   <thead className="sticky top-0 z-10">
                     <tr>
-                      <th className="th">文件名</th>
-                      <th className="th w-[104px]">分类</th>
-                      <th className="th w-[58px]">类型</th>
-                      <th className="th w-[78px]">大小</th>
-                      <th className="th w-[132px] whitespace-nowrap">修改时间</th>
-                      <th className="th">所在目录</th>
-                      <th className="th sticky right-0 z-20 w-[166px] border-l border-l-[#e8ecf3]">操作</th>
+                      <th className="th w-[260px]">文件名 / 所在目录</th>
+                      <th className="th w-[84px]">分类</th>
+                      <th className="th w-[46px]">类型</th>
+                      <th className="th w-[60px]">大小</th>
+                      <th className="th hidden w-[108px] whitespace-nowrap 2xl:table-cell">修改时间</th>
+                      <th className="th min-w-[220px]">内容摘要</th>
+                      <th className="th sticky right-0 z-20 w-[148px] border-l border-l-[#e8ecf3] bg-[#fafbfc]">操作</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {page.items.map((file) => (
-                      <tr key={file.path} className="even:bg-[#fafbfc] hover:bg-[#f7f9fb]">
-                        <td className="td">
-                          <button
-                            type="button"
-                            className="block max-w-[300px] truncate text-left text-brand hover:underline"
-                            title={file.path}
-                            onClick={() => void openFile(file)}
-                          >
-                            {file.name}
-                          </button>
-                        </td>
-                        <td className="td">
-                          <div className="flex items-center gap-1">
-                            <span className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] ${CATEGORY_BADGE[file.category]}`}>
-                              {LIBRARY_CATEGORY_LABELS[file.category]}
-                            </span>
-                            {file.categorySource === 'manual' && (
-                              <span className="text-[10px] text-slate-400">人工</span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="td text-slate-500">{file.ext ? file.ext.toUpperCase() : '—'}</td>
-                        <td className="td whitespace-nowrap tabular-nums text-slate-500">{formatBytes(file.sizeBytes)}</td>
-                        <td className="td whitespace-nowrap tabular-nums text-slate-500">{formatDateTime(file.modifiedAt)}</td>
-                        <td className="td">
-                          <span className="block max-w-[220px] truncate text-slate-400" title={file.dir}>
-                            {file.dir.replace(rootPath, '') || '\\'}
-                          </span>
-                        </td>
-                        <td className="td sticky right-0 z-10 border-l border-l-[#f0f2f7] bg-white">
-                          <div className="flex items-center gap-2 whitespace-nowrap text-[12px]">
-                            <button type="button" className="text-brand hover:underline" onClick={() => void revealFile(file)}>
-                              定位
-                            </button>
-                            <button type="button" className="text-brand hover:underline" onClick={() => void copyPath(file)}>
-                              复制
-                            </button>
-                            <select
-                              className="h-6 rounded border border-line bg-white px-1 text-[11px] text-slate-600"
-                              value={file.category}
-                              onChange={(event) => void changeCategory(file, event.target.value as LibraryCategory)}
+                    {page.items.map((file) => {
+                      const relDir = file.dir.replace(file.root, '').replace(/^[\\/]/, '')
+                      const detail = [file.summary, file.keywords ? `关键词：${file.keywords}` : '']
+                        .filter((item) => item.length > 0)
+                        .join('\n')
+                      return (
+                        <tr key={file.path} className="even:bg-[#fafbfc] hover:bg-[#f7f9fb]">
+                          <td className="td">
+                            <button
+                              type="button"
+                              className="block max-w-[244px] truncate text-left text-brand hover:underline"
+                              title={`${file.path}\n修改时间 ${formatDateTime(file.modifiedAt)}`}
+                              onClick={() => void openFile(file)}
                             >
-                              <option value="closed">闭式</option>
-                              <option value="open">开式</option>
-                              <option value="other">未分类</option>
-                            </select>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                              {file.name}
+                            </button>
+                            <span
+                              className="block max-w-[244px] truncate text-[10px] text-slate-400"
+                              title={`${file.root}\\${relDir}`}
+                            >
+                              {relDir || tailOf(file.root)}
+                            </span>
+                          </td>
+                          <td className="td">
+                            <div className="flex items-center gap-1">
+                              <span className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] ${CATEGORY_BADGE[file.category]}`}>
+                                {LIBRARY_CATEGORY_LABELS[file.category]}
+                              </span>
+                              {file.categorySource === 'manual' && (
+                                <span className="text-[10px] text-slate-400">人工</span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="td text-slate-500">{file.ext ? file.ext.toUpperCase() : '—'}</td>
+                          <td className="td whitespace-nowrap tabular-nums text-slate-500">{formatBytes(file.sizeBytes)}</td>
+                          <td className="td hidden whitespace-nowrap tabular-nums text-slate-500 2xl:table-cell">{formatDateTime(file.modifiedAt)}</td>
+                          <td className="td">
+                            {file.summary ? (
+                              <span className="line-clamp-2 text-[12px] leading-snug text-slate-600" title={detail}>
+                                {file.summary}
+                              </span>
+                            ) : file.keywords ? (
+                              <span className="block truncate font-mono text-[11px] text-slate-500" title={detail}>
+                                {file.keywords}
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-slate-300" title="这类文件（图纸 / PDF / 压缩包）不走内容解析">
+                                —
+                              </span>
+                            )}
+                          </td>
+                          <td className="td sticky right-0 z-10 border-l border-l-[#f0f2f7] bg-white">
+                            <div className="flex items-center gap-2 whitespace-nowrap text-[12px]">
+                              <button type="button" className="text-brand hover:underline" onClick={() => void revealFile(file)}>
+                                定位
+                              </button>
+                              <button type="button" className="text-brand hover:underline" onClick={() => void copyPath(file)}>
+                                复制
+                              </button>
+                              <select
+                                className="h-6 rounded border border-line bg-white px-1 text-[11px] text-slate-600"
+                                value={file.category}
+                                onChange={(event) => void changeCategory(file, event.target.value as LibraryCategory)}
+                              >
+                                <option value="closed">闭式</option>
+                                <option value="open">开式</option>
+                                <option value="other">未分类</option>
+                              </select>
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>

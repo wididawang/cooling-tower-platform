@@ -1,4 +1,5 @@
 import type { Result } from '@shared/result'
+import type { InventoryUse } from '@features/inventory/types'
 
 /** 采购清单：订单、明细行、物料库、合同识别 */
 
@@ -76,6 +77,14 @@ export interface PurchaseItem {
   conflict: string | null
   note: string | null
   materialId: string | null
+  /** 多塔型订单里这一行属于哪个塔型；单塔型订单为 null */
+  towerModel: string | null
+}
+
+/** 一张订单里的一台/多台塔型：合并订单用它拆出每一份独立清单 */
+export interface PurchaseTower {
+  model: string
+  qty: number
 }
 
 export interface PurchaseOrder {
@@ -86,6 +95,8 @@ export interface PurchaseOrder {
   projectId: string | null
   workspaceId: string | null
   towerQty: number
+  /** 订单里的塔型清单；老单/单塔型也会补一条 {model, qty} */
+  towers: PurchaseTower[]
   /** 生成当前草稿时用的台数；null = 这份明细不是按卡片生成的（或老数据） */
   draftTowerQty: number | null
   status: PurchaseStatus
@@ -104,7 +115,11 @@ export interface PurchaseMetaPatch {
   id: string
   model?: string
   customer?: string | null
+  /** 关联的项目台账；null 表示不关联 */
+  projectId?: string | null
   towerQty?: number
+  /** 合并订单里改某台塔的台数：传完整的塔型数组，总台数由主进程重算 */
+  towers?: PurchaseTower[]
   note?: string | null
   shipDate?: string | null
   shipAddress?: string | null
@@ -127,7 +142,11 @@ export interface PurchaseOrderDetail {
 export interface PurchaseCreateInput {
   model: string
   customer?: string
+  /** 关联的项目台账；不传就是临时清单 */
+  projectId?: string | null
   towerQty?: number
+  /** 多塔型合并订单：每台塔各自的型号和台数 */
+  towers?: PurchaseTower[]
   note?: string
   /** 建单时识别过的合同/技术方案路径，方便以后追这单从哪来 */
   sourceFiles?: string[]
@@ -178,10 +197,24 @@ export interface PurchaseItemInput {
   sourceKind?: ItemSource
   note?: string
   materialId?: string
+  /** 多塔型订单里这行挂到哪个塔型；单塔型不填 */
+  towerModel?: string | null
   /** 这行数据的依据，如「资料库 KBL-400T 单台 12 × 2 台」 */
   evidence?: string
   /** 与历史订单数量不一致时的说明，只提示不改数 */
   conflict?: string
+}
+
+/** 在线模型对一份合同/技术方案的结构化结论；只作辅助，不替代人工核对 */
+export interface AiDocumentInsight {
+  docType: string
+  projectName: string | null
+  customer: string | null
+  contractNo: string | null
+  summary: string
+  keyTerms: string[]
+  risks: string[]
+  confidence: number
 }
 
 export interface AnalysisFileResult {
@@ -195,6 +228,8 @@ export interface AnalysisFileResult {
   ocrPages?: number
   model: string | null
   towerQty: number | null
+  /** 本机从合同里认出的甲方/买方单位名称，识别不到就是 null */
+  customer?: string | null
   circulation: string | null
   snippets: string[]
   warnings: string[]
@@ -202,6 +237,10 @@ export interface AnalysisFileResult {
   modelOptions: string[]
   /** 这个文件里所有像台数的数字，按可信度排好，第一个就是 towerQty */
   qtyOptions: number[]
+  /** 一份技术方案里识别出的多个塔型；单塔型时为空 */
+  towers?: PurchaseTower[]
+  /** 联网识别结果；本机识别或调用失败时没有这个字段 */
+  online?: AiDocumentInsight
 }
 
 export interface AnalysisCandidate {
@@ -213,6 +252,54 @@ export interface AnalysisCandidate {
   /** 全部文件汇总后的型号候选，前几个够点选 */
   modelOptions: string[]
   qtyOptions: number[]
+  /** 识别到的多个塔型：>=2 时确认窗按塔型分页；单塔型为空 */
+  towers: PurchaseTower[]
+  /** 在线结果里最常见的客户/合同号，建单时可预填 */
+  customer: string | null
+  projectName: string | null
+  contractNo: string | null
+  /** 实际走通在线模型的文件数 */
+  onlineFiles: number
+}
+
+/** 建单预览里的一行：和保存后写进库的行同一套算法，只是还没落库 */
+export interface DraftPreviewRow {
+  category: string
+  name: string
+  spec: string
+  unit: string
+  qty: number
+  /** 这行怎么算出来的，如「单台用量 12 × 2 台」 */
+  evidence: string
+  note: string | null
+  materialId: string | null
+}
+
+/** 用户确认清单前看到的预览：组件分组、逐行数量、命中的单台用料卡 */
+export interface DraftPreview {
+  model: string
+  towerQty: number
+  /** 实际贡献数据的卡片型号（型号写法不一致时能看出用的是哪张卡） */
+  cardModel: string
+  groups: PurchaseGroup[]
+  rows: DraftPreviewRow[]
+  /** 没有单台数量、这次不采购的行数，界面上说明一句免得以为漏了 */
+  skippedRows: number
+}
+
+/** 用户在确认窗里改过的行：只写进这张订单，不回写单台用料卡 */
+export interface DraftRowInput {
+  category: string
+  /** 名称可不填，主进程会用组件名兜底 */
+  name?: string
+  spec: string
+  unit: string
+  qty: number
+  /** 合并订单里这一行属于哪个塔型；单塔型不填 */
+  towerModel?: string
+  note?: string
+  /** 这行的来历：单台用料算出来的原样证据，或「本单手工调整」 */
+  evidence?: string
 }
 
 /** 单台用料导出结果：文件写到哪个目录、写了哪些文件、共多少行 */
@@ -221,6 +308,24 @@ export interface MaterialExportResult {
   files: string[]
   rows: number
   /** 全部导出时写失败的文件（被 Excel 占用等），单个失败不影响其它文件 */
+  failed: { file: string; reason: string }[]
+}
+
+/** 导出后查旧文件：keepFiles 是本次刚写的文件，models 为 null 表示全量导出 */
+export interface MaterialOldExportsInput {
+  keepFiles: string[]
+  models: string[] | null
+}
+
+/** 保存目录里之前导出的单台用料 Excel */
+export interface MaterialOldExportsResult {
+  dir: string
+  files: string[]
+}
+
+/** 删除旧导出的结果：被 Excel 占用等原因删不掉的单独列出来 */
+export interface MaterialCleanupResult {
+  deleted: number
   failed: { file: string; reason: string }[]
 }
 
@@ -267,9 +372,15 @@ export interface MaterialApi {
   purgeCard: (id: string) => Promise<Result<void>>
   /** 单台用料 Excel：每张卡一个文件，存在自定义目录里 */
   exportDir: () => Promise<Result<string>>
+  /** 在资源管理器里打开设置里的单台用料保存目录 */
+  openExportDir: () => Promise<Result<void>>
   pickExportDir: () => Promise<Result<string | null>>
   exportCard: (towerModel: string) => Promise<Result<MaterialExportResult>>
   exportAll: () => Promise<Result<MaterialExportResult>>
+  /** 导出后查目录里同一张卡（或全量导出时整个目录）的旧文件，交给用户确认要不要删 */
+  oldExports: (input: MaterialOldExportsInput) => Promise<Result<MaterialOldExportsResult>>
+  /** 用户确认后只删这批旧文件，本次刚导出的 keepFiles 不动 */
+  cleanupOldExports: (input: { keepFiles: string[]; files: string[] }) => Promise<Result<MaterialCleanupResult>>
   importFiles: () => Promise<Result<MaterialImportResult | null>>
   /** 全部导出进度（主进程逐卡推） */
   onExportProgress: (callback: (progress: MaterialExportProgress) => void) => () => void
@@ -287,6 +398,30 @@ export interface PurchaseDeletedEntry {
   label: string
   detail: string
   deletedAt: string
+}
+
+/** 「冷却塔项目文件」里某张塔型卡下登记的 CAD 图纸，供采购导出时选择 */
+export interface CadFileOption {
+  id: string
+  workspaceName: string
+  name: string
+  path: string
+  ext: string | null
+  sizeBytes: number
+  modifiedAt: string
+}
+
+/** 一张采购单的完整导出结果：Excel + 原合同/方案 + 选中的 CAD，放在同一个新建文件夹里 */
+export interface PurchaseExportResult {
+  /** 第一份 Excel 的路径（单塔型订单就是唯一一份） */
+  file: string
+  /** 本次实际写出的全部 Excel；多塔型合并订单每台塔一份 */
+  files?: string[]
+  excelCount?: number
+  dir: string
+  copiedSources: number
+  copiedCad: number
+  warnings: string[]
 }
 
 export interface PurchaseApi {
@@ -310,8 +445,34 @@ export interface PurchaseApi {
   listDeleted: () => Promise<Result<PurchaseDeletedEntry[]>>
   restoreDeleted: (kind: 'order' | 'item', id: string) => Promise<Result<void>>
   purgeDeleted: (kind: 'order' | 'item', id: string) => Promise<Result<void>>
-  generateDraft: (id: string) => Promise<Result<PurchaseOrderDetail>>
+  purgeAllDeleted: () => Promise<Result<{ orders: number; items: number }>>
+  generateDraft: (
+    id: string,
+    plan?: { rows?: DraftRowInput[]; inventoryUse?: InventoryUse[] }
+  ) => Promise<Result<PurchaseOrderDetail>>
   checkDraft: (model: string) => Promise<Result<{ cardModel: string; rowCount: number }>>
   exportXlsx: (id: string) => Promise<Result<string | null>>
-  analyzeFiles: () => Promise<Result<AnalysisCandidate | null>>
+  analyzeFiles: (online?: boolean) => Promise<Result<AnalysisCandidate | null>>
+  /** 拖入的文件路径直接识别（不弹选择框）；拖文件夹时由主进程展开 */
+  analyzePaths: (paths: string[], online?: boolean) => Promise<Result<AnalysisCandidate>>
+  /** 拖放取真实路径：Electron 渲染层拿不到 file.path，统一走 webUtils */
+  pathsFromDrop: (files: File[]) => string[]
+  /** 建单前试算：型号对应哪张卡、每行数量多少；不写库 */
+  previewDraft: (model: string, towerQty: number) => Promise<Result<DraftPreview>>
+  /** 用户确认预览后建单 + 写明细；带 rows 就按 rows 存（只影响本单），不带才按单台用料算 */
+  createFromPreview: (
+    input: PurchaseCreateInput & { rows?: DraftRowInput[]; inventoryUse?: InventoryUse[] }
+  ) => Promise<Result<PurchaseOrderDetail>>
+  /** 多塔型合并成一张订单：一张单号，明细按 towerModel 分开，导出时每台塔各一份 Excel */
+  createMultiFromPreview: (
+    input: PurchaseCreateInput & { towers: PurchaseTower[]; rows: DraftRowInput[] }
+  ) => Promise<Result<PurchaseOrderDetail>>
+  /** 存到设置里的采购清单目录：Excel + 原合同/方案 + 选中 CAD 放进新建子文件夹，并自动打开目录 */
+  exportToDir: (id: string, cadFiles?: string[]) => Promise<Result<PurchaseExportResult>>
+  /** 按塔型找「冷却塔项目文件 → CAD 图纸」里已登记的 CAD */
+  cadCandidates: (model: string) => Promise<Result<CadFileOption[]>>
+  /** 卡片里没有时，手动从磁盘挑 CAD 图纸 */
+  pickCadFiles: () => Promise<Result<CadFileOption[]>>
+  /** 打开设置里的采购清单目录（不存在会自动创建） */
+  openExportDir: () => Promise<Result<{ dir: string }>>
 }

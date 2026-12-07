@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import type { Drawing, Project } from '@shared/types'
+import type { Drawing, Project, PurchaseOrder } from '@shared/types'
 import AttachmentList from '@features/project/ui/AttachmentList'
 import EmptyState from '@renderer/components/EmptyState'
 import Modal from '@renderer/components/Modal'
 import { toastError, toastSuccess } from '@renderer/store/toastStore'
-import { formatDateTime, PROJECT_STATUS_BADGE } from '@renderer/utils/format'
+import { formatDateTime, PROJECT_STATUS_BADGE, PURCHASE_STATUS_BADGE } from '@renderer/utils/format'
 
 type TabKey = 'docs' | 'drawings' | 'misc' | 'parts' | 'cut' | 'bom' | 'assembly'
 
@@ -52,6 +52,8 @@ export default function ProjectDetail(): JSX.Element {
   const [editingDrawing, setEditingDrawing] = useState<Drawing | null>(null)
   const [drawingBusy, setDrawingBusy] = useState(false)
   const [removingDrawing, setRemovingDrawing] = useState<Drawing | null>(null)
+  const [orders, setOrders] = useState<PurchaseOrder[]>([])
+  const [ordersLoading, setOrdersLoading] = useState(false)
 
   const loadProject = useCallback(async (): Promise<void> => {
     if (!projectId) return
@@ -80,6 +82,22 @@ export default function ProjectDetail(): JSX.Element {
     void loadProject()
     void loadDrawings()
   }, [loadProject, loadDrawings])
+
+  const loadOrders = useCallback(async (): Promise<void> => {
+    if (!projectId) return
+    setOrdersLoading(true)
+    const result = await window.api.purchase.list()
+    setOrdersLoading(false)
+    if (!result.ok) {
+      toastError(result.error)
+      return
+    }
+    setOrders(result.data.filter((order) => order.projectId === projectId))
+  }, [projectId])
+
+  useEffect(() => {
+    if (tab === 'bom') void loadOrders()
+  }, [tab, loadOrders])
 
   const openRootDir = async (): Promise<void> => {
     if (!project?.rootDir) {
@@ -283,7 +301,75 @@ export default function ProjectDetail(): JSX.Element {
 
           {tab === 'misc' ? <AttachmentList projectId={project.id} categories={['excel', 'photo', 'other']} /> : null}
 
-          {tab === 'parts' || tab === 'cut' || tab === 'bom' || tab === 'assembly' ? (
+          {tab === 'bom' ? (
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12px] text-slate-500">
+                  {ordersLoading ? '正在读采购单…' : `本项目关联采购单 ${orders.length} 张`}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button type="button" className="btn" onClick={() => void loadOrders()}>
+                    刷新
+                  </button>
+                  <Link to={`/purchase?projectId=${project.id}`} className="btn-primary">
+                    + 新建采购单
+                  </Link>
+                </div>
+              </div>
+
+              {orders.length === 0 ? (
+                <div className="border border-line">
+                  <EmptyState
+                    title="还没有关联采购单"
+                    description="点右上「新建采购单」会带着本项目进入采购页；也可以去采购页把已有订单关联到本项目。"
+                  />
+                </div>
+              ) : (
+                <div className="border border-line">
+                  <table className="w-full border-collapse">
+                    <thead>
+                      <tr>
+                        <th className="th w-[170px]">采购单号</th>
+                        <th className="th w-[130px]">塔型</th>
+                        <th className="th">单位</th>
+                        <th className="th w-[70px] text-center">台数</th>
+                        <th className="th w-[70px] text-center">明细</th>
+                        <th className="th w-[80px]">状态</th>
+                        <th className="th w-[135px]">更新时间</th>
+                        <th className="th w-[80px]">操作</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {orders.map((order) => (
+                        <tr key={order.id} className="h-9 even:bg-[#fafbfc] hover:bg-[#f7f9fb]">
+                          <td className="td font-mono text-slate-700">{order.code}</td>
+                          <td className="td">{order.model}</td>
+                          <td className="td truncate text-slate-600" title={order.customer ?? ''}>
+                            {order.customer ?? '—'}
+                          </td>
+                          <td className="td text-center tabular-nums">{order.towerQty}</td>
+                          <td className="td text-center tabular-nums">{order.itemCount}</td>
+                          <td className="td">
+                            <span className={`rounded px-1.5 py-0.5 text-[11px] ${PURCHASE_STATUS_BADGE[order.status].className}`}>
+                              {PURCHASE_STATUS_BADGE[order.status].label}
+                            </span>
+                          </td>
+                          <td className="td whitespace-nowrap text-slate-500">{formatDateTime(order.updatedAt)}</td>
+                          <td className="td">
+                            <Link to={`/purchase?orderId=${order.id}`} className="text-brand hover:underline">
+                              打开
+                            </Link>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          ) : null}
+
+          {tab === 'parts' || tab === 'cut' || tab === 'assembly' ? (
             <EmptyState title={`${TABS.find((item) => item.key === tab)?.label}（后续阶段）`} description={STAGE_HINT[tab]} />
           ) : null}
         </div>

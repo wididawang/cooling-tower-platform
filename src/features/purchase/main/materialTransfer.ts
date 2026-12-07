@@ -1,10 +1,17 @@
 import { existsSync } from 'fs'
-import { mkdir } from 'fs/promises'
+import { mkdir, readdir, rm } from 'fs/promises'
 import path from 'path'
-import { BrowserWindow, dialog } from 'electron'
+import { BrowserWindow, dialog, shell } from 'electron'
 import type { MessageBoxOptions, OpenDialogOptions } from 'electron'
 import { CHANNELS } from '@shared/channels'
-import type { MaterialExportResult, MaterialImportCard, MaterialImportResult } from '@shared/types'
+import type {
+  MaterialCleanupResult,
+  MaterialExportResult,
+  MaterialImportCard,
+  MaterialImportResult,
+  MaterialOldExportsInput,
+  MaterialOldExportsResult
+} from '@shared/types'
 import { categoryRank, qtyProblem } from '@features/purchase/main/categories'
 import {
   ensureMaterialCard,
@@ -36,6 +43,13 @@ async function ensureExportDir(): Promise<string> {
     throw new AppError(`保存目录不可用：${dir}，请到设置里换一个目录`)
   }
   return dir
+}
+
+/** 在资源管理器里打开单台用料保存目录：目录不存在先建出来 */
+export async function openMaterialExportDir(): Promise<void> {
+  const dir = await ensureExportDir()
+  const failure = await shell.openPath(dir)
+  if (failure.length > 0) throw new AppError(`打开失败：${failure}`)
 }
 
 function sheetRowsOf(towerModel: string): MaterialSheetRow[] {
@@ -131,6 +145,102 @@ export async function exportAllCards(): Promise<MaterialExportResult> {
   }
   if (files.length === 0) throw new AppError(failed[0]?.reason ?? '一个文件都没写出来')
   return { dir, files, rows, failed }
+}
+
+interface MaterialExportFile {
+  file: string
+  title: string
+}
+
+/** 目录里能读成「单台用料表」的 xlsx；读不开/不是这种表的文件不碰 */
+async function listMaterialExportFiles(dir: string, skip: Set<string>): Promise<MaterialExportFile[]> {
+  let entries: import('fs').Dirent[] = []
+  try {
+    entries = await readdir(dir, { withFileTypes: true })
+  } catch {
+    return []
+  }
+  const found: MaterialExportFile[] = []
+  for (const entry of entries) {
+    if (!entry.isFile()) continue
+    if (!entry.name.toLowerCase().endsWith('.xlsx')) continue
+    // Excel 打开文件时会在旁边放 ~$ 临时锁文件，不碰
+    if (entry.name.startsWith('~$')) continue
+    const file = path.join(dir, entry.name)
+    // 本次刚写出来的文件不用再读一遍
+    if (skip.has(path.resolve(file).toLowerCase())) continue
+    try {
+      const book = await readCardWorkbook(file)
+      // 只认带塔型标题的：本软件导出的每一份都写了自己的塔型
+      if (!book.title.trim()) continue
+      found.push({ file, title: book.title })
+    } catch {
+      // 用户自己放的其他 Excel、损坏文件都跳过
+    }
+  }
+  return found
+}
+
+/**
+ * 找出导出目录里之前留下的旧单台用料文件。
+ * - models 为 null（全部导出）：本次没写到的单台用料 xlsx 都算旧文件，改名/删卡留下的会在这里。
+ * - models 有值（单张导出）：只找标题或文件名对得上这几张卡的旧文件，不动别的卡的导出。
+ * 这里只查不删，删不删由界面弹窗让用户决定。
+ */
+export async function listOldMaterialExports(
+  input: MaterialOldExportsInput
+): Promise<MaterialOldExportsResult> {
+  const dir = await ensureExportDir()
+  const keep = input.keepFiles.map((file) => path.resolve(file).toLowerCase())
+  const isKeep = (file: string): boolean => keep.includes(path.resolve(file).toLowerCase())
+  const modelKeys = input.models === null ? null : new Set(input.models.map(normalizeModelKey))
+
+  const files: string[] = []
+  for (const item of await listMaterialExportFiles(dir, new Set(keep))) {
+    if (isKeep(item.file)) continue
+    if (modelKeys) {
+      const titleKey = normalizeModelKey(item.title)
+      const nameKey = normalizeModelKey(modelFromFileName(item.file))
+      if (!modelKeys.has(titleKey) && !modelKeys.has(nameKey)) continue
+    }
+    files.push(path.basename(item.file))
+  }
+  files.sort((left, right) => left.localeCompare(right, 'zh-CN', { numeric: true }))
+  return { dir, files }
+}
+
+/**
+ * 用户确认后删除旧导出的单台用料 Excel。
+ * 只接受「保存目录里的 .xlsx 文件名」，并且逐份确认能读成单台用料表；本次刚写的不动。
+ */
+export async function cleanupOldMaterialExports(
+  keepFiles: string[],
+  files: string[]
+): Promise<MaterialCleanupResult> {
+  const dir = path.resolve(await ensureExportDir())
+  const keep = keepFiles.map((file) => path.resolve(file).toLowerCase())
+  const failed: { file: string; reason: string }[] = []
+  let deleted = 0
+
+  for (const name of files) {
+    // 只认文件名，不接受路径：防止借这个接口删到目录外面
+    if (path.basename(name) !== name || !name.toLowerCase().endsWith('.xlsx')) continue
+    const target = path.join(dir, name)
+    if (path.dirname(target).toLowerCase() !== dir.toLowerCase()) continue
+    if (keep.includes(target.toLowerCase())) continue
+    try {
+      const book = await readCardWorkbook(target)
+      if (!book.title.trim()) continue
+      await rm(target)
+      deleted += 1
+    } catch (error) {
+      failed.push({
+        file: name,
+        reason: error instanceof AppError ? error.message : '删除失败，文件可能正被 Excel 打开'
+      })
+    }
+  }
+  return { deleted, failed }
 }
 
 /** 换个保存目录：顺手建出来并记住，界面下次直接用 */

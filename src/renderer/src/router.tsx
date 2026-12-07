@@ -3,6 +3,7 @@ import AppLayout from '@renderer/components/AppLayout'
 import AssemblyPage from '@features/assembly/ui/page'
 import CuttingPage from '@features/cutting/ui/page'
 import DashboardPage from '@features/dashboard/ui/page'
+import InventoryPage from '@features/inventory/ui/page'
 import LibraryPage from '@features/library/ui/page'
 import PartsPage from '@features/parts/ui/page'
 import ProjectDetail from '@features/project/ui/ProjectDetail'
@@ -27,6 +28,7 @@ export const router = createHashRouter([
       { path: 'cut-batches', element: <CuttingPage /> },
       { path: 'bom', element: <PurchasePage /> },
       { path: 'unit-materials', element: <TowerCardsPage /> },
+      { path: 'inventory', element: <InventoryPage /> },
       { path: 'assembly', element: <AssemblyPage /> },
       { path: 'settings', element: <SettingsPage /> }
     ]

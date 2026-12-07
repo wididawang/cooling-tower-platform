@@ -5,7 +5,7 @@ import type { Result } from '@shared/result'
 /** 资料库分类：闭式塔 / 开式塔 / 还没归类的 */
 export type LibraryCategory = 'closed' | 'open' | 'other'
 
-/** 资料库里的一个文件，指向 G:\lc 里的真实位置，不做复制 */
+/** 资料库里的一个文件，指向磁盘上的真实位置，不做复制 */
 export interface LibraryFile {
   path: string
   dir: string
@@ -16,6 +16,12 @@ export interface LibraryFile {
   category: LibraryCategory
   /** manual 表示人工指定过，重新扫描不会被自动规则覆盖 */
   categorySource: 'auto' | 'manual'
+  /** 这个文件来自哪个来源目录（用户自定义的多个路径之一） */
+  root: string
+  /** 从文件内容里抽出来的一小段摘要，抽不出来的类型为空 */
+  summary: string
+  /** 从内容里提取的工程关键词：塔型、尺寸、功率等，参与检索 */
+  keywords: string
 }
 
 export interface LibraryQuery {
@@ -54,6 +60,12 @@ export interface LibraryStats {
   scanning: boolean
   scanned: number
   currentDir: string
+  /** 当前用户定义的来源目录（可多个） */
+  roots: string[]
+  /** 每个来源目录各自的文件数，目录树顶层按来源分组时显示 */
+  byRoot: Record<string, number>
+  /** 已抽出内容摘要的文件数 */
+  extracted: number
 }
 
 export interface LibraryScanResult {
@@ -79,4 +91,12 @@ export interface LibraryApi {
   reveal: (filePath: string) => Promise<Result<void>>
   open: (filePath: string) => Promise<Result<void>>
   exportIndex: () => Promise<Result<LibraryExportResult>>
+  /** 当前来源目录列表 */
+  roots: () => Promise<Result<string[]>>
+  /** 选一个文件夹加进来源目录（不复制、不搬动） */
+  pickRoot: () => Promise<Result<string | null>>
+  /** 直接按路径加来源目录 */
+  addRoot: (dirPath: string) => Promise<Result<string[]>>
+  /** 移除一个来源目录（只从索引里去掉，磁盘文件不动） */
+  removeRoot: (dirPath: string) => Promise<Result<string[]>>
 }

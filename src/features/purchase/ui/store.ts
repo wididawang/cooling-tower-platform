@@ -1,6 +1,8 @@
 import { create } from 'zustand'
 import type {
   AnalysisCandidate,
+  DraftRowInput,
+  InventoryUse,
   Material,
   PurchaseDeletedEntry,
   PurchaseGroup,
@@ -10,7 +12,9 @@ import type {
   PurchaseMetaPatch,
   PurchaseOrder,
   PurchaseOrderDetail,
-  PurchaseStatus
+  PurchaseExportResult,
+  PurchaseStatus,
+  PurchaseTower
 } from '@shared/types'
 import { toastError, toastSuccess } from '@renderer/store/toastStore'
 
@@ -24,14 +28,44 @@ interface PurchaseState {
   busy: boolean
   loadOrders: () => Promise<void>
   select: (id: string) => Promise<void>
-  createOrder: (input: { model: string; customer?: string; towerQty?: number }) => Promise<void>
+  createOrder: (input: {
+    model: string
+    customer?: string
+    projectId?: string | null
+    towerQty?: number
+  }) => Promise<void>
   removeOrder: (id: string) => Promise<void>
   setStatus: (id: string, status: PurchaseStatus) => Promise<void>
   updateMeta: (patch: Omit<PurchaseMetaPatch, 'id'>) => Promise<void>
-  generateDraft: () => Promise<void>
+  generateDraft: (plan?: { rows?: DraftRowInput[]; inventoryUse?: InventoryUse[] }) => Promise<void>
   exportXlsx: () => Promise<void>
-  analyzeFiles: () => Promise<AnalysisCandidate | null>
-  createFromAnalysis: (candidate: AnalysisCandidate, customer?: string) => Promise<boolean>
+  analyzeFiles: (online?: boolean) => Promise<AnalysisCandidate | null>
+  /** 拖入的文件路径直接识别 */
+  analyzePaths: (paths: string[], online?: boolean) => Promise<AnalysisCandidate | null>
+  /** 用户确认清单后一次性建单 + 写明细；rows 是确认窗里手改后的行，只影响本单 */
+  savePreview: (input: {
+    model: string
+    customer?: string
+    projectId?: string | null
+    towerQty: number
+    note?: string
+    sourceFiles?: string[]
+    rows?: DraftRowInput[]
+    inventoryUse?: InventoryUse[]
+  }) => Promise<PurchaseOrderDetail | null>
+  /** 多塔型合并订单：一张单号，rows 每行带 towerModel */
+  saveMultiPreview: (input: {
+    model: string
+    customer?: string
+    projectId?: string | null
+    towerQty: number
+    towers: PurchaseTower[]
+    note?: string
+    sourceFiles?: string[]
+    rows: DraftRowInput[]
+  }) => Promise<PurchaseOrderDetail | null>
+  /** 导出到设置里的采购清单目录 */
+  exportToDir: (id: string, cadFiles?: string[]) => Promise<PurchaseExportResult | null>
   updateQty: (itemId: string, qty: number) => Promise<void>
   updateItem: (itemId: string, patch: Omit<PurchaseItemPatch, 'id'>) => Promise<void>
   addItem: (input: Omit<PurchaseItemInput, 'orderId'>) => Promise<void>
@@ -114,7 +148,10 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
     // 撤销提示只对当前这张单有意义，切单就收起（主进程的撤销栈按单分开存，不会丢）
     set({ activeId: id, undoLabels: [] })
     const detail = await reload(set, id, () => get().activeId === id)
-    if (detail) await get().loadMaterials(detail.order.model)
+    if (detail) {
+      // 合并订单先看第一台塔的单台用料；详情里切塔型时再换对应卡片
+      await get().loadMaterials(detail.order.towers.length > 1 ? detail.order.towers[0]?.model : detail.order.model)
+    }
   },
 
   createOrder: async (input) => {
@@ -159,7 +196,9 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
     }
     await get().loadOrders()
     await reload(set, id)
-    toastSuccess(status === 'confirmed' ? '订单已确认' : status === 'history' ? '已标记为历史订单，可作后续对照' : '已改回草稿')
+    toastSuccess(
+      status === 'confirmed' ? '订单已确认' : status === 'history' ? '已标记为历史订单，可作后续对照' : '已改回草稿'
+    )
   },
 
   updateMeta: async (patch) => {
@@ -177,7 +216,7 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
     toastSuccess('订单信息已保存')
   },
 
-  generateDraft: async () => {
+  generateDraft: async (plan) => {
     const id = get().activeId
     if (!id) return
     const current = get().detail
@@ -188,7 +227,7 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
       if (!go) return
     }
     set({ busy: true })
-    const result = await window.api.purchase.generateDraft(id)
+    const result = await window.api.purchase.generateDraft(id, plan)
     set({ busy: false })
     if (!result.ok) {
       toastError(result.error)
@@ -197,32 +236,39 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
     set({ detail: result.data })
     const orders = await window.api.purchase.list()
     if (orders.ok) set({ orders: orders.data })
+    if (plan?.inventoryUse && plan.inventoryUse.length > 0) {
+      toastSuccess(`已扣减 ${plan.inventoryUse.length} 项库存材料`)
+    }
     // 生成草稿在主进程里也记了一步撤销，这里把它接上，不然提示条不出现、用户不知道能撤
     set({ undoLabels: [...get().undoLabels, `按单台用料生成草稿（${result.data.items.length} 行）`] })
     toastSuccess(`已按单台用料生成 ${result.data.items.length} 行`)
   },
 
-  createFromAnalysis: async (candidate, customer) => {
-    if (!candidate.model) {
-      toastError('没识别出型号，先把型号填上再生成')
-      return false
-    }
-    // 先确认卡在、卡里有数，再落单；不然会留下一张生成不出东西的空单
-    const ready = await window.api.purchase.checkDraft(candidate.model)
-    if (!ready.ok) {
-      toastError(ready.error)
-      return false
-    }
-    const result = await window.api.purchase.create({
-      model: candidate.model,
-      customer: customer?.trim() || undefined,
-      towerQty: candidate.towerQty || 1,
-      note: candidate.notes.join('；') || undefined,
-      sourceFiles: candidate.files.map((file) => file.path)
-    })
+  analyzeFiles: async (online) => {
+    const result = await window.api.purchase.analyzeFiles(online)
     if (!result.ok) {
       toastError(result.error)
-      return false
+      return null
+    }
+    return result.data
+  },
+
+  analyzePaths: async (paths, online) => {
+    const result = await window.api.purchase.analyzePaths(paths, online)
+    if (!result.ok) {
+      toastError(result.error)
+      return null
+    }
+    return result.data
+  },
+
+  savePreview: async (input) => {
+    set({ busy: true })
+    const result = await window.api.purchase.createFromPreview(input)
+    set({ busy: false })
+    if (!result.ok) {
+      toastError(result.error)
+      return null
     }
     const orders = await window.api.purchase.list()
     set({
@@ -231,15 +277,45 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
       detail: result.data
     })
     await get().loadMaterials(result.data.order.model)
-    await get().generateDraft()
-    return true
+    toastSuccess(`已保存采购清单 ${result.data.order.code}（${result.data.items.length} 行）`)
+    return result.data
   },
 
-  analyzeFiles: async () => {
-    const result = await window.api.purchase.analyzeFiles()
+  saveMultiPreview: async (input) => {
+    set({ busy: true })
+    const result = await window.api.purchase.createMultiFromPreview(input)
+    set({ busy: false })
     if (!result.ok) {
       toastError(result.error)
       return null
+    }
+    const orders = await window.api.purchase.list()
+    set({
+      orders: orders.ok ? orders.data : get().orders,
+      activeId: result.data.order.id,
+      detail: result.data
+    })
+    await get().loadMaterials(result.data.order.model)
+    toastSuccess(
+      `已保存合并采购清单 ${result.data.order.code}（${result.data.order.towers.length} 个塔型 · ${result.data.items.length} 行）`
+    )
+    return result.data
+  },
+
+  exportToDir: async (id, cadFiles) => {
+    set({ busy: true })
+    const result = await window.api.purchase.exportToDir(id, cadFiles)
+    set({ busy: false })
+    if (!result.ok) {
+      toastError(result.error)
+      return null
+    }
+    const count = result.data.excelCount ?? 1
+    const name = count > 1 ? `${count} 份塔型 Excel` : (result.data.file.split(/[\\/]/).pop() ?? result.data.file)
+    const parts = [`Excel ${count} 份`, `合同/方案 ${result.data.copiedSources} 份`, `CAD ${result.data.copiedCad} 份`]
+    toastSuccess(`已保存整包：${name}（${parts.join(' · ')}），已打开文件夹`)
+    if (result.data.warnings.length > 0) {
+      toastError(`有 ${result.data.warnings.length} 个文件没复制：${result.data.warnings.slice(0, 2).join('；')}`)
     }
     return result.data
   },
@@ -502,7 +578,8 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
       return
     }
     // 已经切到别的订单时，上一张单的物料晚回来也不能盖到当前这张上
-    if (towerModel && get().detail?.order.model !== towerModel) return
+    const detail = get().detail
+    if (towerModel && detail && !detail.order.towers.some((tower) => tower.model === towerModel)) return
     set({ materials: result.data })
   },
 

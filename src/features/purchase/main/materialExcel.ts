@@ -103,7 +103,7 @@ export async function writeCardWorkbook(
   const wb = new ExcelJS.Workbook()
   // 塔型同时写进工作簿属性：文件名被改乱时还能靠它找回同名卡
   wb.title = towerModel
-  wb.creator = '冷却塔技术平台'
+  wb.creator = '科尔德冷却设备技术平台'
   // 导出时间也存一份，导入时能和卡片的最后修改时间比新旧
   wb.subject = `${EXPORTED_AT_PREFIX}${new Date().toISOString()}`
   const ws = wb.addWorksheet(TITLE_SUFFIX, {

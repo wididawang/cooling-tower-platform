@@ -5,14 +5,16 @@
 import type { AttachmentApi, DrawingApi, ProjectApi } from '@features/project/types'
 import type { LibraryApi } from '@features/library/types'
 import type { WorkspaceApi } from '@features/workspace/types'
-import type { AppApi, SettingsApi } from '@features/settings/types'
+import type { AppApi, AiApi, SettingsApi } from '@features/settings/types'
 import type { MaterialApi, PurchaseApi } from '@features/purchase/types'
+import type { InventoryApi } from '@features/inventory/types'
 
 export type * from '@features/project/types'
 export type * from '@features/library/types'
 export type * from '@features/workspace/types'
 export type * from '@features/settings/types'
 export type * from '@features/purchase/types'
+export type * from '@features/inventory/types'
 export type { Result } from '@shared/result'
 
 export interface Api {
@@ -21,10 +23,12 @@ export interface Api {
   attachment: AttachmentApi
   drawing: DrawingApi
   settings: SettingsApi
+  ai: AiApi
   library: LibraryApi
   workspace: WorkspaceApi
   material: MaterialApi
   purchase: PurchaseApi
+  inventory: InventoryApi
 }
 
 declare global {

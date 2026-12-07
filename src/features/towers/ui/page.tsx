@@ -12,7 +12,7 @@ const UNIT_OPTIONS = ['张', '件', '套', '根', '台', '米', '个']
 
 /** 列顺序：分类 / 规格 / 单台数量 / 单位 / 备注 / 状态 + 复制/删 */
 const ROW_GRID =
-  'grid-cols-[88px_minmax(88px,1fr)_74px_46px_minmax(60px,1fr)_62px] 2xl:grid-cols-[88px_minmax(72px,1fr)_68px_46px_minmax(52px,1fr)_62px]'
+  'grid-cols-[84px_minmax(96px,1.5fr)_56px_40px_minmax(54px,1fr)_56px]'
 
 /** 搜索和查重统一口径：全角转半角、乘号统一成 *、去掉所有空白、转小写 */
 function searchKey(text: string): string {
@@ -885,6 +885,16 @@ export default function TowerCards(): JSX.Element {
   /** 上次导出没写成的文件，点「看明细」才展开 */
   const [failedExports, setFailedExports] = useState<{ file: string; reason: string }[]>([])
   const [failedOpen, setFailedOpen] = useState(false)
+  /** 导出后发现的旧文件：列给用户看，点「删除」才动手 */
+  const [cleanupPrompt, setCleanupPrompt] = useState<{
+    dir: string
+    /** 本次写成的文件 + 没写成但目标路径不能删的占位，用来保护最新版本 */
+    keepFiles: string[]
+    /** 本次真正导出的文件数，弹窗里显示用 */
+    exported: number
+    previous: string[]
+  } | null>(null)
+  const [cleaning, setCleaning] = useState(false)
   const [collapsed, setCollapsed] = useState<Set<string>>(() => readCollapsed())
 
   // 手停下来 220ms 才把搜索词交给筛选；敲字期间界面不重排，输入才连贯
@@ -901,7 +911,7 @@ export default function TowerCards(): JSX.Element {
     previous: string[]
   } | null>(null)
   const [columnCount, setColumnCount] = useState<number>(() =>
-    typeof window === 'undefined' ? 2 : window.innerWidth >= 1536 ? 3 : window.innerWidth >= 1200 ? 2 : 1
+    typeof window === 'undefined' ? 2 : window.innerWidth >= 1660 ? 3 : window.innerWidth >= 1200 ? 2 : 1
   )
   const [missingScope, setMissingScope] = useState<Set<string>>(new Set())
   /** 卡头「缺 N 项」只筛这一张卡；顶部按钮仍是全页 */
@@ -1054,7 +1064,7 @@ export default function TowerCards(): JSX.Element {
 
   useEffect(() => {
     const updateColumns = (): void => {
-      setColumnCount(window.innerWidth >= 1536 ? 3 : window.innerWidth >= 1200 ? 2 : 1)
+      setColumnCount(window.innerWidth >= 1660 ? 3 : window.innerWidth >= 1200 ? 2 : 1)
     }
     updateColumns()
     window.addEventListener('resize', updateColumns)
@@ -1524,6 +1534,49 @@ export default function TowerCards(): JSX.Element {
     })
   }
 
+  /** 导出后查一下目录里有没有旧版本；有就弹窗等用户决定删不删，不自动动手 */
+  const checkOldExports = async (
+    keepFiles: string[],
+    models: string[] | null,
+    exported: number
+  ): Promise<boolean> => {
+    const result = await window.api.material.oldExports({ keepFiles, models })
+    if (!result.ok) {
+      toastError(`查旧导出文件失败：${result.error}`)
+      return false
+    }
+    if (result.data.files.length > 0) {
+      setCleanupPrompt({ dir: result.data.dir, keepFiles, exported, previous: result.data.files })
+      return true
+    }
+    return false
+  }
+
+  const cleanupOldExports = async (): Promise<void> => {
+    if (!cleanupPrompt) return
+    setCleaning(true)
+    const result = await window.api.material.cleanupOldExports({
+      keepFiles: cleanupPrompt.keepFiles,
+      files: cleanupPrompt.previous
+    })
+    setCleaning(false)
+    if (!result.ok) {
+      toastError(result.error)
+      return
+    }
+    if (result.data.deleted > 0) {
+      toastSuccess(`已删除 ${result.data.deleted} 个旧文件，只保留最新导出的单台用料 Excel`)
+    }
+    if (result.data.failed.length > 0) {
+      toastError(
+        `${result.data.failed.length} 个文件没删掉：${result.data.failed[0]?.file ?? ''}${
+          result.data.failed[0]?.reason ? `（${result.data.failed[0].reason}）` : ''
+        }`
+      )
+    }
+    setCleanupPrompt(null)
+  }
+
   /** 单张卡导出成一个 Excel：先把在编辑的行全部落库，再写文件 */
   const saveCard = async (card: MaterialCard): Promise<void> => {
     setExportingModel(card.towerModel)
@@ -1535,7 +1588,8 @@ export default function TowerCards(): JSX.Element {
         return
       }
       setExportDir(result.data.dir)
-      toastSuccess(`「${card.towerModel}」已导出 ${result.data.rows} 行到 ${result.data.dir}`)
+      const hasOld = await checkOldExports(result.data.files, [card.towerModel], result.data.files.length)
+      if (!hasOld) toastSuccess(`「${card.towerModel}」已导出 ${result.data.rows} 行到 ${result.data.dir}`)
     } finally {
       setExportingModel(null)
     }
@@ -1552,11 +1606,11 @@ export default function TowerCards(): JSX.Element {
         return
       }
       setExportDir(result.data.dir)
-      toastSuccess(`已导出 ${result.data.files.length} 张卡，共 ${result.data.rows} 行到 ${result.data.dir}`)
       if (result.data.failed.length > 0) {
         setFailedExports(result.data.failed)
         setFailedOpen(false)
         const first = result.data.failed[0]
+        toastSuccess(`已导出 ${result.data.files.length} 张卡，共 ${result.data.rows} 行`)
         toastError(
           `${result.data.failed.length} 个文件没写成：${result.data.failed
             .slice(0, 3)
@@ -1566,6 +1620,12 @@ export default function TowerCards(): JSX.Element {
       } else {
         setFailedExports([])
         setFailedOpen(false)
+        // 导成功且没有失败卡时才查旧文件；有失败先让用户看清失败原因，别叠一个确认窗
+        const hasOld =
+          result.data.files.length > 0
+            ? await checkOldExports(result.data.files, null, result.data.files.length)
+            : false
+        if (!hasOld) toastSuccess(`已导出 ${result.data.files.length} 张卡，共 ${result.data.rows} 行到 ${result.data.dir}`)
       }
     } finally {
       setExportProgress(null)
@@ -1619,7 +1679,7 @@ export default function TowerCards(): JSX.Element {
 
   const openExportDir = async (): Promise<void> => {
     if (!exportDir) return
-    const result = await window.api.app.openPath(exportDir)
+    const result = await window.api.material.openExportDir()
     if (!result.ok) toastError(result.error)
   }
 
@@ -1633,11 +1693,15 @@ export default function TowerCards(): JSX.Element {
       await flushAllRows()
       let rows = 0
       const failed: string[] = []
+      const keepFiles: string[] = []
+      const okModels: string[] = []
       for (const [index, card] of targets.entries()) {
         setExportingModel(card.towerModel)
         const result = await window.api.material.exportCard(card.towerModel)
         if (result.ok) {
           rows += result.data.rows
+          keepFiles.push(...result.data.files)
+          okModels.push(card.towerModel)
           setExportDir(result.data.dir)
         } else {
           failed.push(card.towerModel)
@@ -1645,14 +1709,17 @@ export default function TowerCards(): JSX.Element {
         setVisibleProgress({ done: index + 1, total: targets.length })
       }
       const okCount = targets.length - failed.length
-      if (okCount > 0) toastSuccess(`已导出当前 ${okCount} 张卡，共 ${rows} 行`)
       if (failed.length > 0) {
+        if (okCount > 0) toastSuccess(`已导出当前 ${okCount} 张卡，共 ${rows} 行`)
         setFailedExports(failed.map((model) => ({ file: `${model}.xlsx`, reason: '这一张没写成，文件可能被占用' })))
         setFailedOpen(false)
         toastError(`${failed.length} 张卡没导成：${failed.slice(0, 3).join('、')}`)
       } else {
         setFailedExports([])
         setFailedOpen(false)
+        // 只查这次导出成功的这几张卡的旧文件；没导成的卡不动
+        const hasOld = keepFiles.length > 0 ? await checkOldExports(keepFiles, okModels, keepFiles.length) : false
+        if (!hasOld && okCount > 0) toastSuccess(`已导出当前 ${okCount} 张卡，共 ${rows} 行`)
       }
     } finally {
       setVisibleProgress(null)
@@ -1846,7 +1913,7 @@ export default function TowerCards(): JSX.Element {
             <button
               type="button"
               className="flex max-w-[190px] items-center gap-1 truncate rounded bg-slate-100 px-2 py-1 hover:bg-slate-200/70 disabled:hover:bg-slate-100"
-              title={exportDir || '还没读到保存目录'}
+              title={exportDir ? `${exportDir}\n点一下在资源管理器里打开这个保存文件夹` : '还没读到保存目录'}
               disabled={!exportDir}
               onClick={() => void openExportDir()}
             >
@@ -2087,7 +2154,7 @@ export default function TowerCards(): JSX.Element {
                     </button>
                   )}
                   <span className="relative ml-auto flex shrink-0 items-center gap-2 text-[11px]">
-                    {/* 三列时每列只 440 出头，卡头塞不下这么多，改名/复制收进 ⋯ 菜单 */}
+                    {/* 三列时每列 460 出头，卡头塞不下这么多，改名/复制收进 ⋯ 菜单 */}
                     {columnCount < 3 && (
                       <>
                         <button
@@ -2568,6 +2635,52 @@ export default function TowerCards(): JSX.Element {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={cleanupPrompt !== null}
+        title="导出完成：要删掉旧版本吗？"
+        width={560}
+        onClose={() => {
+          if (!cleaning) setCleanupPrompt(null)
+        }}
+        footer={
+          <>
+            <button type="button" className="btn" disabled={cleaning} onClick={() => setCleanupPrompt(null)}>
+              保留旧版本
+            </button>
+            <button
+              type="button"
+              className="btn-danger"
+              disabled={cleaning}
+              onClick={() => void cleanupOldExports()}
+            >
+              {cleaning ? '删除中…' : '删除旧版本，只留最新'}
+            </button>
+          </>
+        }
+      >
+        {cleanupPrompt && (
+          <div className="grid gap-3 text-[12px] leading-relaxed text-slate-600">
+            <div className="break-all">
+              本次已导出 <b>{cleanupPrompt.exported}</b> 个文件，保存目录：
+              <span className="font-mono text-slate-700">{cleanupPrompt.dir}</span>
+            </div>
+            <div>
+              目录里还有 <b>{cleanupPrompt.previous.length}</b> 个之前导出的单台用料旧文件：
+            </div>
+            <div className="max-h-[220px] overflow-auto rounded border border-line bg-[#fafbfc] px-3 py-2 font-mono text-[11px] text-slate-500">
+              {cleanupPrompt.previous.map((name) => (
+                <div key={name} className="break-all">
+                  {name}
+                </div>
+              ))}
+            </div>
+            <div>
+              点「删除旧版本」只删这些本软件导出的单台用料 Excel（塔型改名、删卡或重复导出后留下的），你自己放进目录的其他文件不动。不想删就点「保留旧版本」。
+            </div>
           </div>
         )}
       </Modal>

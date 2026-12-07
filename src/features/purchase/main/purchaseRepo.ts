@@ -21,6 +21,7 @@ import type {
   PurchaseOrder,
   PurchaseOrderDetail,
   PurchaseStatus,
+  PurchaseTower,
   PurchaseUndoResult
 } from '@shared/types'
 import { CATEGORY_ORDER, normalizeCategory, qtyProblem, sanitizeUnit, unitOfCategory } from '@features/purchase/main/categories'
@@ -92,6 +93,7 @@ interface OrderRow {
   contact_phone: string | null
   order_date: string | null
   groups_json: string | null
+  towers_json: string | null
   deleted_at: string | null
   created_at: string
   updated_at: string
@@ -112,6 +114,7 @@ interface ItemRow {
   conflict: string | null
   note: string | null
   material_id: string | null
+  tower_model: string | null
   created_at: string
   deleted_at: string | null
 }
@@ -134,6 +137,31 @@ function parseFiles(raw: string | null): string[] {
   } catch {
     return []
   }
+}
+
+/** 老单没有 towers_json 时，用订单抬头补一条，界面永远能拿到一个数组 */
+function parseTowers(raw: string | null, fallbackModel: string, fallbackQty: number): PurchaseTower[] {
+  if (raw) {
+    try {
+      const parsed: unknown = JSON.parse(raw)
+      if (Array.isArray(parsed)) {
+        const towers = parsed
+          .map((item) => {
+            if (!item || typeof item !== 'object') return null
+            const record = item as { model?: unknown; qty?: unknown }
+            const model = typeof record.model === 'string' ? record.model.trim() : ''
+            const qty = Number(record.qty)
+            if (!model || !Number.isFinite(qty) || qty < 1) return null
+            return { model, qty }
+          })
+          .filter((item): item is PurchaseTower => item !== null)
+        if (towers.length > 0) return towers
+      }
+    } catch {
+      // 坏 JSON 按老单处理
+    }
+  }
+  return [{ model: fallbackModel, qty: Math.max(1, fallbackQty) }]
 }
 
 function mapMaterial(row: MaterialRow): Material {
@@ -161,6 +189,7 @@ function mapOrder(row: OrderRow): PurchaseOrder {
     projectId: row.project_id,
     workspaceId: row.workspace_id,
     towerQty: row.tower_qty,
+    towers: parseTowers(row.towers_json, row.model, row.tower_qty),
     draftTowerQty: row.draft_tower_qty ?? null,
     status: toStatus(row.status),
     sourceFiles: parseFiles(row.source_files),
@@ -189,7 +218,8 @@ function mapItem(row: ItemRow): PurchaseItem {
     evidence: row.evidence,
     conflict: row.conflict,
     note: row.note,
-    materialId: row.material_id
+    materialId: row.material_id,
+    towerModel: row.tower_model
   }
 }
 
@@ -967,17 +997,19 @@ export function createOrder(input: PurchaseCreateInput): PurchaseOrderDetail {
   const code = nextCode()
   const template = readGroupTemplate()
   db.prepare(
-    `INSERT INTO purchase_orders (id, code, model, customer, project_id, workspace_id, tower_qty, status, source_files, note, groups_json, created_at, updated_at)
-     VALUES (@id, @code, @model, @customer, NULL, NULL, @qty, 'draft', @sourceFiles, @note, @groups, @now, @now)`
+    `INSERT INTO purchase_orders (id, code, model, customer, project_id, workspace_id, tower_qty, status, source_files, note, groups_json, towers_json, created_at, updated_at)
+     VALUES (@id, @code, @model, @customer, @projectId, NULL, @qty, 'draft', @sourceFiles, @note, @groups, @towers, @now, @now)`
   ).run({
     id,
     code,
     model: input.model,
     customer: input.customer?.trim() || null,
+    projectId: input.projectId?.trim() || null,
     qty: input.towerQty && input.towerQty > 0 ? input.towerQty : 1,
     note: input.note?.trim() || null,
     sourceFiles: input.sourceFiles?.length ? JSON.stringify(input.sourceFiles) : '[]',
     groups: template ? JSON.stringify(template) : null,
+    towers: input.towers && input.towers.length > 1 ? JSON.stringify(input.towers) : null,
     now
   })
   return getOrderDetail(id)
@@ -1011,16 +1043,31 @@ export function updateOrderMeta(patch: PurchaseMetaPatch): PurchaseOrder {
   const db = getDb()
   const row = db.prepare('SELECT * FROM purchase_orders WHERE id = ?').get(patch.id) as OrderRow | undefined
   if (!row || row.deleted_at) throw new AppError('订单不存在')
+  const towers = patch.towers
+    ? patch.towers
+        .map((tower) => ({ model: tower.model.trim(), qty: Number(tower.qty) }))
+        .filter((tower) => tower.model && Number.isInteger(tower.qty) && tower.qty >= 1 && tower.qty <= 1000)
+    : null
+  if (patch.towers && (!towers || towers.length < 2)) throw new AppError('合并订单至少要有两个塔型')
+  const nextQty = towers ? towers.reduce((sum, tower) => sum + tower.qty, 0) : patch.towerQty
+  // 合并订单改某台塔的台数时，标题里的「X 台」也跟着重写，避免标题和页签对不上
+  const nextModel = towers
+    ? towers.map((tower) => `${tower.model} ${tower.qty}台`).join(' + ')
+    : patch.model === undefined
+      ? row.model
+      : patch.model
   recordChange(patch.id, '修改订单信息', () => {
     db.prepare(
-      `UPDATE purchase_orders SET model = @model, customer = @customer, tower_qty = @qty, note = @note,
-       ship_date = @shipDate, ship_address = @shipAddress, contact_phone = @phone, order_date = @orderDate,
+      `UPDATE purchase_orders SET model = @model, customer = @customer, project_id = @projectId, tower_qty = @qty, note = @note,
+       towers_json = @towers, ship_date = @shipDate, ship_address = @shipAddress, contact_phone = @phone, order_date = @orderDate,
        updated_at = @now WHERE id = @id`
     ).run({
       id: patch.id,
-      model: patch.model === undefined ? row.model : patch.model,
+      model: nextModel,
       customer: patch.customer === undefined ? row.customer : patch.customer,
-      qty: patch.towerQty === undefined ? row.tower_qty : patch.towerQty,
+      projectId: patch.projectId === undefined ? row.project_id : patch.projectId,
+      qty: nextQty === undefined ? row.tower_qty : nextQty,
+      towers: towers ? JSON.stringify(towers) : row.towers_json,
       note: patch.note === undefined ? row.note : patch.note,
       shipDate: patch.shipDate === undefined ? row.ship_date : patch.shipDate,
       shipAddress: patch.shipAddress === undefined ? row.ship_address : patch.shipAddress,
@@ -1053,8 +1100,8 @@ export function addItem(input: PurchaseItemInput): PurchaseItem {
   if (problem) throw new AppError(problem)
   recordChange(input.orderId, '添加 1 行明细', () => {
     db.prepare(
-      `INSERT INTO purchase_items (id, order_id, seq, category, name, spec, unit, qty, source_kind, evidence, conflict, note, material_id, created_at)
-       VALUES (@id, @orderId, @seq, @category, @name, @spec, @unit, @qty, @source, NULL, NULL, @note, @materialId, @now)`
+      `INSERT INTO purchase_items (id, order_id, seq, category, name, spec, unit, qty, source_kind, evidence, conflict, note, material_id, tower_model, created_at)
+       VALUES (@id, @orderId, @seq, @category, @name, @spec, @unit, @qty, @source, NULL, NULL, @note, @materialId, @towerModel, @now)`
     ).run({
       id,
       orderId: input.orderId,
@@ -1067,6 +1114,7 @@ export function addItem(input: PurchaseItemInput): PurchaseItem {
       source: input.sourceKind ?? 'manual',
       note: input.note ?? null,
       materialId: input.materialId ?? null,
+      towerModel: input.towerModel?.trim() || null,
       now
     })
     db.prepare('UPDATE purchase_orders SET updated_at = ? WHERE id = ?').run(now, input.orderId)
@@ -1177,7 +1225,7 @@ function restoreSnapshot(snapshot: OrderSnapshot): boolean {
        workspace_id = @workspaceId, tower_qty = @qty, draft_tower_qty = @draftQty,
        status = @status, source_files = @sourceFiles, note = @note,
        ship_date = @shipDate, ship_address = @shipAddress, contact_phone = @phone, order_date = @orderDate,
-       groups_json = @groups, deleted_at = @deletedAt, created_at = @createdAt, updated_at = @updatedAt
+       groups_json = @groups, towers_json = @towers, deleted_at = @deletedAt, created_at = @createdAt, updated_at = @updatedAt
        WHERE id = @id`
     ).run({
       id: order.id,
@@ -1196,6 +1244,7 @@ function restoreSnapshot(snapshot: OrderSnapshot): boolean {
       phone: order.contact_phone,
       orderDate: order.order_date,
       groups: order.groups_json,
+      towers: order.towers_json,
       deletedAt: order.deleted_at,
       createdAt: order.created_at,
       updatedAt: order.updated_at
@@ -1203,9 +1252,9 @@ function restoreSnapshot(snapshot: OrderSnapshot): boolean {
     db.prepare('DELETE FROM purchase_items WHERE order_id = ?').run(order.id)
     const insert = db.prepare(
       `INSERT INTO purchase_items (id, order_id, seq, category, name, spec, unit, qty, source_kind,
-       evidence, conflict, note, material_id, created_at, deleted_at)
+       evidence, conflict, note, material_id, tower_model, created_at, deleted_at)
        VALUES (@id, @orderId, @seq, @category, @name, @spec, @unit, @qty, @source,
-       @evidence, @conflict, @note, @materialId, @createdAt, @deletedAt)`
+       @evidence, @conflict, @note, @materialId, @towerModel, @createdAt, @deletedAt)`
     )
     for (const item of snapshot.items) {
       insert.run({
@@ -1222,6 +1271,7 @@ function restoreSnapshot(snapshot: OrderSnapshot): boolean {
         conflict: item.conflict,
         note: item.note,
         materialId: item.material_id,
+        towerModel: item.tower_model,
         createdAt: item.created_at,
         deletedAt: item.deleted_at
       })
@@ -1389,6 +1439,26 @@ export function purgeDeleted(kind: 'order' | 'item', id: string): void {
   db.prepare('DELETE FROM purchase_items WHERE id = ? AND deleted_at IS NOT NULL').run(id)
 }
 
+/** 一键清空「最近删除」：所有软删除的订单和单行一起从库里清掉，事后不能恢复 */
+export function purgeAllDeleted(): { orders: number; items: number } {
+  const db = getDb()
+  let orders = 0
+  let items = 0
+  const run = db.transaction(() => {
+    const orderRows = db.prepare('SELECT id FROM purchase_orders WHERE deleted_at IS NOT NULL').all() as {
+      id: string
+    }[]
+    orders = orderRows.length
+    for (const order of orderRows) {
+      items += db.prepare('DELETE FROM purchase_items WHERE order_id = ?').run(order.id).changes
+      db.prepare('DELETE FROM purchase_orders WHERE id = ?').run(order.id)
+    }
+    items += db.prepare('DELETE FROM purchase_items WHERE deleted_at IS NOT NULL').run().changes
+  })
+  run()
+  return { orders, items }
+}
+
 /** 用资料库标准用量重算草稿行（保留手工行，替换上次自动生成的行） */
 export function replaceDraftItems(orderId: string, items: PurchaseItemInput[], towerQty: number): void {
   const db = getDb()
@@ -1405,8 +1475,8 @@ export function replaceDraftItems(orderId: string, items: PurchaseItemInput[], t
       const qty = Number.isFinite(item.qty ?? Number.NaN) && (item.qty ?? 0) >= 0 ? (item.qty ?? 0) : 0
       const unitIssue = qtyProblem(unit, qty)
       db.prepare(
-        `INSERT INTO purchase_items (id, order_id, seq, category, name, spec, unit, qty, source_kind, evidence, conflict, note, material_id, created_at)
-         VALUES (@id, @orderId, @seq, @category, @name, @spec, @unit, @qty, @source, @evidence, @conflict, @note, @materialId, @now)`
+        `INSERT INTO purchase_items (id, order_id, seq, category, name, spec, unit, qty, source_kind, evidence, conflict, note, material_id, tower_model, created_at)
+         VALUES (@id, @orderId, @seq, @category, @name, @spec, @unit, @qty, @source, @evidence, @conflict, @note, @materialId, @towerModel, @now)`
       ).run({
         id: randomUUID(),
         orderId,
@@ -1421,6 +1491,7 @@ export function replaceDraftItems(orderId: string, items: PurchaseItemInput[], t
         conflict: item.conflict ?? unitIssue ?? null,
         note: item.note ?? null,
         materialId: item.materialId ?? null,
+        towerModel: item.towerModel?.trim() || null,
         now
       })
     }

@@ -225,6 +225,7 @@ interface CadCardProps {
   busy: boolean
   dragging: boolean
   onAdd: () => void
+  onRename: () => void
   onViewAll: () => void
   onOpenFile: (file: WorkspaceFile) => void
   onDragEnter: () => void
@@ -240,6 +241,7 @@ function CadCard({
   busy,
   dragging,
   onAdd,
+  onRename,
   onViewAll,
   onOpenFile,
   onDragEnter,
@@ -249,7 +251,7 @@ function CadCard({
   const total = Math.max(card.byKind.cad ?? 0, files.length)
   return (
     <div
-      className={`card flex h-[300px] w-full break-inside-avoid flex-col gap-2 p-3 transition-colors ${
+      className={`card flex h-[220px] w-full break-inside-avoid flex-col gap-2 p-3 transition-colors ${
         dragging ? 'border-brand bg-[#f7faff]' : ''
       }`}
       onDragEnter={(event) => {
@@ -264,6 +266,14 @@ function CadCard({
         <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-slate-800" title={card.name}>
           {card.name}
         </span>
+        <button
+          type="button"
+          className="shrink-0 text-[11px] text-slate-400 hover:text-brand"
+          title="修改这张卡片的名称"
+          onClick={onRename}
+        >
+          改名
+        </button>
         <span className="shrink-0 rounded bg-[#f3eefb] px-1.5 py-0.5 text-[11px] text-[#5b3aa8]">
           CAD {total}
         </span>
@@ -747,6 +757,7 @@ export default function Workspace(): JSX.Element {
                       await pickCad(card.id)
                     })
                   }
+                  onRename={() => setRenameTarget({ id: card.id, name: card.name, note: card.note ?? '' })}
                   onViewAll={() => setDetailTarget({ card, initialKind: 'cad' })}
                   onOpenFile={(file) => void openFile(file)}
                   onDragEnter={() => setDragCard(card.id)}
@@ -757,7 +768,7 @@ export default function Workspace(): JSX.Element {
 
               <button
                 type="button"
-                className="card flex h-[300px] w-full flex-col items-center justify-center gap-2 border-dashed text-slate-400 hover:border-brand hover:text-brand"
+                className="card flex h-[220px] w-full flex-col items-center justify-center gap-2 border-dashed text-slate-400 hover:border-brand hover:text-brand"
                 onClick={() => void createWindow()}
               >
                 <span className="text-[26px] leading-none">＋</span>

@@ -1,8 +1,12 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from '@renderer/App'
-import { toastError } from '@renderer/store/toastStore'
+import { currentPageTarget, reportIssue } from '@renderer/store/issueStore'
 import '@renderer/styles/index.css'
+import '@renderer/styles/v3-industrial.css'
+import { initAppearance } from '@renderer/utils/theme'
+
+initAppearance()
 
 const container = document.getElementById('root')
 if (!container) {
@@ -21,7 +25,11 @@ window.addEventListener('unhandledrejection', (event) => {
   if (now - lastRejectAt < 3000) return
   lastRejectAt = now
   const message = event.reason instanceof Error ? event.reason.message : String(event.reason ?? '')
-  toastError(message ? `操作没成功：${message}` : '有一步操作没成功，请重试')
+  reportIssue({
+    title: '操作没完成',
+    message: message ? `这步操作没成功：${message}` : '有一步操作没成功，请重试',
+    target: currentPageTarget()
+  })
 })
 
 ReactDOM.createRoot(container).render(

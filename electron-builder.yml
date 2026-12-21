@@ -7,6 +7,14 @@ files:
   - out/**/*
   - src/main/db/migrations/*.sql
   - package.json
+  # 调试产物与运行期用不到的资源：整包体积一半以上在这里
+  - '!**/*.map'
+  - '!**/node_modules/pdfjs-dist/build/**'
+  - '!**/node_modules/pdfjs-dist/image_decoders/**'
+  - '!**/node_modules/pdfjs-dist/types/**'
+  - '!**/node_modules/pdfjs-dist/web/**'
+  - '!**/node_modules/better-sqlite3/deps/**'
+  - '!**/node_modules/better-sqlite3/src/**'
 asar: true
 # 国内网络直连 GitHub 常常超时，Electron 运行时改走镜像；离线打包可提前把 zip 放进缓存
 electronDownload:

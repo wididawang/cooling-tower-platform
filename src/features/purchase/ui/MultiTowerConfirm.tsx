@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import type {
   AnalysisCandidate,
   CadFileOption,
@@ -9,9 +9,23 @@ import type {
   PurchaseTower
 } from '@shared/types'
 import Modal from '@renderer/components/Modal'
+import { askConfirm } from '@renderer/store/confirmStore'
 import { parseQtyInput, unitOfCategory } from '@features/purchase/main/categories'
 import { toastError, toastSuccess } from '@renderer/store/toastStore'
+import CustomerRequirementPanel from '@features/purchase/ui/CustomerRequirementPanel'
+import { sameTower } from '@features/purchase/ui/requirementParse'
 import { usePurchaseStore } from '@features/purchase/ui/store'
+
+const MULTI_TOWER_TARGET = {
+  path: '/bom',
+  anchorId: 'multi-tower',
+  label: '采购清单 · 多塔确认窗口'
+}
+const MULTI_TOWER_QTY_TARGET = {
+  path: '/bom',
+  anchorId: 'multi-tower-qty',
+  label: '采购清单 · 多塔确认窗口 · 台数'
+}
 
 interface DraftRowEdit {
   key: string
@@ -54,8 +68,13 @@ function toRowEdit(row: DraftPreviewRow): DraftRowEdit {
 }
 
 function groupListFor(groups: PurchaseGroup[], rows: { category: string }[]): PurchaseGroup[] {
-  const list = groups.map((group) => ({ ...group }))
-  const known = new Set(list.map((group) => group.key))
+  const list: PurchaseGroup[] = []
+  const known = new Set<string>()
+  for (const group of groups) {
+    if (known.has(group.key)) continue
+    known.add(group.key)
+    list.push({ ...group })
+  }
   for (const row of rows) {
     if (known.has(row.category)) continue
     known.add(row.category)
@@ -64,7 +83,17 @@ function groupListFor(groups: PurchaseGroup[], rows: { category: string }[]): Pu
   return list
 }
 
+function groupsWithNotes(groups: PurchaseGroup[], notes: Record<string, string>): PurchaseGroup[] {
+  return groups.map((group) => {
+    const note = notes[group.key]?.trim()
+    return note ? { ...group, note } : { key: group.key, name: group.name }
+  })
+}
+
 const PURCHASE_UNITS = ['台', '套', '件', '个', '米', '平方米', '立方米', '公斤', '吨', '张', '根', '组', '块', '批']
+
+/** 手工加行默认落到「自定义材料」，不再默认板件（与单塔建单页一致） */
+const CUSTOM_MATERIAL_CATEGORY = '自定义材料'
 
 interface TowerTab {
   model: string
@@ -79,6 +108,8 @@ interface TowerTab {
   busy: boolean
   error: string | null
   note: { tone: 'ok' | 'warn'; text: string } | null
+  /** 客户要求替换前的本塔材料快照，给一次撤销机会 */
+  requirementUndo: { rows: DraftRowEdit[]; label: string } | null
 }
 
 function hasEdits(tab: TowerTab): boolean {
@@ -111,8 +142,13 @@ export default function MultiTowerConfirm({
   const [saving, setSaving] = useState(false)
   const [done, setDone] = useState<{ label: string; paths: string[] } | null>(null)
   const [mergeSavedId, setMergeSavedId] = useState<string | null>(null)
+  const [savedAny, setSavedAny] = useState(false)
   const splitSaved = useRef<Map<string, string>>(new Map())
+  const mergeSavedSig = useRef<string | null>(null)
+  const splitSavedSig = useRef<Map<string, string>>(new Map())
   const builtFor = useRef('')
+  /** 组件备注按订单级保存：同一组件在合并订单里只有一条，切塔型时显示同一份 */
+  const [groupNotes, setGroupNotes] = useState<Record<string, string>>({})
 
   const activeTab = tabs[active]
 
@@ -135,6 +171,13 @@ export default function MultiTowerConfirm({
       cardModel: res.data.cardModel,
       rowsLoadedFor: { model, qty, rowCount: res.data.rows.length }
     })
+    setGroupNotes((prev) => {
+      const next = { ...prev }
+      for (const group of res.data.groups) {
+        if (next[group.key] === undefined) next[group.key] = group.note ?? ''
+      }
+      return next
+    })
     return true
   }
 
@@ -156,6 +199,7 @@ export default function MultiTowerConfirm({
     const key = analysis.files.map((file) => file.path).join('|')
     if (builtFor.current === key) return
     builtFor.current = key
+    setGroupNotes(analysis.groupNotes ?? {})
     const initial: TowerTab[] = towers.map((tower) => ({
       model: tower.model,
       qty: String(tower.qty),
@@ -168,7 +212,8 @@ export default function MultiTowerConfirm({
       cadLoading: true,
       busy: true,
       error: null,
-      note: null
+      note: null,
+      requirementUndo: null
     }))
     setTabs(initial)
     setActive(0)
@@ -213,7 +258,7 @@ export default function MultiTowerConfirm({
 
   const addRow = (): void => {
     if (!activeTab) return
-    const category = activeTab.groups[0]?.key ?? '板件'
+    const category = CUSTOM_MATERIAL_CATEGORY
     patchTab(activeTab.model, {
       rows: [
         ...activeTab.rows,
@@ -238,6 +283,45 @@ export default function MultiTowerConfirm({
     patchTab(activeTab.model, { rows: activeTab.rows.filter((row) => row.key !== key) })
   }
 
+  const applyRequirement = (payload: {
+    rows: DraftPreviewRow[]
+    categories: string[]
+    mode: 'replace' | 'append'
+    label: string
+    targetModel: string
+  }): void => {
+    const targetIndex = tabs.findIndex(
+      (tab) =>
+        tab.model.trim().toUpperCase() === payload.targetModel.trim().toUpperCase() ||
+        sameTower(tab.model, payload.targetModel)
+    )
+    const target = targetIndex >= 0 ? tabs[targetIndex] : activeTab
+    if (!target) return
+    const additions = payload.rows.map(toRowEdit)
+    let nextRows = target.rows
+    if (payload.mode === 'append') {
+      nextRows = [...target.rows, ...additions]
+    } else if (payload.categories.length === 0) {
+      // 没点名组件时才会替换整张卡；用户已确认优先只替换点名的组件
+      nextRows = additions
+    } else {
+      const targets = new Set(payload.categories)
+      const first = target.rows.findIndex((row) => targets.has(row.category))
+      if (first < 0) {
+        nextRows = [...target.rows, ...additions]
+      } else {
+        const before = target.rows.slice(0, first).filter((row) => !targets.has(row.category))
+        const after = target.rows.slice(first + 1).filter((row) => !targets.has(row.category))
+        nextRows = [...before, ...additions, ...after]
+      }
+    }
+    patchTab(target.model, {
+      rows: nextRows,
+      requirementUndo: { rows: target.rows, label: payload.label }
+    })
+    if (targetIndex >= 0) setActive(targetIndex)
+  }
+
   const toggleCad = (path: string, checked: boolean): void => {
     if (!activeTab) return
     const next = checked
@@ -250,7 +334,7 @@ export default function MultiTowerConfirm({
     if (!activeTab) return
     const res = await window.api.purchase.pickCadFiles()
     if (!res.ok) {
-      toastError(res.error)
+      toastError(res.error, MULTI_TOWER_TARGET)
       return
     }
     if (res.data.length === 0) return
@@ -267,11 +351,11 @@ export default function MultiTowerConfirm({
   const rowsForSave = (tab: TowerTab): DraftRowInput[] | null => {
     const qty = Number(tab.qty.trim() || '0')
     if (!Number.isInteger(qty) || qty < 1 || qty > 1000) {
-      toastError(`「${tab.model}」的台数要填 1–1000 的整数`)
+      toastError(`「${tab.model}」的台数要填 1–1000 的整数`, MULTI_TOWER_QTY_TARGET)
       return null
     }
     if (tab.rows.length === 0) {
-      toastError(`「${tab.model}」还没有材料行`)
+      toastError(`「${tab.model}」还没有材料行`, MULTI_TOWER_TARGET)
       return null
     }
     const rows: DraftRowInput[] = []
@@ -279,16 +363,16 @@ export default function MultiTowerConfirm({
       const unit = row.unit.trim() || '件'
       const parsed = parseQtyInput(unit, row.qty)
       if (parsed.error) {
-        toastError(`「${tab.model}」第 ${index + 1} 行：${parsed.error}`)
+        toastError(`「${tab.model}」第 ${index + 1} 行：${parsed.error}`, MULTI_TOWER_TARGET)
         return null
       }
       if (parsed.value <= 0) {
-        toastError(`「${tab.model}」第 ${index + 1} 行数量要大于 0`)
+        toastError(`「${tab.model}」第 ${index + 1} 行数量要大于 0`, MULTI_TOWER_TARGET)
         return null
       }
       const spec = row.spec.trim()
       if (!spec) {
-        toastError(`「${tab.model}」第 ${index + 1} 行规格没填`)
+        toastError(`「${tab.model}」第 ${index + 1} 行规格没填`, MULTI_TOWER_TARGET)
         return null
       }
       rows.push({
@@ -312,14 +396,18 @@ export default function MultiTowerConfirm({
 
   const saveAndExport = async (): Promise<void> => {
     if (tabs.some((tab) => tab.busy)) {
-      toastError('还有塔型在算材料，等算完再保存')
+      toastError('还有塔型在算材料，等算完再保存', MULTI_TOWER_TARGET)
       return
     }
-    const plans: { tower: PurchaseTower; rows: DraftRowInput[] }[] = []
+    const plans: { tower: PurchaseTower; rows: DraftRowInput[]; groups: PurchaseGroup[] }[] = []
     for (const tab of tabs) {
       const rows = rowsForSave(tab)
       if (!rows) return
-      plans.push({ tower: { model: tab.model, qty: Number(tab.qty) }, rows })
+      plans.push({
+        tower: { model: tab.model, qty: Number(tab.qty) },
+        rows,
+        groups: groupsWithNotes(groupListFor(tab.groups, tab.rows), groupNotes)
+      })
     }
     const sourceFiles = analysis.files.map((file) => file.path)
     const note = analysis.notes.join('；') || undefined
@@ -329,28 +417,44 @@ export default function MultiTowerConfirm({
       note,
       sourceFiles
     }
+    const signatureFor = (plan: { tower: PurchaseTower; rows: DraftRowInput[] }): string =>
+      JSON.stringify({ common, plan })
+    const mergeSignature = JSON.stringify({ common, plans })
     setSaving(true)
     try {
       if (mode === 'merge') {
         let orderId = mergeSavedId
+        if (orderId && mergeSavedSig.current !== mergeSignature) {
+          toastError(
+            '这张多塔型清单已经保存成订单，保存后又改了台数、材料或抬头；不能再用旧订单导出。请去订单详情里改，或者关闭窗口重新建单。',
+            MULTI_TOWER_TARGET
+          )
+          return
+        }
         if (!orderId) {
           const detail = await saveMultiPreview({
             ...common,
             model: plans.map((plan) => `${plan.tower.model} ${plan.tower.qty}台`).join(' + '),
             towerQty: plans.reduce((sum, plan) => sum + plan.tower.qty, 0),
             towers: plans.map((plan) => plan.tower),
-            rows: plans.flatMap((plan) => plan.rows)
+            rows: plans.flatMap((plan) => plan.rows),
+            groups: groupsWithNotes(
+              groupListFor(
+                tabs.flatMap((tab) => tab.groups),
+                tabs.flatMap((tab) => tab.rows)
+              ),
+              groupNotes
+            )
           })
           if (!detail) return
           orderId = detail.order.id
           setMergeSavedId(orderId)
+          mergeSavedSig.current = mergeSignature
+          setSavedAny(true)
         }
-        const exported = await exportToDir(
-          orderId,
-          Array.from(new Set(tabs.flatMap((tab) => tab.cadSelected)))
-        )
+        const exported = await exportToDir(orderId, Array.from(new Set(tabs.flatMap((tab) => tab.cadSelected))))
         if (!exported) {
-          toastError('合并清单已保存，但 Excel 没写出去：关掉正打开的文件后再点保存')
+          toastError('合并清单已保存，但 Excel 没写出去：关掉正打开的文件后再点保存', MULTI_TOWER_TARGET)
           return
         }
         const paths = [exported.dir, ...(exported.files ?? [exported.file])]
@@ -359,22 +463,33 @@ export default function MultiTowerConfirm({
       } else {
         const paths: string[] = []
         for (const plan of plans) {
+          const planSignature = signatureFor(plan)
           let orderId = splitSaved.current.get(plan.tower.model)
+          if (orderId && splitSavedSig.current.get(plan.tower.model) !== planSignature) {
+            toastError(
+              `「${plan.tower.model}」已经保存成订单，保存后又改了台数、材料或抬头；不能再用旧订单导出。请去订单详情里改，或者关闭窗口重新建单。`,
+              MULTI_TOWER_TARGET
+            )
+            return
+          }
           if (!orderId) {
             const detail = await savePreview({
               ...common,
               model: plan.tower.model,
               towerQty: plan.tower.qty,
-              rows: plan.rows
+              rows: plan.rows,
+              groups: plan.groups
             })
             if (!detail) return
             orderId = detail.order.id
             splitSaved.current.set(plan.tower.model, orderId)
+            splitSavedSig.current.set(plan.tower.model, planSignature)
+            setSavedAny(true)
           }
           const tab = tabs.find((item) => item.model === plan.tower.model)
           const exported = await exportToDir(orderId, tab?.cadSelected ?? [])
           if (!exported) {
-            toastError(`「${plan.tower.model}」订单已保存，但 Excel 没写出去：关掉文件后再点保存`)
+            toastError(`「${plan.tower.model}」订单已保存，但 Excel 没写出去：关掉文件后再点保存`, MULTI_TOWER_TARGET)
             return
           }
           paths.push(exported.dir, ...(exported.files ?? [exported.file]))
@@ -390,9 +505,29 @@ export default function MultiTowerConfirm({
   const qtyChanged = (tab: TowerTab | undefined): boolean =>
     Boolean(
       tab?.rowsLoadedFor &&
-        Number(tab.qty.trim() || '0') !== tab.rowsLoadedFor.qty &&
-        tab.rowsLoadedFor.model === tab.model
+      Number(tab.qty.trim() || '0') !== tab.rowsLoadedFor.qty &&
+      tab.rowsLoadedFor.model === tab.model
     )
+
+  const removeTab = async (index: number): Promise<void> => {
+    const tab = tabs[index]
+    if (!tab) return
+    if (tabs.length <= 1) {
+      toastError('至少要保留一个塔型；如果整单识别错了，请关闭窗口重新识别', MULTI_TOWER_TARGET)
+      return
+    }
+    if (savedAny) {
+      toastError('这张单已经保存过订单，不能再删塔型；请关闭窗口重新建单', MULTI_TOWER_TARGET)
+      return
+    }
+    const edited = tab.rows.length > 0 && hasEdits(tab)
+    const text = edited
+      ? `「${tab.model}」已经改过材料，删除后这些改动会丢失。确定删除这个塔型吗？`
+      : `确定删除「${tab.model}」这个塔型吗？删除后它不会出现在本单。`
+    if (!(await askConfirm({ title: '删除塔型', description: text, confirmLabel: '删除' }))) return
+    setTabs((prev) => prev.filter((_, item) => item !== index))
+    setActive((prev) => (index < prev ? prev - 1 : Math.max(0, Math.min(prev, tabs.length - 2))))
+  }
 
   return (
     <Modal
@@ -440,7 +575,7 @@ export default function MultiTowerConfirm({
           </ul>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-3" data-issue-anchor="multi-tower">
           <div className="rounded border border-line bg-[#fafbfc] px-3 py-2 text-[12px] text-slate-600">
             识别到 <b>{tabs.length}</b> 个塔型：{tabs.map((tab) => `${tab.model} · ${tab.qty || '?'} 台`).join('；')}
             。每台塔的材料可以分别改；保存时选「合并」是一个单号、每台塔各一份 Excel，选「拆分」是每个塔型各自一个订单。
@@ -466,30 +601,51 @@ export default function MultiTowerConfirm({
               <label className="label">保存方式</label>
               <div className="flex h-8 items-center gap-3 text-[12px] text-slate-600">
                 <label className="flex items-center gap-1">
-                  <input type="radio" checked={mode === 'merge'} onChange={() => setMode('merge')} />
+                  <input
+                    type="radio"
+                    checked={mode === 'merge'}
+                    disabled={savedAny}
+                    onChange={() => setMode('merge')}
+                  />
                   合并为一张订单
                 </label>
                 <label className="flex items-center gap-1">
-                  <input type="radio" checked={mode === 'split'} onChange={() => setMode('split')} />
+                  <input
+                    type="radio"
+                    checked={mode === 'split'}
+                    disabled={savedAny}
+                    onChange={() => setMode('split')}
+                  />
                   按塔型拆成多张
                 </label>
+                {savedAny ? <span className="text-[11px] text-slate-400">已保存过订单，保存方式已锁定</span> : null}
               </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-1 border-b border-line pb-2">
+          <div className="flex flex-wrap items-center gap-1 border-b border-line pb-2">
             {tabs.map((tab, index) => (
-              <button
+              <div
                 key={tab.model}
-                type="button"
-                className={`rounded border px-2.5 py-1 text-[12px] ${
+                className={`flex items-center rounded border ${
                   index === active ? 'border-brand bg-[#f4f7ff] text-brand' : 'border-line text-slate-500'
                 }`}
-                onClick={() => setActive(index)}
               >
-                {tab.model} · {tab.qty || '?'} 台
-                <span className="ml-1 text-[11px] text-slate-400">{tab.rows.length} 行</span>
-              </button>
+                <button type="button" className="px-2.5 py-1 text-[12px]" onClick={() => setActive(index)}>
+                  {tab.model} · {tab.qty || '?'} 台
+                  <span className="ml-1 text-[11px] text-slate-400">{tab.rows.length} 行</span>
+                </button>
+                <button
+                  type="button"
+                  className="px-1.5 py-1 text-[13px] leading-none text-slate-400 hover:text-[#a8392c] disabled:cursor-not-allowed disabled:opacity-40"
+                  title={savedAny ? '已保存订单，不能再删塔型' : '删除这个识别出来的塔型'}
+                  aria-label={`删除塔型 ${tab.model}`}
+                  disabled={savedAny || tabs.length <= 1}
+                  onClick={() => void removeTab(index)}
+                >
+                  ×
+                </button>
+              </div>
             ))}
           </div>
 
@@ -504,6 +660,7 @@ export default function MultiTowerConfirm({
                   <label className="label">台数</label>
                   <input
                     className="input"
+                    data-issue-anchor="multi-tower-qty"
                     inputMode="numeric"
                     value={activeTab.qty}
                     onChange={(event) => patchTab(activeTab.model, { qty: event.target.value })}
@@ -532,6 +689,37 @@ export default function MultiTowerConfirm({
                 <div className="text-[11px] text-[#c0392b]">台数改过了，材料还在按老台数算</div>
               ) : null}
 
+              <CustomerRequirementPanel
+                currentModel={activeTab.model}
+                currentQty={Number(activeTab.qty.trim() || '0')}
+                rows={activeTab.rows}
+                rowsForModel={(model) => {
+                  const matched = tabs.find((tab) => sameTower(tab.model, model))
+                  return matched?.rows ?? activeTab.rows
+                }}
+                orderModels={tabs.map((tab) => ({ model: tab.model, qty: Number(tab.qty) || 0 }))}
+                onApply={applyRequirement}
+              />
+
+              {activeTab.requirementUndo ? (
+                <div className="flex flex-wrap items-center gap-2 rounded border border-[#f0d9a8] bg-[#fffaf0] px-3 py-2 text-[12px] text-[#8a6d3b]">
+                  <span className="min-w-0 flex-1">已按客户要求替换：{activeTab.requirementUndo.label}</span>
+                  <button
+                    type="button"
+                    className="btn h-7 px-2 text-[12px]"
+                    onClick={() => {
+                      if (!activeTab.requirementUndo) return
+                      patchTab(activeTab.model, {
+                        rows: activeTab.requirementUndo.rows,
+                        requirementUndo: null
+                      })
+                    }}
+                  >
+                    撤销替换
+                  </button>
+                </div>
+              ) : null}
+
               <div className="rounded border border-line">
                 <div className="flex items-center justify-between border-b border-line bg-[#f7f8fa] px-3 py-1.5">
                   <span className="text-[12px] font-medium text-slate-700">
@@ -557,79 +745,113 @@ export default function MultiTowerConfirm({
                       {activeTab.rows.length === 0 ? (
                         <tr>
                           <td className="td text-center text-[12px] text-slate-400" colSpan={6}>
-                            {activeTab.busy ? '正在读取单台用料…' : '还没有材料行，点下面「按单台用料重算」或「添加一行」'}
+                            {activeTab.busy
+                              ? '正在读取单台用料…'
+                              : '还没有材料行，点下面「按单台用料重算」或「添加一行」'}
                           </td>
                         </tr>
                       ) : (
-                        activeTab.rows.map((row, index) => (
-                          <tr key={row.key}>
-                            <td className="p-1">
-                              <select
-                                className="input h-7 w-full px-1 text-[12px]"
-                                value={row.category}
-                                onChange={(event) => {
-                                  const category = event.target.value
-                                  updateRow(row.key, { category, unit: unitOfCategory(category) ?? row.unit })
-                                }}
-                              >
-                                {groupListFor(activeTab.groups, activeTab.rows).map((group) => (
-                                  <option key={group.key} value={group.key}>
-                                    {group.name}
-                                  </option>
-                                ))}
-                              </select>
-                            </td>
-                            <td className="p-1">
-                              <input
-                                className="input h-7 w-full px-1 text-[12px]"
-                                value={row.spec}
-                                placeholder={`第 ${index + 1} 行规格`}
-                                onChange={(event) => updateRow(row.key, { spec: event.target.value })}
-                              />
-                            </td>
-                            <td className="p-1">
-                              <input
-                                className="input h-7 w-full px-1 text-[12px]"
-                                value={row.name}
-                                placeholder="可不填，默认跟组件同名"
-                                onChange={(event) => updateRow(row.key, { name: event.target.value })}
-                              />
-                            </td>
-                            <td className="p-1">
-                              <input
-                                className="input h-7 w-full px-1 text-center text-[12px]"
-                                inputMode="decimal"
-                                value={row.qty}
-                                onChange={(event) => updateRow(row.key, { qty: event.target.value })}
-                              />
-                            </td>
-                            <td className="p-1">
-                              <select
-                                className="input h-7 w-full px-1 text-[12px]"
-                                value={PURCHASE_UNITS.includes(row.unit) ? row.unit : ''}
-                                onChange={(event) => updateRow(row.key, { unit: event.target.value })}
-                              >
-                                {!PURCHASE_UNITS.includes(row.unit) ? (
-                                  <option value="">{row.unit || '未填'}</option>
-                                ) : null}
-                                {PURCHASE_UNITS.map((unit) => (
-                                  <option key={unit} value={unit}>
-                                    {unit}
-                                  </option>
-                                ))}
-                              </select>
-                            </td>
-                            <td className="p-1 text-center">
-                              <button
-                                type="button"
-                                className="text-[11px] text-[#a8392c] hover:underline"
-                                onClick={() => removeRow(row.key)}
-                              >
-                                删除
-                              </button>
-                            </td>
-                          </tr>
-                        ))
+                        groupListFor(activeTab.groups, activeTab.rows)
+                          .filter((group) => activeTab.rows.some((row) => row.category === group.key))
+                          .map((group) => {
+                            const groupRows = activeTab.rows.filter((row) => row.category === group.key)
+                            return (
+                              <Fragment key={group.key}>
+                                {groupRows.map((row) => {
+                                  const index = activeTab.rows.indexOf(row)
+                                  return (
+                                    <tr key={row.key}>
+                                      <td className="p-1">
+                                        <select
+                                          className="input h-7 w-full px-1 text-[12px]"
+                                          value={row.category}
+                                          onChange={(event) => {
+                                            const category = event.target.value
+                                            updateRow(row.key, {
+                                              category,
+                                              unit: unitOfCategory(category) ?? row.unit
+                                            })
+                                          }}
+                                        >
+                                          {groupListFor(activeTab.groups, activeTab.rows).map((item) => (
+                                            <option key={item.key} value={item.key}>
+                                              {item.name}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      </td>
+                                      <td className="p-1">
+                                        <input
+                                          className="input h-7 w-full px-1 text-[12px]"
+                                          value={row.spec}
+                                          placeholder={`第 ${index + 1} 行规格`}
+                                          onChange={(event) => updateRow(row.key, { spec: event.target.value })}
+                                        />
+                                      </td>
+                                      <td className="p-1">
+                                        <input
+                                          className="input h-7 w-full px-1 text-[12px]"
+                                          value={row.name}
+                                          placeholder="可不填，默认跟组件同名"
+                                          onChange={(event) => updateRow(row.key, { name: event.target.value })}
+                                        />
+                                      </td>
+                                      <td className="p-1">
+                                        <input
+                                          className="input h-7 w-full px-1 text-center text-[12px]"
+                                          inputMode="decimal"
+                                          value={row.qty}
+                                          onChange={(event) => updateRow(row.key, { qty: event.target.value })}
+                                        />
+                                      </td>
+                                      <td className="p-1">
+                                        <select
+                                          className="input h-7 w-full px-1 text-[12px]"
+                                          value={PURCHASE_UNITS.includes(row.unit) ? row.unit : ''}
+                                          onChange={(event) => updateRow(row.key, { unit: event.target.value })}
+                                        >
+                                          {!PURCHASE_UNITS.includes(row.unit) ? (
+                                            <option value="">{row.unit || '未填'}</option>
+                                          ) : null}
+                                          {PURCHASE_UNITS.map((unit) => (
+                                            <option key={unit} value={unit}>
+                                              {unit}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      </td>
+                                      <td className="p-1 text-center">
+                                        <button
+                                          type="button"
+                                          className="text-[11px] text-[#a8392c] hover:underline"
+                                          onClick={() => removeRow(row.key)}
+                                        >
+                                          删除
+                                        </button>
+                                      </td>
+                                    </tr>
+                                  )
+                                })}
+                                <tr key={`${group.key}-note`} className="bg-[#fbfcfd]">
+                                  <td className="px-2 py-1.5" colSpan={6}>
+                                    <div className="flex items-center gap-2">
+                                      <span className="shrink-0 text-[11px] text-slate-500">
+                                        组件备注 · {group.name}
+                                      </span>
+                                      <input
+                                        className="input h-7 min-w-0 flex-1 px-2 text-[12px]"
+                                        value={groupNotes[group.key] ?? ''}
+                                        placeholder="本组件备注（可选），随订单保存"
+                                        onChange={(event) =>
+                                          setGroupNotes((prev) => ({ ...prev, [group.key]: event.target.value }))
+                                        }
+                                      />
+                                    </div>
+                                  </td>
+                                </tr>
+                              </Fragment>
+                            )
+                          })
                       )}
                     </tbody>
                   </table>
@@ -643,13 +865,22 @@ export default function MultiTowerConfirm({
                     className="btn h-7 px-2 text-[12px]"
                     disabled={activeTab.busy}
                     onClick={() => {
-                      if (hasEdits(activeTab) && !window.confirm('按单台用料重算会覆盖这台塔手改过的行，继续吗？')) return
-                      const qty = Number(activeTab.qty.trim() || '0')
-                      if (!Number.isInteger(qty) || qty < 1) {
-                        toastError('台数要填 1 以上的整数')
-                        return
-                      }
-                      void loadTab(activeTab.model, qty)
+                      void (async () => {
+                        if (
+                          hasEdits(activeTab) &&
+                          !(await askConfirm({
+                            title: '按单台用料重算',
+                            description: '按单台用料重算会覆盖这台塔手改过的行，继续吗？'
+                          }))
+                        )
+                          return
+                        const qty = Number(activeTab.qty.trim() || '0')
+                        if (!Number.isInteger(qty) || qty < 1) {
+                          toastError('台数要填 1 以上的整数', MULTI_TOWER_QTY_TARGET)
+                          return
+                        }
+                        void loadTab(activeTab.model, qty)
+                      })()
                     }}
                   >
                     按单台用料重算
@@ -673,7 +904,10 @@ export default function MultiTowerConfirm({
                 ) : (
                   <div className="mt-1 flex max-h-[110px] flex-wrap gap-x-4 gap-y-1 overflow-auto">
                     {activeTab.cadCandidates.map((file) => (
-                      <label key={file.path} className="flex max-w-[420px] items-center gap-1 text-[11px] text-slate-600">
+                      <label
+                        key={file.path}
+                        className="flex max-w-[420px] items-center gap-1 text-[11px] text-slate-600"
+                      >
                         <input
                           type="checkbox"
                           checked={activeTab.cadSelected.includes(file.path)}

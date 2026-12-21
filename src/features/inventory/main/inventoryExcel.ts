@@ -188,26 +188,108 @@ interface HeaderPosition {
   name: number
   spec: number
   unit: number
-  qty: number
+  qtyCols: number[]
   note: number
+  /** 非标准表格里，名称由「填料尺寸」这类表头推出来，塔型等前缀需并进规格 */
+  namePrefix: number
+  loose: boolean
 }
 
-/** 前 8 行找表头；「名称 + 规格 + 数量」齐了才算库存材料表 */
+const NAME_WORDS = ['名称', '品名', '物料', '材料', '产品']
+const SPEC_WORDS = ['规格', '型号', '尺寸']
+const QTY_WORDS = ['数量', '库存量', '库存数', '结存']
+const SERIAL_WORDS = ['序号', '编号', 'NO', 'No', 'no']
+
+function isSerialLabel(text: string): boolean {
+  return SERIAL_WORDS.some((word) => text === word || text.startsWith(word))
+}
+
+function cleanMaterialLabel(label: string): string {
+  return label.replace(/^(材料|物料|产品)?/, '').replace(/(尺寸|规格|型号|明细|清单|数量|表)$/g, '').trim()
+}
+
+/** 标准库存表：表头明确写了名称、规格、数量；前 20 行找 */
 function findHeader(ws: ExcelJSType.Worksheet): HeaderPosition | null {
-  const limit = Math.min(ws.rowCount, 8)
+  const limit = Math.min(ws.rowCount, 20)
   for (let index = 1; index <= limit; index += 1) {
     const values = ws.getRow(index).values as unknown[]
-    const found: HeaderPosition = { row: index, name: 0, spec: 0, unit: 0, qty: 0, note: 0 }
+    const found: HeaderPosition = {
+      row: index, name: 0, spec: 0, unit: 0, qtyCols: [], note: 0, namePrefix: 0, loose: false
+    }
     for (let col = 1; col < values.length; col += 1) {
       const text = cellText(values[col]).replace(/\s/g, '')
       if (!text) continue
-      if (!found.name && text.includes('名称')) found.name = col
-      if (!found.spec && text.includes('规格')) found.spec = col
+      if (!found.name && NAME_WORDS.some((word) => text.includes(word))) found.name = col
+      if (!found.spec && SPEC_WORDS.some((word) => text.includes(word))) found.spec = col
       if (!found.unit && text.includes('单位')) found.unit = col
-      if (!found.qty && text.includes('数量')) found.qty = col
+      if (QTY_WORDS.some((word) => text.includes(word))) found.qtyCols.push(col)
       if (!found.note && text.includes('备注')) found.note = col
     }
-    if (found.name > 0 && found.spec > 0 && found.qty > 0) return found
+    if (found.name > 0 && found.spec > 0 && found.qtyCols.length > 0) return found
+  }
+  return null
+}
+
+/**
+ * 非标准表头也要能读：例如「塔型 | 填料尺寸 | A面数量 | B面数量」。
+ * 规则：第一列文字当名称或前缀，第二列当规格；所有数量列合计。
+ * 名称能从「填料尺寸」里推出来时用「填料」，塔型并进规格，例如「KBL-100T 915*1030」。
+ */
+function findLooseHeader(ws: ExcelJSType.Worksheet): HeaderPosition | null {
+  const limit = Math.min(ws.rowCount, 20)
+  for (let index = 1; index <= limit; index += 1) {
+    const values = ws.getRow(index).values as unknown[]
+    const labels: { col: number; text: string }[] = []
+    const namedQtyCols: number[] = []
+    for (let col = 1; col < values.length && col <= 20; col += 1) {
+      const text = cellText(values[col]).replace(/\s/g, '')
+      if (!text) continue
+      labels.push({ col, text })
+      if (QTY_WORDS.some((word) => text.includes(word))) namedQtyCols.push(col)
+    }
+    const textCols = labels.filter((item) => !namedQtyCols.includes(item.col) && !isSerialLabel(item.text))
+    if (textCols.length < 1) continue
+    // 表头没写「数量」时，看下面数据哪几列是数字；优先带「面 / 数 / 量 / 库存」的列
+    let qtyCols = namedQtyCols
+    if (qtyCols.length === 0) {
+      const numericCols: number[] = []
+      for (const item of labels) {
+        if (item.col === textCols[0].col || item.col === textCols[1]?.col) continue
+        let numbers = 0
+        const end = Math.min(ws.rowCount, index + 10)
+        for (let row = index + 1; row <= end; row += 1) {
+          if (parseInventoryQty(cellText(ws.getRow(row).getCell(item.col).value)) !== null) numbers += 1
+        }
+        if (numbers >= 2) numericCols.push(item.col)
+      }
+      if (numericCols.length > 0) {
+        const strong = numericCols.filter((col) => {
+          const label = labels.find((item) => item.col === col)?.text ?? ''
+          return /面|数|量|库存|结存/.test(label)
+        })
+        qtyCols = strong.length > 0 ? strong : [numericCols[0]]
+      }
+    }
+    if (qtyCols.length === 0) continue
+    const nameLabel = textCols[0]
+    const specLabel = textCols[1]
+    // 「塔型 / 填料尺寸」：塔型不是材料名，填料才是；塔型放进规格区分型号
+    const inferredMaterial =
+      specLabel &&
+      /(塔型|机型|型号|类型)/.test(nameLabel.text) &&
+      /(尺寸|规格|型号)/.test(specLabel.text)
+        ? cleanMaterialLabel(specLabel.text)
+        : ''
+    return {
+      row: index,
+      name: nameLabel.col,
+      spec: specLabel?.col ?? 0,
+      unit: 0,
+      qtyCols,
+      note: labels.find((item) => item.text.includes('备注'))?.col ?? 0,
+      namePrefix: inferredMaterial ? nameLabel.col : 0,
+      loose: true
+    }
   }
   return null
 }
@@ -226,7 +308,7 @@ export async function previewInventoryImport(file: string): Promise<InventoryImp
   }
   let parsed: { rows: InventoryImportRow[]; warnings: string[]; skipped: number } | null = null
   for (const ws of wb.worksheets) {
-    const header = findHeader(ws)
+    const header = findHeader(ws) ?? findLooseHeader(ws)
     if (!header) continue
     const warnings: string[] = []
     const rows: InventoryImportRow[] = []
@@ -234,24 +316,83 @@ export async function previewInventoryImport(file: string): Promise<InventoryImp
     const existing = listInventory()
     const byKey = new Map(existing.map((item) => [normalizeKey(item.name, item.spec), item]))
     let skipped = 0
+    const headerRow = ws.getRow(header.row)
+    const nameLabel = cellText(headerRow.getCell(header.name).value).replace(/\s/g, '').trim()
+    const specLabel = header.spec > 0 ? cellText(headerRow.getCell(header.spec).value).replace(/\s/g, '').trim() : ''
+    const material = header.namePrefix > 0 ? cleanMaterialLabel(specLabel) : ''
+    const qtyLabels = new Map(
+      header.qtyCols.map((col) => [col, cellText(headerRow.getCell(col).value).replace(/\s/g, '').trim()])
+    )
+    // 填料常按 A 面 / B 面分两列报数量：它们不是“合计”，要拆成两个独立规格
+    const sideQtyCols = header.qtyCols.filter((col) => /[AB]面/.test(qtyLabels.get(col) ?? ''))
+    const splitSides = sideQtyCols.length >= 2 ? sideQtyCols : []
+    if (header.loose) {
+      warnings.push(
+        `第 ${header.row} 行不是标准「名称 / 规格 / 库存数量」表头，已按「${nameLabel} + ${specLabel}」自动识别；名称和规格可在预览里改`
+      )
+    }
+    if (splitSides.length > 0) {
+      warnings.push('检测到 A 面 / B 面数量列，已按两个独立规格拆分，数量分别取对应列，备注留空')
+    }
     for (let index = header.row + 1; index <= ws.rowCount; index += 1) {
       const line = ws.getRow(index)
-      const name = cellText(line.getCell(header.name).value).trim()
-      const spec = cellText(line.getCell(header.spec).value).trim()
-      if (!name && !spec) continue
-      const first = cellText(line.getCell(1).value).trim()
-      if (first.includes('合计') || first.includes('总计') || name.includes('合计')) continue
-      if (!name || !spec) {
+      const rawName = cellText(line.getCell(header.name).value).trim()
+      const rawSpec = header.spec > 0 ? cellText(line.getCell(header.spec).value).trim() : ''
+      if (!rawName && !rawSpec) continue
+      const name = material || rawName
+      const spec = header.namePrefix > 0 ? [rawName, rawSpec].filter(Boolean).join(' ') : rawSpec
+      if (!name) {
         skipped += 1
-        warnings.push(`第 ${index} 行缺名称或规格，跳过`)
+        warnings.push(`第 ${index} 行缺材料名称，跳过`)
         continue
       }
-      const qty = parseInventoryQty(cellText(line.getCell(header.qty).value))
-      if (qty === null) {
+      if (!spec && splitSides.length === 0) {
+        warnings.push(`第 ${index} 行「${name}」缺规格，导入前请在预览里补上`)
+      }
+      const first = cellText(line.getCell(1).value).trim()
+      if (first.includes('合计') || first.includes('总计') || name.includes('合计')) continue
+      if (splitSides.length > 0) {
+        for (const col of splitSides) {
+          const qty = parseInventoryQty(cellText(line.getCell(col).value))
+          if (qty === null) {
+            warnings.push(`第 ${index} 行「${name} ${spec}」的 ${qtyLabels.get(col)} 读不出来，跳过这一面`)
+            continue
+          }
+          const side = (qtyLabels.get(col) ?? '').replace(/(数量|库存量|库存数|结存)$/g, '').trim()
+          const sideSpec = [spec, side].filter(Boolean).join(' ')
+          const key = normalizeKey(name, sideSpec)
+          if (seen.has(key)) {
+            skipped += 1
+            warnings.push(`第 ${index} 行「${name} ${sideSpec}」在表里重复出现，只认第一行`)
+            continue
+          }
+          seen.add(key)
+          const hit = byKey.get(key)
+          rows.push({
+            name,
+            spec: sideSpec,
+            unit: (header.unit > 0 ? cellText(line.getCell(header.unit).value) : '').trim(),
+            qty,
+            note: null,
+            action: hit ? 'update' : 'create',
+            itemId: hit?.id
+          })
+        }
+        continue
+      }
+      const qtyValues = header.qtyCols
+        .map((col) => parseInventoryQty(cellText(line.getCell(col).value)))
+        .filter((value): value is number => value !== null)
+      if (qtyValues.length === 0) {
         skipped += 1
         warnings.push(`第 ${index} 行「${name} ${spec}」的库存数量读不出来，跳过`)
         continue
       }
+      const qty = qtyValues.reduce((total, value) => total + value, 0)
+      if (header.qtyCols.length > 1 && qtyValues.length < header.qtyCols.length) {
+        warnings.push(`第 ${index} 行有数量列没读出来，已按其余 ${qtyValues.length} 列合计`)
+      }
+      const note = (header.note > 0 ? cellText(line.getCell(header.note).value) : '').trim()
       const key = normalizeKey(name, spec)
       if (seen.has(key)) {
         skipped += 1
@@ -265,7 +406,7 @@ export async function previewInventoryImport(file: string): Promise<InventoryImp
         spec,
         unit: (header.unit > 0 ? cellText(line.getCell(header.unit).value) : '').trim(),
         qty,
-        note: (header.note > 0 ? cellText(line.getCell(header.note).value) : '').trim() || null,
+        note: note || null,
         action: hit ? 'update' : 'create',
         itemId: hit?.id
       })
@@ -273,7 +414,7 @@ export async function previewInventoryImport(file: string): Promise<InventoryImp
     parsed = { rows, warnings, skipped }
     break
   }
-  if (!parsed) throw new AppError(`「${path.basename(file)}」里没找到「名称 / 规格 / 数量」表头，不像是库存材料表`)
+  if (!parsed) throw new AppError(`「${path.basename(file)}」里没找到可识别的表头，不像是库存材料表`)
   if (parsed.rows.length === 0) throw new AppError('这张表里没有可导入的材料行')
   return {
     file,

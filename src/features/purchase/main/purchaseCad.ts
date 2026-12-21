@@ -2,8 +2,9 @@ import { BrowserWindow, dialog } from 'electron'
 import { existsSync } from 'fs'
 import { stat } from 'fs/promises'
 import path from 'path'
-import type { CadFileOption } from '@shared/types'
+import type { CadFileOption, CadImportForModelResult } from '@shared/types'
 import { listFiles, listWorkspaces } from '@features/workspace/main/workspaceRepo'
+import { createWorkspace, importCadFiles, removeWorkspace } from '@features/workspace/main/workspaceService'
 import { normalizeModelKey } from '@features/purchase/main/materialExcel'
 import { AppError } from '@main/utils/result'
 
@@ -46,6 +47,42 @@ export function listCadCandidates(model: string): CadFileOption[] {
     return cardKey.length > 0 && (cardKey.includes(key) || key.includes(cardKey))
   })
   return collectFromCards(fuzzy)
+}
+
+/**
+ * 采购确认窗拖入 CAD：识别为 dwg/dxf 后复制进图纸库，并登记到当前塔型卡片。
+ * 没有同型号卡片时自动新建一张，后续采购单还能按型号带出来。
+ */
+export async function importCadForModel(model: string, paths: string[]): Promise<CadImportForModelResult> {
+  const modelName = model.trim()
+  const key = normalizeModelKey(modelName)
+  if (!key) throw new AppError('本单没有识别到塔型，无法把 CAD 登记到塔型卡片')
+
+  const cards = listWorkspaces()
+  let card = cards.find((item) => normalizeModelKey(item.name) === key)
+  let createdCard = false
+  if (!card) {
+    card = createWorkspace(modelName)
+    createdCard = true
+  }
+
+  let imported
+  try {
+    imported = await importCadFiles(card.id, paths)
+  } catch (error) {
+    // 全部文件都无效时，别把刚建的空卡片留在列表里
+    if (createdCard) removeWorkspace(card.id)
+    throw error
+  }
+
+  return {
+    files: listCadCandidates(modelName),
+    imported: imported.imported,
+    skipped: imported.skipped,
+    workspaceId: card.id,
+    workspaceName: card.name,
+    createdCard
+  }
 }
 
 /** 手动挑 CAD：只登记路径，不复制；真正复制发生在采购导出建好文件夹之后 */

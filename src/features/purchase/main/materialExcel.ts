@@ -2,8 +2,9 @@ import path from 'path'
 import { rename, rm } from 'fs/promises'
 import type ExcelJSType from 'exceljs'
 import { AppError } from '@main/utils/result'
-import { qtyProblem, sanitizeUnit, unitOfCategory } from '@features/purchase/main/categories'
+import { normalizeCategory, qtyProblem, sanitizeUnit, unitOfCategory } from '@features/purchase/main/categories'
 import { EXCEL_BORDER, loadExcelJs } from '@features/purchase/main/excelBase'
+import type { OrderMaterialParseResult, OrderMaterialRow } from '@features/purchase/types'
 
 /** 表头固定五列：顺序和界面一致（分类 / 规格 / 单台数量 / 单位 / 备注） */
 const SHEET_HEADERS = ['分类', '规格', '单台数量', '单位', '备注']
@@ -22,14 +23,9 @@ export interface MaterialSheetRow {
   note: string | null
 }
 
-/**
- * 塔型归一：忽略大小写、空格、横线、全角、括号、井号。
- * 文件名 KBL-500T.xlsx 和卡片 kbl 500t 也要能对上。
- */
-export function normalizeModelKey(model: string): string {
-  // 只留中文/字母/数字：大小写、空格、横线、全角括号、井号都不参与比对
-  return model.replace(/[^\u4e00-\u9fa5A-Za-z0-9]/g, '').toUpperCase()
-}
+import { normalizeModelKey } from '@features/models/main/modelKey'
+
+export { normalizeModelKey }
 
 const WINDOWS_RESERVED = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i
 
@@ -139,10 +135,7 @@ export async function writeCardWorkbook(
     for (let col = 1; col <= 5; col += 1) {
       const cell = line.getCell(col)
       cell.border = EXCEL_BORDER
-      cell.alignment =
-        col === 3
-          ? { horizontal: 'right', vertical: 'middle' }
-          : { vertical: 'middle', wrapText: true }
+      cell.alignment = col === 3 ? { horizontal: 'right', vertical: 'middle' } : { vertical: 'middle', wrapText: true }
     }
   })
 
@@ -203,6 +196,8 @@ function findHeader(ws: ExcelJSType.Worksheet): HeaderPosition | null {
     for (let col = 1; col < values.length; col += 1) {
       const text = cellText(values[col]).replace(/\s/g, '')
       if (!text) continue
+      // 标签格（型号： / 数量:）是抬头键值，不是列标题，跳过
+      if (/[:：]$/.test(text)) continue
       if (!found.category && (text.includes('分类') || text.includes('组件'))) found.category = col
       if (!found.spec && text.includes('规格')) found.spec = col
       if (!found.qty && (text.includes('单台数量') || text.includes('单台用量') || text.includes('数量')))
@@ -278,3 +273,195 @@ export async function readCardWorkbook(
   throw new AppError(`「${path.basename(file)}」里没找到「规格 / 单台数量」表头，不像是单台用料表`)
 }
 
+/** 客户材料表的表头同义词：比单台用料卡放宽，认常见写法；命中任一即算这一列 */
+const ORDER_HEADER_ALIASES = {
+  category: ['分类', '组件', '类别', '部件'],
+  spec: ['规格', '型号', '尺寸'],
+  name: ['名称', '物料名称', '材料名称', '品名'],
+  qty: ['数量', '用量', '单台数量', '单台用量'],
+  unit: ['单位', '计量单位'],
+  note: ['备注', '说明']
+} as const
+
+interface OrderHeaderPosition {
+  row: number
+  category: number
+  spec: number
+  name: number
+  qty: number
+  unit: number
+  note: number
+}
+
+/** 在前 8 行找材料表表头：规格或名称至少认到一列，且必须有数量列 */
+function findOrderHeader(ws: ExcelJSType.Worksheet): OrderHeaderPosition | null {
+  const limit = Math.min(ws.rowCount, 8)
+  for (let index = 1; index <= limit; index += 1) {
+    const values = ws.getRow(index).values as unknown[]
+    const found: OrderHeaderPosition = { row: index, category: 0, spec: 0, name: 0, qty: 0, unit: 0, note: 0 }
+    for (let col = 1; col < values.length; col += 1) {
+      const text = cellText(values[col]).replace(/\s/g, '')
+      if (!text) continue
+      // 标签格（型号： / 数量:）是抬头键值，不是列标题，跳过
+      if (/[:：]$/.test(text)) continue
+      if (!found.category && ORDER_HEADER_ALIASES.category.some((alias) => text.includes(alias))) found.category = col
+      else if (!found.spec && ORDER_HEADER_ALIASES.spec.some((alias) => text.includes(alias))) found.spec = col
+      else if (!found.name && ORDER_HEADER_ALIASES.name.some((alias) => text.includes(alias))) found.name = col
+      else if (!found.qty && ORDER_HEADER_ALIASES.qty.some((alias) => text.includes(alias))) found.qty = col
+      else if (!found.unit && ORDER_HEADER_ALIASES.unit.some((alias) => text.includes(alias))) found.unit = col
+      else if (!found.note && ORDER_HEADER_ALIASES.note.some((alias) => text.includes(alias))) found.note = col
+    }
+    if ((found.spec > 0 || found.name > 0) && found.qty > 0) return found
+  }
+  return null
+}
+
+function parseOrderSheet(ws: ExcelJSType.Worksheet): { rows: OrderMaterialRow[]; warnings: string[] } | null {
+  const header = findOrderHeader(ws)
+  if (!header) return null
+  const rows: OrderMaterialRow[] = []
+  const warnings: string[] = []
+  for (let index = header.row + 1; index <= ws.rowCount; index += 1) {
+    const line = ws.getRow(index)
+    const first = cellText(line.getCell(1).value).trim()
+    const categoryText = header.category > 0 ? cellText(line.getCell(header.category).value).trim() : ''
+    const spec = header.spec > 0 ? cellText(line.getCell(header.spec).value).trim() : ''
+    const name = header.name > 0 ? cellText(line.getCell(header.name).value).trim() : ''
+    // 合计/总计行不是物料，跳过；组件列写了合计也要认出来
+    if (
+      first.includes('合计') ||
+      first.includes('总计') ||
+      categoryText.includes('合计') ||
+      categoryText.includes('总计')
+    )
+      continue
+    if (!spec && !name) continue
+    if (spec.includes('合计') || spec.includes('总计')) continue
+    const rawQty = cellText(line.getCell(header.qty).value)
+    const qty = parseQty(rawQty)
+    const unit = sanitizeUnit(
+      header.unit > 0 ? cellText(line.getCell(header.unit).value) : '',
+      unitOfCategory(categoryText) || '件'
+    )
+    const note = header.note > 0 ? cellText(line.getCell(header.note).value).trim() : ''
+    let perTower: number | null = qty.value
+    if (qty.invalid) {
+      warnings.push(`第 ${index} 行「${name || spec}」的数量「${rawQty.trim()}」读不出来，会按空数量导入`)
+      perTower = null
+    } else if (perTower !== null && qtyProblem(unit, perTower)) {
+      warnings.push(`第 ${index} 行「${name || spec}」${qtyProblem(unit, perTower)}，会按空数量导入`)
+      perTower = null
+    }
+    rows.push({
+      category: categoryText || '自定义材料',
+      name,
+      spec,
+      unit,
+      perTower,
+      note: note || null
+    })
+  }
+  return rows.length > 0 ? { rows, warnings } : null
+}
+
+/** 读客户拖入的材料清单 Excel：放宽表头，返回单台用量行 + 需要人看一眼的警告 */
+export async function readOrderMaterialSheet(file: string): Promise<OrderMaterialParseResult> {
+  const ExcelJS = loadExcelJs()
+  const wb = new ExcelJS.Workbook()
+  try {
+    await wb.xlsx.readFile(file)
+  } catch {
+    throw new AppError(`打不开「${path.basename(file)}」，可能不是 Excel 文件或正被占用`)
+  }
+  for (const ws of wb.worksheets) {
+    const parsed = parseOrderSheet(ws)
+    if (parsed) return { fileName: path.basename(file), rows: parsed.rows, warnings: parsed.warnings }
+  }
+  throw new AppError(`「${path.basename(file)}」里没找到「规格/名称 + 数量」表头，不像是材料清单`)
+}
+
+/**
+ * 配置表抬头的「数量：」：标签右边一格通常写「2台」。
+ * 只认带冒号的标签，不认表头里的「数量」列名；避免把 915、1160 这类规格数字当成台数。
+ */
+function readHeaderTowerQty(ws: ExcelJSType.Worksheet): number | null {
+  const lastRow = Math.min(ws.rowCount, 12)
+  const lastCol = Math.min(ws.columnCount, 12)
+  const parseQtyCell = (value: unknown): number | null => {
+    const text = cellText(value)
+      .replace(/[\uFF10-\uFF19]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+      .replace(/[,，\s]/g, '')
+    const match = text.match(/^(\d+(?:\.\d+)?)(?:台|套)?$/)
+    if (!match) return null
+    const qty = Number(match[1])
+    return Number.isInteger(qty) && qty > 0 && qty <= 1000 ? qty : null
+  }
+  for (let row = 1; row <= lastRow; row += 1) {
+    const line = ws.getRow(row)
+    for (let col = 1; col <= lastCol; col += 1) {
+      const label = cellText(line.getCell(col).value).replace(/\s/g, '')
+      const inline = label.match(/^(?:数量|台数)[：:](.*)$/)
+      if (!inline) continue
+      if (inline[1]) {
+        const value = parseQtyCell(inline[1])
+        if (value !== null) return value
+      }
+      for (let offset = 1; offset <= 2; offset += 1) {
+        const value = parseQtyCell(line.getCell(col + offset).value)
+        if (value !== null) return value
+      }
+    }
+  }
+  return null
+}
+
+/**
+ * 配置表抬头信息：组件备注 + 抬头的「数量：」台数。
+ * 组件列经常纵向合并：合并后只有第一行有值，后面的行要沿用它；备注列同理。
+ * 返回的 key 已经过 normalizeCategory，能和采购清单的组件 key 直接对上。
+ */
+export interface OrderConfigMeta {
+  groupNotes: Record<string, string>
+  towerQty: number | null
+}
+
+export async function readOrderConfigMeta(file: string): Promise<OrderConfigMeta> {
+  const empty: OrderConfigMeta = { groupNotes: {}, towerQty: null }
+  const ExcelJS = loadExcelJs()
+  const wb = new ExcelJS.Workbook()
+  try {
+    await wb.xlsx.readFile(file)
+  } catch {
+    return empty
+  }
+  for (const ws of wb.worksheets) {
+    const header = findOrderHeader(ws)
+    const towerQty = readHeaderTowerQty(ws)
+    if (!header && towerQty === null) continue
+    const notes: Record<string, string> = {}
+    if (header && header.category > 0 && header.note > 0) {
+      let category = ''
+      for (let index = header.row + 1; index <= ws.rowCount; index += 1) {
+        const line = ws.getRow(index)
+        const rawCategory = cellText(line.getCell(header.category).value).trim()
+        if (rawCategory && !rawCategory.includes('合计') && !rawCategory.includes('总计')) {
+          category = rawCategory
+        }
+        if (!category) continue
+        const rawNote = cellText(line.getCell(header.note).value).trim()
+        if (!rawNote || rawNote.includes('合计') || rawNote.includes('总计')) continue
+        const key = normalizeCategory(category)
+        const existing = notes[key]
+        if (!existing) notes[key] = rawNote
+        else if (!existing.includes(rawNote)) notes[key] = `${existing}；${rawNote}`
+      }
+    }
+    if (towerQty !== null || Object.keys(notes).length > 0) return { groupNotes: notes, towerQty }
+  }
+  return empty
+}
+
+/** 只要组件备注的兼容入口；解析详情见 readOrderConfigMeta */
+export async function readOrderGroupNotes(file: string): Promise<Record<string, string>> {
+  return (await readOrderConfigMeta(file)).groupNotes
+}

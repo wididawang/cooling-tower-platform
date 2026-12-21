@@ -6,11 +6,13 @@ import type {
   LibraryDirNode,
   LibraryExportResult,
   LibraryPage,
+  LibraryScanOptions,
   LibraryScanResult,
   LibraryStats
 } from '@shared/types'
 import {
   addLibraryRoot,
+  cancelLibraryScan,
   exportLibraryIndex,
   getLibraryRoot,
   getLibraryRoots,
@@ -53,6 +55,12 @@ const setDirSchema = z.object({
   category: categorySchema
 })
 
+const scanSchema = z
+  .object({
+    allowPartial: z.boolean().optional()
+  })
+  .optional()
+
 export function registerLibraryIpc(): void {
   // 来源目录可能在设置页被换过，启动时把旧索引对齐到当前来源，免得列表里还挂着已关掉的目录
   try {
@@ -60,7 +68,11 @@ export function registerLibraryIpc(): void {
   } catch {
     // 索引对齐失败不影响正常使用，扫描时会重建
   }
-  handle(CHANNELS.library.scan, emptySchema, (): Promise<LibraryScanResult> => scanLibrary())
+  handle(CHANNELS.library.scan, scanSchema, (input): Promise<LibraryScanResult> =>
+    scanLibrary((input ?? {}) as LibraryScanOptions)
+  )
+
+  handle(CHANNELS.library.cancelScan, emptySchema, (): boolean => cancelLibraryScan())
 
   handle(CHANNELS.library.stats, emptySchema, (): LibraryStats => getLibraryStats())
 

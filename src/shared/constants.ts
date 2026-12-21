@@ -2,10 +2,20 @@ import type { AttachmentCategory, FileKind, LibraryCategory, ProjectStatus } fro
 
 export const APP_NAME = '科尔德冷却设备技术平台'
 
-export const APP_VERSION = '0.5.0'
+export const APP_VERSION = '3.0.0'
+
+/**
+ * 本机运行数据的固定落盘位置。
+ * 三块分开：程序数据（缓存/日志/界面状态）、数据库、备份，避免数据库和缓存混在一起。
+ * 这些路径只给主进程用；渲染层通过 app.info 读取展示。
+ */
+export const APP_DATA_ROOT = 'G:\\LC\\AI产出\\冷却塔平台数据'
+export const APP_DB_DIR = 'G:\\LC\\AI产出\\冷却塔平台数据库'
+export const APP_BACKUP_DIR = 'G:\\LC\\AI产出\\冷却塔平台备份'
+export const APP_TEMP_DIR = 'G:\\LC\\AI产出\\冷却塔平台临时'
 
 /** 资料根目录默认值，用户可在设置页改成共享盘或别的盘 */
-export const DEFAULT_ROOT_DIR = 'D:\\冷却塔资料'
+export const DEFAULT_ROOT_DIR = 'G:\\LC\\AI产出\\冷却塔资料'
 
 /** 每日备份默认保留份数 */
 export const DEFAULT_BACKUP_KEEP = 30

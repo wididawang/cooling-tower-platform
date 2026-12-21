@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { CHANNELS } from '@shared/channels'
 import type {
   AnalysisCandidate,
+  AnalysisProgress,
   DraftPreview,
   Material,
   MaterialCard,
@@ -21,16 +22,19 @@ import type {
   PurchaseExportResult,
   PurchaseUndoResult
 } from '@shared/types'
+import type { OrderMaterialParseResult } from '@features/purchase/types'
 import {
   checkDraftReady,
   createMultiOrderFromPreview,
   createOrderFromPreview,
   generateDraft,
+  generateTowerDraft,
   previewDraft
 } from '@features/purchase/main/purchaseService'
 import { exportOrderFile, exportOrderToDir } from '@features/purchase/main/purchaseExport'
-import { listCadCandidates, pickCadFiles } from '@features/purchase/main/purchaseCad'
+import { importCadForModel, listCadCandidates, pickCadFiles } from '@features/purchase/main/purchaseCad'
 import { analyzeFiles } from '@features/purchase/main/purchaseAnalyze'
+import { readOrderMaterialSheet } from '@features/purchase/main/materialExcel'
 import {
   cleanupOldMaterialExports,
   exportAllCards,
@@ -86,6 +90,11 @@ import { getSettings } from '@features/settings/main/settingsService'
 
 const idSchema = z.string().trim().min(1, '缺少 ID').max(80)
 const text = (max: number): z.ZodString => z.string().trim().min(1).max(max)
+const groupSchema = z.object({
+  key: text(60),
+  name: text(60),
+  note: z.string().trim().max(500).nullable().optional()
+})
 
 const materialQuerySchema = z
   .object({
@@ -160,6 +169,27 @@ function collectExportIssues(detail: PurchaseOrderDetail): string[] {
   return issues
 }
 
+/** 多塔型订单导出前的硬拦截：某个塔型的材料还是按旧台数算的，就不许出文件 */
+function collectTowerExportBlockers(detail: PurchaseOrderDetail): string[] {
+  if (detail.order.towers.length <= 1) return []
+  const blockers: string[] = []
+  for (const tower of detail.order.towers) {
+    const items = detail.items.filter((item) => item.towerModel === tower.model)
+    if (items.length === 0) {
+      blockers.push(`塔型「${tower.model}」还没有材料行`)
+      continue
+    }
+    if (tower.draftQty === undefined) {
+      blockers.push(`塔型「${tower.model}」还没有按单台用料生成过材料，台数 ${tower.qty} 台`)
+      continue
+    }
+    if (tower.draftQty !== tower.qty) {
+      blockers.push(`塔型「${tower.model}」台数已改成 ${tower.qty} 台，材料还是按 ${tower.draftQty} 台算的`)
+    }
+  }
+  return blockers
+}
+
 /** 能识别的合同 / 技术方案后缀：和选择文件框保持一套 */
 const CONTRACT_EXTS = new Set(['.pdf', '.doc', '.docx', '.xlsx', '.xlsm', '.txt', '.jpg', '.jpeg', '.png', '.bmp'])
 const MAX_ANALYZE_FILES = 20
@@ -194,6 +224,18 @@ function expandContractPaths(paths: string[]): string[] {
     }
   }
   return files.slice(0, MAX_ANALYZE_FILES)
+}
+
+/**
+ * 识别进度只发给当前窗口；窗口已关 / 已销毁时静默丢弃，绝不能因为发进度把识别弄失败。
+ */
+function sendAnalysisProgress(progress: AnalysisProgress): void {
+  const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+  try {
+    if (window && !window.isDestroyed()) window.webContents.send(CHANNELS.purchase.analyzeProgress, progress)
+  } catch {
+    /* 忽略 */
+  }
 }
 
 export function registerPurchaseIpc(): void {
@@ -271,11 +313,11 @@ export function registerPurchaseIpc(): void {
       note: z.string().max(300).optional(),
       sourceFiles: z.array(z.string().min(1).max(500)).max(20).optional()
     }),
-    (input): PurchaseOrderDetail => createOrder(input)
+    (input): PurchaseOrderDetail => createOrder(input), { syncNotification: true }
   )
-  handle(CHANNELS.purchase.remove, idSchema, (id): void => removeOrder(id))
+  handle(CHANNELS.purchase.remove, idSchema, (id): void => removeOrder(id), { syncNotification: true })
   handle(CHANNELS.purchase.setStatus, z.object({ id: idSchema, status: statusSchema }), (input): PurchaseOrder =>
-    setOrderStatus(input.id, input.status)
+    setOrderStatus(input.id, input.status), { syncNotification: true }
   )
   handle(
     CHANNELS.purchase.updateMeta,
@@ -296,56 +338,56 @@ export function registerPurchaseIpc(): void {
       contactPhone: z.string().max(60).nullable().optional(),
       orderDate: z.string().max(40).nullable().optional()
     }),
-    (patch): PurchaseOrder => updateOrderMeta(patch)
+    (patch): PurchaseOrder => updateOrderMeta(patch), { syncNotification: true }
   )
-  handle(CHANNELS.purchase.addItem, itemSchema, (input): PurchaseItem => addItem(input))
-  handle(CHANNELS.purchase.updateItem, itemPatchSchema, (patch): PurchaseItem => updateItem(patch))
-  handle(CHANNELS.purchase.removeItem, idSchema, (id): void => removeItem(id))
+  handle(CHANNELS.purchase.addItem, itemSchema, (input): PurchaseItem => addItem(input), { syncNotification: true })
+  handle(CHANNELS.purchase.updateItem, itemPatchSchema, (patch): PurchaseItem => updateItem(patch), { syncNotification: true })
+  handle(CHANNELS.purchase.removeItem, idSchema, (id): void => removeItem(id), { syncNotification: true })
   handle(CHANNELS.purchase.moveItem, z.object({ id: idSchema, dir: z.enum(['up', 'down']) }), (input): void =>
-    moveItem(input.id, input.dir)
+    moveItem(input.id, input.dir), { syncNotification: true }
   )
   handle(CHANNELS.purchase.moveItemTo, z.object({ id: idSchema, targetId: idSchema }), (input): void =>
-    moveItemTo(input.id, input.targetId)
+    moveItemTo(input.id, input.targetId), { syncNotification: true }
   )
   handle(
     CHANNELS.purchase.saveGroupTemplate,
     z.object({
       groups: z
-        .array(z.object({ key: text(40), name: text(20) }))
+        .array(z.object({ key: text(40), name: text(20), note: z.string().trim().max(500).nullable().optional() }))
         .min(1)
         .max(40)
     }),
-    (input): PurchaseGroup[] => saveGroupTemplate(input.groups)
+    (input): PurchaseGroup[] => saveGroupTemplate(input.groups), { syncNotification: true }
   )
   handle(
     CHANNELS.purchase.updateGroups,
     z.object({
       orderId: idSchema,
       groups: z
-        .array(z.object({ key: text(40), name: text(20) }))
+        .array(z.object({ key: text(40), name: text(20), note: z.string().trim().max(500).nullable().optional() }))
         .min(1)
         .max(40)
     }),
-    (input): PurchaseGroup[] => updateGroups(input.orderId, input.groups)
+    (input): PurchaseGroup[] => updateGroups(input.orderId, input.groups), { syncNotification: true }
   )
   handle(CHANNELS.purchase.removeGroup, z.object({ orderId: idSchema, key: text(40) }), (input): void =>
-    removeGroup(input.orderId, input.key)
+    removeGroup(input.orderId, input.key), { syncNotification: true }
   )
   handle(CHANNELS.purchase.undoDelete, z.object({ orderId: idSchema }), (input): PurchaseUndoResult | null =>
-    undoDelete(input.orderId)
+    undoDelete(input.orderId), { syncNotification: true }
   )
   handle(CHANNELS.purchase.redoDelete, z.object({ orderId: idSchema }), (input): PurchaseUndoResult | null =>
-    redoDelete(input.orderId)
+    redoDelete(input.orderId), { syncNotification: true }
   )
-  handle(CHANNELS.purchase.clearUndo, z.object({ orderId: idSchema }), (input): void => clearUndo(input.orderId))
+  handle(CHANNELS.purchase.clearUndo, z.object({ orderId: idSchema }), (input): void => clearUndo(input.orderId), { syncNotification: true })
   handle(CHANNELS.purchase.listDeleted, z.undefined(), (): PurchaseDeletedEntry[] => listDeleted())
   handle(CHANNELS.purchase.restoreDeleted, z.object({ kind: z.enum(['order', 'item']), id: idSchema }), (input): void =>
-    restoreDeleted(input.kind, input.id)
+    restoreDeleted(input.kind, input.id), { syncNotification: true }
   )
   handle(CHANNELS.purchase.purgeDeleted, z.object({ kind: z.enum(['order', 'item']), id: idSchema }), (input): void =>
-    purgeDeleted(input.kind, input.id)
+    purgeDeleted(input.kind, input.id), { syncNotification: true }
   )
-  handle(CHANNELS.purchase.purgeAllDeleted, z.undefined(), (): { orders: number; items: number } => purgeAllDeleted())
+  handle(CHANNELS.purchase.purgeAllDeleted, z.undefined(), (): { orders: number; items: number } => purgeAllDeleted(), { syncNotification: true })
   handle(
     CHANNELS.purchase.generateDraft,
     z.object({
@@ -373,7 +415,12 @@ export function registerPurchaseIpc(): void {
         })
         .optional()
     }),
-    (input): PurchaseOrderDetail => generateDraft(input.id, input.plan)
+    (input): PurchaseOrderDetail => generateDraft(input.id, input.plan), { syncNotification: true }
+  )
+  handle(
+    CHANNELS.purchase.generateTowerDraft,
+    z.object({ id: idSchema, towerModel: text(60) }),
+    (input): PurchaseOrderDetail => generateTowerDraft(input.id, input.towerModel), { syncNotification: true }
   )
   // 建单前预检：型号有没有卡、卡里有没有填数量，避免建出一张生成不了的空单
   handle(
@@ -394,9 +441,14 @@ export function registerPurchaseIpc(): void {
       ]
     })
     if (picked.canceled || picked.filePaths.length === 0) return null
-    const candidate = await analyzeFiles(picked.filePaths, { online })
-    recordAnalysisRun(picked.filePaths.join(';'), candidate.model, candidate.notes.join('；'))
-    return candidate
+    try {
+      sendAnalysisProgress({ percent: 0, label: '正在准备识别…' })
+      const candidate = await analyzeFiles(picked.filePaths, { online, onProgress: sendAnalysisProgress })
+      recordAnalysisRun(picked.filePaths.join(';'), candidate.model, candidate.notes.join('；'))
+      return candidate
+    } finally {
+      sendAnalysisProgress({ percent: 100, label: '识别结束' })
+    }
   })
 
   // 拖入的文件路径直接识别；拖进文件夹时展开成里面的合同 / 技术方案
@@ -407,11 +459,19 @@ export function registerPurchaseIpc(): void {
       online: z.boolean().optional()
     }),
     async (input): Promise<AnalysisCandidate> => {
+      sendAnalysisProgress({ percent: 0, label: '正在准备识别…' })
       const expanded = expandContractPaths(input.paths)
-      if (expanded.length === 0) throw new AppError('拖进来的文件夹里没有能识别的合同 / 技术方案')
-      const candidate = await analyzeFiles(expanded, { online: input.online })
-      recordAnalysisRun(expanded.join(';'), candidate.model, candidate.notes.join('；'))
-      return candidate
+      if (expanded.length === 0) {
+        sendAnalysisProgress({ percent: 100, label: '没有可识别的文件' })
+        throw new AppError('拖进来的文件夹里没有能识别的合同 / 技术方案')
+      }
+      try {
+        const candidate = await analyzeFiles(expanded, { online: input.online, onProgress: sendAnalysisProgress })
+        recordAnalysisRun(expanded.join(';'), candidate.model, candidate.notes.join('；'))
+        return candidate
+      } finally {
+        sendAnalysisProgress({ percent: 100, label: '识别结束' })
+      }
     }
   )
 
@@ -449,9 +509,10 @@ export function registerPurchaseIpc(): void {
       inventoryUse: z
         .array(z.object({ itemId: idSchema, qty: z.number().min(0.001, '使用数量要大于 0').max(1000000) }))
         .max(100)
-        .optional()
+        .optional(),
+      groups: z.array(groupSchema).max(40).optional()
     }),
-    (input): PurchaseOrderDetail => createOrderFromPreview(input)
+    (input): PurchaseOrderDetail => createOrderFromPreview(input), { syncNotification: true }
   )
 
   // 多塔型合并订单：一张单号，明细按 towerModel 分开；导出时每台塔各一份 Excel
@@ -482,9 +543,10 @@ export function registerPurchaseIpc(): void {
           })
         )
         .min(1)
-        .max(600)
+        .max(600),
+      groups: z.array(groupSchema).max(40).optional()
     }),
-    (input): PurchaseOrderDetail => createMultiOrderFromPreview(input)
+    (input): PurchaseOrderDetail => createMultiOrderFromPreview(input), { syncNotification: true }
   )
 
   // 存到设置里的采购清单目录：建「塔型+单位+台数+日期」子文件夹，放 Excel、合同/方案、选中 CAD
@@ -495,6 +557,10 @@ export function registerPurchaseIpc(): void {
       cadFiles: z.array(z.string().max(4096)).max(50).optional()
     }),
     async (input): Promise<PurchaseExportResult> => {
+      const blockers = collectTowerExportBlockers(getOrderDetail(input.id))
+      if (blockers.length > 0) {
+        throw new AppError(`导出已拦下：\n${blockers.join('\n')}\n请到对应塔型页签点「按当前台数重算」后再导出`)
+      }
       const saved = await exportOrderToDir(input.id, input.cadFiles ?? [])
       void shell.openPath(saved.dir)
       return saved
@@ -506,8 +572,25 @@ export function registerPurchaseIpc(): void {
     listCadCandidates(input.model)
   )
 
+  // 确认窗直接拖入 CAD：识别 dwg/dxf 后复制入库并登记到当前塔型卡片
+  handle(
+    CHANNELS.purchase.importCadForModel,
+    z.object({
+      model: z.string().trim().min(1, '缺少塔型').max(80),
+      paths: z.array(z.string().trim().min(1).max(500)).min(1).max(100)
+    }),
+    (input) => importCadForModel(input.model, input.paths), { syncNotification: true }
+  )
+
   // 卡片里没有时手动挑 CAD，返回绝对路径给确认窗
   handle(CHANNELS.purchase.pickCadFiles, z.undefined(), () => pickCadFiles())
+
+  // 读客户拖入的 Excel 材料表：放宽表头识别，返回单台用量行 + 警告
+  handle(
+    CHANNELS.purchase.readMaterialExcel,
+    z.object({ file: z.string().trim().min(1, '缺少文件路径').max(500) }),
+    (input): Promise<OrderMaterialParseResult> => readOrderMaterialSheet(input.file)
+  )
 
   // 只打开保存目录；目录删了会自动重建，避免按钮点了没反应
   handle(CHANNELS.purchase.openExportDir, z.undefined(), async (): Promise<{ dir: string }> => {
@@ -521,6 +604,10 @@ export function registerPurchaseIpc(): void {
   // 按模板导出 xlsx：先检查空规格/零数量/空组件，再让用户选保存位置，导完直接打开
   handle(CHANNELS.purchase.exportXlsx, idSchema, async (id): Promise<string | null> => {
     const detail = getOrderDetail(id)
+    const blockers = collectTowerExportBlockers(detail)
+    if (blockers.length > 0) {
+      throw new AppError(`导出已拦下：\n${blockers.join('\n')}\n请到对应塔型页签点「按当前台数重算」后再导出`)
+    }
     const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
     const issues = collectExportIssues(detail)
     if (issues.length > 0) {

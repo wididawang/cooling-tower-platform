@@ -1,11 +1,12 @@
 import { copyFile, mkdir, rename, rm, stat } from 'fs/promises'
 import path from 'path'
 import type ExcelJSType from 'exceljs'
-import type { PurchaseExportResult, PurchaseOrderDetail } from '@shared/types'
+import { pinyin } from 'pinyin-pro'
+import type { PurchaseExportResult, PurchaseGroup, PurchaseOrderDetail } from '@shared/types'
 import { purchasePackageFolderName } from '@features/purchase/main/purchasePackageName'
 import { getOrderDetail } from '@features/purchase/main/purchaseRepo'
 import { normalizeCategory, sanitizeUnit } from '@features/purchase/main/categories'
-import { EXCEL_BORDER, loadExcelJs } from '@features/purchase/main/excelBase'
+import { loadExcelJs } from '@features/purchase/main/excelBase'
 import { getSettings } from '@features/settings/main/settingsService'
 import { AppError } from '@main/utils/result'
 import { logger } from '@main/utils/logger'
@@ -13,11 +14,79 @@ import { logger } from '@main/utils/logger'
 /** 导出列数：序号 / 组件名称 / 型号规格 / 数量 / 单位 / 备注 */
 const COLS = 6
 
+/** 按参考表和用户手工双击列宽后的结果起步，之后按内容自动微调 */
+const BASE_WIDTHS = [10, 26.875, 14.25, 10, 4.625, 13.75]
+/** 各列文字两侧和字间留白；按 11pt 宋体的实际列宽估算 */
+const COLUMN_PADDING = [1.25, 0.625, 1.25, 1.25, 1.125, 1.5]
+const FONT_NAME = '宋体'
+const FONT_SIZE = 11
+
+/** 采购清单用黑细线；库存/材料表仍用公共灰色边框 */
+const BLACK_THIN = { style: 'thin' as const, color: { argb: 'FF000000' } }
+const PURCHASE_BORDER = { top: BLACK_THIN, left: BLACK_THIN, bottom: BLACK_THIN, right: BLACK_THIN }
+
+/** 中文字符按 1.75 个列宽单位估算，接近 Excel 双击列宽交界处的自动结果 */
+function visualWidth(value: unknown): number {
+  return Array.from(String(value ?? '')).reduce((width, char) => {
+    return width + (/[\u2E80-\u9FFF\uF900-\uFAFF\uFF01-\uFF60]/u.test(char) ? 1.75 : 1)
+  }, 0)
+}
+
+/** 按列别留白算列宽；只增不减，避免短内容把表压得过窄 */
+function autoColumnWidth(value: unknown, columnIndex: number): number {
+  return Math.min(
+    60,
+    Math.max(
+      BASE_WIDTHS[columnIndex - 1],
+      visualWidth(value) + COLUMN_PADDING[columnIndex - 1]
+    )
+  )
+}
+
+/** 单位名称自动转拼音大写；英文/数字原样保留 */
+export function customerNamePinyin(value: string | null | undefined): string {
+  const text = (value ?? '').trim()
+  if (!text) return ''
+  const result = pinyin(text, { toneType: 'none', type: 'array', nonZh: 'consecutive' })
+    .join('')
+    .replace(/\s+/g, '')
+    .toUpperCase()
+  return result || text.toUpperCase()
+}
+
+/** 本机日期 YYYY-MM-DD，不用 UTC 的 toISOString().slice(0, 10) */
+function localDate(now: Date): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+}
+
+/** 下单日期优先用订单里保存的；老单没填就用创建时间，按本机日期写 */
+export function orderDateText(order: Pick<PurchaseOrderDetail['order'], 'orderDate' | 'createdAt'>): string {
+  const saved = order.orderDate?.trim()
+  if (saved) return saved.slice(0, 10)
+  const created = new Date(order.createdAt)
+  return Number.isNaN(created.getTime()) ? '' : localDate(created)
+}
+
+/** 自动按内容算列宽；C/F 的基线按用户双击自动调整后的结果收窄，长内容仍会继续加宽 */
+function fitColumnWidths(ws: ExcelJSType.Worksheet, lastRow: number): void {
+  const widths = [...BASE_WIDTHS]
+  for (let rowIndex = 5; rowIndex <= lastRow; rowIndex += 1) {
+    for (let colIndex = 1; colIndex <= COLS; colIndex += 1) {
+      const text = ws.getCell(rowIndex, colIndex).value
+      if (text === null || text === undefined || text === '') continue
+      widths[colIndex - 1] = Math.max(widths[colIndex - 1], autoColumnWidth(text, colIndex))
+    }
+  }
+  widths.forEach((width, index) => {
+    ws.getColumn(index + 1).width = width
+  })
+}
+
 /**
  * 按用户给的「冷却塔订单配置表」模板结构导出 xlsx（不含价格、产地）：
  * 标题、抬头三行、表头、13 个组件分组（序号/组件名纵向合并）、备注、合计、下单日期。
  */
-async function buildOrderWorkbook(
+export async function buildOrderWorkbook(
   detail: PurchaseOrderDetail,
   tower?: { model: string; qty: number }
 ): Promise<import('exceljs').Workbook> {
@@ -29,7 +98,7 @@ async function buildOrderWorkbook(
     pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true }
   })
 
-  ws.columns = [{ width: 6 }, { width: 12 }, { width: 26 }, { width: 8 }, { width: 7 }, { width: 40 }]
+  ws.columns = BASE_WIDTHS.map((width) => ({ width }))
 
   const row = (index: number): ExcelJSType.Row => ws.getRow(index)
 
@@ -37,7 +106,7 @@ async function buildOrderWorkbook(
   ws.mergeCells('A1:F1')
   const title = ws.getCell('A1')
   title.value = '冷却塔订单配置表'
-  title.font = { size: 16, bold: true }
+  title.font = { name: FONT_NAME, size: 16, bold: true }
   title.alignment = { horizontal: 'center', vertical: 'middle' }
   row(1).height = 30
 
@@ -46,9 +115,10 @@ async function buildOrderWorkbook(
   ws.getCell('B2').value = tower?.model ?? order.model
   ws.getCell('D2').value = '数量:'
   ws.getCell('E2').value = `${tower?.qty ?? order.towerQty}台`
-  // 抬头第二行：单位名称 / 发货日期
+  // 抬头第二行：单位名称（中文转大写拼音） / 发货日期
   ws.getCell('A3').value = '单位名称：'
-  ws.getCell('B3').value = order.customer ?? ''
+  const customerPinyin = customerNamePinyin(order.customer)
+  ws.getCell('B3').value = customerPinyin
   ws.getCell('D3').value = '发货日期：'
   ws.getCell('E3').value = order.shipDate ?? ''
   // 抬头第三行：发货地址 / 联系电话
@@ -69,7 +139,7 @@ async function buildOrderWorkbook(
   headers.forEach((text, index) => {
     const cell = ws.getCell(5, index + 1)
     cell.value = text
-    cell.font = { bold: true }
+    cell.font = { name: FONT_NAME, size: FONT_SIZE, bold: true }
     cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F4F7' } }
   })
@@ -82,10 +152,9 @@ async function buildOrderWorkbook(
   )
   const present = new Set(items.map((item) => normalizeCategory(item.category)))
   const baseGroups = tower ? groups.filter((group) => present.has(group.key)) : groups
-  const renderGroups = [...baseGroups, ...orphanKeys.map((key) => ({ key, name: key }))]
+  const renderGroups: PurchaseGroup[] = [...baseGroups, ...orphanKeys.map((key) => ({ key, name: key }))]
 
   let cursor = 6
-  const groupRanges: { from: number; to: number }[] = []
 
   renderGroups.forEach((group, groupIndex) => {
     const groupItems = items.filter((item) => normalizeCategory(item.category) === group.key)
@@ -97,6 +166,7 @@ async function buildOrderWorkbook(
       ws.getCell(cursor, 4).value = ''
       cursor += 1
     } else {
+      const end = cursor + groupItems.length - 1
       groupItems.forEach((item, index) => {
         const at = cursor + index
         if (index === 0) {
@@ -107,48 +177,88 @@ async function buildOrderWorkbook(
         ws.getCell(at, 4).value = item.qty
         // 历史行单位可能是空串，界面按「件」显示，导出也跟界面统一，别出现有数没单位
         ws.getCell(at, 5).value = sanitizeUnit(item.unit, '件')
-        ws.getCell(at, 6).value = item.conflict ? `与历史不一致：${item.conflict}` : item.note ?? ''
       })
       if (groupItems.length > 1) {
-        ws.mergeCells(start, 1, cursor + groupItems.length - 1, 1)
-        ws.mergeCells(start, 2, cursor + groupItems.length - 1, 2)
+        ws.mergeCells(start, 1, end, 1)
+        ws.mergeCells(start, 2, end, 2)
       }
-      cursor += groupItems.length
+      // 组件备注写在 F 列，和组件名称同一组纵向合并；没有组件备注才保留每行自己的备注
+      const groupNote = group.note?.trim()
+      if (groupNote) {
+        if (groupItems.length > 1) ws.mergeCells(start, 6, end, 6)
+        ws.getCell(start, 6).value = groupNote
+      } else {
+        groupItems.forEach((item, index) => {
+          ws.getCell(start + index, 6).value = item.conflict
+            ? `与历史不一致：${item.conflict}`
+            : (item.note ?? '')
+        })
+      }
+      cursor = end + 1
     }
-    groupRanges.push({ from: start, to: cursor - 1 })
   })
 
+  const tableEnd = cursor - 1
   // 备注 / 合计 / 下单日期
-  ws.getCell(cursor, 1).value = '备注'
-  ws.mergeCells(cursor, 2, cursor, COLS)
-  ws.getCell(cursor, 2).value = order.note ?? ''
-  ws.getRow(cursor).height = 26
+  const noteRow = cursor
+  ws.getCell(noteRow, 1).value = '备注'
+  ws.mergeCells(noteRow, 2, noteRow, COLS)
+  ws.getCell(noteRow, 2).value = order.note ?? ''
+  ws.getRow(noteRow).height = 26
   cursor += 1
 
-  ws.mergeCells(cursor, 1, cursor, 2)
-  ws.getCell(cursor, 1).value = '合计'
-  ws.getCell(cursor, 3).value = `${renderGroups.length} 组 · ${items.length} 行`
+  const totalRow = cursor
+  ws.mergeCells(totalRow, 1, totalRow, 2)
+  ws.getCell(totalRow, 1).value = '合计'
+  ws.getCell(totalRow, 3).value = `${renderGroups.length} 组 · ${items.length} 行`
   cursor += 1
 
-  ws.getCell(cursor, 1).value = '下单日期：'
-  ws.getCell(cursor, 2).value = order.orderDate ?? ''
+  const dateRow = cursor
+  ws.getCell(dateRow, 1).value = '下单日期：'
+  ws.getCell(dateRow, 2).value = orderDateText(order)
 
-  // 统一边框与对齐
-  for (let r = 5; r <= cursor; r += 1) {
+  // 统一字体、黑边框和对齐：组件名称/数量/单位/备注居中，规格保持左对齐
+  for (let r = 1; r <= dateRow; r += 1) {
     for (let c = 1; c <= COLS; c += 1) {
       const cell = ws.getCell(r, c)
-      cell.border = EXCEL_BORDER
-      if (c === 1 || c === 4 || c === 5) cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
-      else if (!cell.alignment) cell.alignment = { vertical: 'middle', wrapText: true }
+      cell.font = { name: FONT_NAME, size: r === 1 ? 16 : FONT_SIZE, bold: r === 1 || r === 5 }
+      cell.border = PURCHASE_BORDER
+      if (r === 1 || r === 5) {
+        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
+      } else if (r >= 6 && r <= tableEnd) {
+        cell.alignment =
+          c === 3
+            ? { horizontal: 'left', vertical: 'middle', wrapText: true }
+            : { horizontal: 'center', vertical: 'middle', wrapText: true }
+      } else if (r === noteRow || r === totalRow) {
+        cell.alignment = {
+          horizontal: r === totalRow && c === 3 ? 'left' : 'center',
+          vertical: 'middle',
+          wrapText: true
+        }
+      } else if (r === dateRow) {
+        cell.alignment = {
+          horizontal: c === 1 ? 'center' : 'left',
+          vertical: 'middle',
+          wrapText: true
+        }
+      } else {
+        cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true }
+      }
     }
   }
-  for (const range of groupRanges) {
-    if (range.from === range.to) continue
-    for (let r = range.from; r <= range.to; r += 1) {
-      ws.getCell(r, 1).alignment = { horizontal: 'center', vertical: 'middle' }
-      ws.getCell(r, 2).alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
-    }
-  }
+  ws.getRow(dateRow).height = 28
+
+  fitColumnWidths(ws, tableEnd)
+  // 客户单位名转拼音后通常比组件名长，单独按拼音长度定 B 列和第三行高度，避免拼音被列宽裁掉
+  const customerWidth = autoColumnWidth(customerPinyin, 2)
+  const col2 = ws.getColumn(2)
+  col2.width = Math.max(col2.width ?? BASE_WIDTHS[1], customerWidth)
+  const customerLines = Math.max(
+    1,
+    Math.ceil(visualWidth(customerPinyin) / Math.max(1, customerWidth - COLUMN_PADDING[1]))
+  )
+  ws.getRow(3).height = customerLines === 1 ? 22 : 22 + (customerLines - 1) * 16
 
   return wb
 }
@@ -236,9 +346,7 @@ async function copyIntoPackage(
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
     warnings.push(
-      code === 'ENOENT'
-        ? `${label}已不存在：${path.basename(source)}`
-        : `${label}复制失败：${path.basename(source)}`
+      code === 'ENOENT' ? `${label}已不存在：${path.basename(source)}` : `${label}复制失败：${path.basename(source)}`
     )
     return false
   }
@@ -258,8 +366,7 @@ export async function exportOrderToDir(orderId: string, cadFiles: string[] = [])
     throw new AppError(`采购清单目录不可用：${root}，请到设置或确认窗前改一个目录`)
   }
   const dir = await createPackageDir(root, purchasePackageFolderName(detail.order))
-  const towers =
-    detail.order.towers.length > 1 ? detail.order.towers : null
+  const towers = detail.order.towers.length > 1 ? detail.order.towers : null
   const files: string[] = []
   try {
     if (towers) {
@@ -303,4 +410,3 @@ export async function exportOrderToDir(orderId: string, cadFiles: string[] = [])
     excelCount: files.length
   }
 }
-

@@ -66,6 +66,17 @@ export interface LibraryStats {
   byRoot: Record<string, number>
   /** 已抽出内容摘要的文件数 */
   extracted: number
+  /** 当前生效的索引 generation（TASK-04） */
+  generationId?: number
+  /** 上次扫描是否为部分扫描（跳过不可访问目录） */
+  partial?: boolean
+  /** 上次扫描跳过的目录/文件数 */
+  skippedCount?: number
+}
+
+export interface LibraryScanOptions {
+  /** 显式允许部分扫描：无权限/不存在的来源目录跳过并记录，默认 false（严格模式，失败保留旧索引） */
+  allowPartial?: boolean
 }
 
 export interface LibraryScanResult {
@@ -73,6 +84,9 @@ export interface LibraryScanResult {
   totalBytes: number
   byCategory: Record<LibraryCategory, number>
   elapsedMs: number
+  generationId?: number
+  partial?: boolean
+  skippedCount?: number
 }
 
 export interface LibraryExportResult {
@@ -82,7 +96,8 @@ export interface LibraryExportResult {
 }
 
 export interface LibraryApi {
-  scan: () => Promise<Result<LibraryScanResult>>
+  scan: (options?: LibraryScanOptions) => Promise<Result<LibraryScanResult>>
+  cancelScan: () => Promise<Result<boolean>>
   stats: () => Promise<Result<LibraryStats>>
   query: (query: LibraryQuery) => Promise<Result<LibraryPage>>
   tree: (parent: string) => Promise<Result<LibraryDirNode[]>>

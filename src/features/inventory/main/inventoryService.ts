@@ -1,5 +1,6 @@
 import { AppError } from '@main/utils/result'
 import { getDb } from '@main/db'
+import { normalizeKey } from '@features/inventory/main/inventoryKey'
 import {
   consumeInventory,
   createInventoryItem,
@@ -123,19 +124,24 @@ export {
  */
 export function applyInventoryImport(rows: InventoryImportRow[]): { created: number; updated: number } {
   if (rows.length === 0) throw new AppError('没有可导入的材料行')
+  const seen = new Set<string>()
   for (const row of rows) {
     if (!row.name.trim()) throw new AppError('导入行里有一行材料名称为空')
     if (!row.spec.trim()) throw new AppError('导入行里有一行材料规格为空')
     if (!Number.isFinite(row.qty) || row.qty < 0) throw new AppError('导入行里有一行库存数量不对')
-    if (row.action === 'update' && !row.itemId) throw new AppError('导入行里有一行要更新但找不到对应库存')
+    const key = normalizeKey(row.name, row.spec)
+    if (seen.has(key)) throw new AppError(`预览里有重复材料：「${row.name.trim()} ${row.spec.trim()}」，请先删掉一行`)
+    seen.add(key)
   }
   let created = 0
   let updated = 0
   const run = getDb().transaction(() => {
     for (const row of rows) {
-      if (row.action === 'update' && row.itemId) {
+      // 用户可能在预览里改了名称/规格，不能相信打开预览时算出的 action/itemId，按最新名称+规格重新判断
+      const existing = findInventoryByKey(row.name, row.spec)
+      if (existing) {
         updateInventoryItem({
-          id: row.itemId,
+          id: existing.id,
           name: row.name,
           spec: row.spec,
           unit: row.unit,

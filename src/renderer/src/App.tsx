@@ -1,5 +1,9 @@
 import { useEffect } from 'react'
 import { RouterProvider } from 'react-router-dom'
+import AnalysisProgressDialog from '@renderer/components/AnalysisProgressDialog'
+import ConfirmHost from '@renderer/components/ConfirmHost'
+import IssueDialog from '@renderer/components/IssueDialog'
+import StartupCurtain from '@renderer/components/StartupCurtain'
 import Toast from '@renderer/components/Toast'
 import { router } from '@renderer/router'
 import { flushAllRows } from '@renderer/utils/rowFlush'
@@ -21,6 +25,10 @@ export default function App(): JSX.Element {
     <>
       <RouterProvider router={router} />
       <Toast />
+      <ConfirmHost />
+      <AnalysisProgressDialog />
+      <IssueDialog />
+      <StartupCurtain />
     </>
   )
 }

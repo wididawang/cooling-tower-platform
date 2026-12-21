@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto'
 import { getDb } from '@main/db'
 import { AppError } from '@main/utils/result'
 import { normalizeKey } from '@features/inventory/main/inventoryKey'
+import { audit } from '@features/business/main/auditRepo'
 import type {
   InventoryItem,
   InventoryMovement,
@@ -19,6 +20,7 @@ interface InventoryRow {
   note: string | null
   created_at: string
   updated_at: string
+  deleted_at?: string | null
 }
 
 function mapItem(row: InventoryRow): InventoryItem {
@@ -72,22 +74,24 @@ export function listInventory(query: InventoryQuery = {}): InventoryItem[] {
   if (!keyword) {
     return (
       db
-        .prepare('SELECT * FROM inventory_items ORDER BY updated_at DESC, name')
+        .prepare('SELECT * FROM inventory_items WHERE deleted_at IS NULL ORDER BY updated_at DESC, name')
         .all() as InventoryRow[]
     ).map(mapItem)
   }
   const rows = db
     .prepare(
       `SELECT * FROM inventory_items
-       WHERE name LIKE @kw ESCAPE '\\' OR spec LIKE @kw ESCAPE '\\' OR IFNULL(note, '') LIKE @kw ESCAPE '\\'
+       WHERE deleted_at IS NULL AND (name LIKE @kw ESCAPE '\\' OR spec LIKE @kw ESCAPE '\\' OR IFNULL(note, '') LIKE @kw ESCAPE '\\')
        ORDER BY updated_at DESC, name`
     )
     .all({ kw: `%${keyword.replace(/[\\%_]/g, (char) => `\\${char}`)}%` }) as InventoryRow[]
   return rows.map(mapItem)
 }
 
-export function getInventoryItem(id: string): InventoryItem | null {
-  const row = getDb().prepare('SELECT * FROM inventory_items WHERE id = ?').get(id) as InventoryRow | undefined
+export function getInventoryItem(id: string, includeArchived = false): InventoryItem | null {
+  const row = getDb()
+    .prepare(`SELECT * FROM inventory_items WHERE id = ?${includeArchived ? '' : ' AND deleted_at IS NULL'}`)
+    .get(id) as InventoryRow | undefined
   return row ? mapItem(row) : null
 }
 
@@ -187,10 +191,26 @@ export function updateInventoryItem(input: {
   return getInventoryItem(input.id) as InventoryItem
 }
 
-export function removeInventoryItem(id: string): void {
+/** 归档库存材料：不物理删除，库存流水和历史收货记录原样保留 */
+export function removeInventoryItem(id: string, now: Date = new Date()): void {
   const db = getDb()
-  const info = db.prepare('DELETE FROM inventory_items WHERE id = ?').run(id)
-  if (info.changes === 0) throw new AppError('库存材料不存在，可能已被删掉')
+  const nowIso = now.toISOString()
+  const run = db.transaction(() => {
+    const item = db.prepare('SELECT * FROM inventory_items WHERE id = ? AND deleted_at IS NULL').get(id) as InventoryRow | undefined
+    if (!item) throw new AppError('库存材料不存在，可能已被删掉')
+    if (Math.abs(Number(item.qty)) > 1e-9) {
+      throw new AppError(`库存数量还有 ${item.qty}${item.unit}，不能归档；请先出库或把数量调整为 0`)
+    }
+    const reserved = db.prepare("SELECT COALESCE(SUM(qty), 0) AS n FROM inventory_reservations WHERE item_id = ? AND status = 'active'").get(id) as { n: number }
+    if (Number(reserved.n) > 1e-9) throw new AppError(`还有生效预留 ${reserved.n}${item.unit}，请先释放或完成预留后再归档`)
+    const transit = db
+      .prepare("SELECT COUNT(*) AS n FROM purchase_trackings WHERE inventory_item_id = ? AND deleted_at IS NULL AND status NOT IN ('cancelled', 'received')")
+      .get(id) as { n: number }
+    if (Number(transit.n) > 0) throw new AppError('还有未完成入库或在途的采购跟踪引用这个材料，请先处理后归档')
+    db.prepare('UPDATE inventory_items SET deleted_at = ?, updated_at = ? WHERE id = ?').run(nowIso, nowIso, id)
+    audit('inventory_item', id, 'archive', 'inventory', { deleted_at: null, name: item.name, spec: item.spec }, { deleted_at: nowIso }, nowIso)
+  })
+  run()
 }
 
 /**

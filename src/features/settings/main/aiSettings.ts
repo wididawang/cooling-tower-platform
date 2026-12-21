@@ -2,7 +2,7 @@ import { safeStorage } from 'electron'
 import type { AiSettings, AiSettingsPatch } from '@shared/types'
 import { getSetting, setSetting } from '@features/settings/main/settingsRepo'
 import type { AiEndpoint } from '@features/settings/main/aiClient'
-import { testConnection } from '@features/settings/main/aiClient'
+import { testConnection, validateAiBaseUrl } from '@features/settings/main/aiClient'
 import { AppError } from '@main/utils/result'
 
 const KEY_ENABLED = 'ai.enabled'
@@ -19,10 +19,7 @@ function timeoutValue(): number {
 }
 
 function normalizeBaseUrl(value: string): string {
-  const url = value.trim().replace(/\/+$/, '')
-  if (!url) return ''
-  if (!/^https?:\/\//i.test(url)) throw new AppError('接口地址要以 http:// 或 https:// 开头')
-  return url
+  return validateAiBaseUrl(value)
 }
 
 export function getAiSettings(): AiSettings {
@@ -58,7 +55,7 @@ export function getAiEndpoint(): AiEndpoint | null {
   const apiKey = decryptApiKey()
   if (!apiKey) return null
   return {
-    baseUrl: settings.baseUrl,
+    baseUrl: validateAiBaseUrl(settings.baseUrl),
     apiKey,
     model: settings.model,
     timeoutSec: settings.timeoutSec

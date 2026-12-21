@@ -19,9 +19,10 @@ describe('libraryContent 内容提取', () => {
     expect(keywords).toContain('143M³/H')
   })
 
-  it('canExtract 只认文本、Excel 和 Word 且限制大小', () => {
+  it('canExtract 认文本、Excel、Word、PDF 且限制大小', () => {
     expect(canExtract('xlsx', 1024)).toBe(true)
     expect(canExtract('docx', 1024)).toBe(true)
+    expect(canExtract('pdf', 1024)).toBe(true)
     expect(canExtract('md', 1024)).toBe(true)
     expect(canExtract('dwg', 1024)).toBe(false)
     expect(canExtract(null, 1024)).toBe(false)

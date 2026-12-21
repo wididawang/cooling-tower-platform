@@ -1,4 +1,5 @@
 import type { Result } from '@shared/result'
+import type { TowerGroup } from '@shared/towerGroups'
 
 /** 项目台账：项目、合同/方案附件、图纸三块 */
 
@@ -11,6 +12,8 @@ export interface Project {
   customer: string | null
   contractNo: string | null
   towerType: string | null
+  /** 闭式塔 / 开式塔 / 其他塔型分组；老项目没有这个字段时按 towerType 的型号前缀还原 */
+  towerGroups?: TowerGroup[] | null
   status: ProjectStatus
   rootDir: string | null
   remark: string | null
@@ -25,16 +28,19 @@ export interface ProjectInput {
   customer?: string
   contractNo?: string
   towerType?: string
+  towerGroups?: TowerGroup[] | null
   status?: ProjectStatus
   remark?: string
 }
 
-/** 编辑时允许修改的字段，项目编号不在其中（编号涉及目录，后期单独做迁移） */
+/** 编辑时允许修改的字段；改 code 会同时重命名项目目录 */
 export interface ProjectPatch {
+  code?: string
   name?: string
   customer?: string | null
   contractNo?: string | null
   towerType?: string | null
+  towerGroups?: TowerGroup[] | null
   status?: ProjectStatus
   remark?: string | null
 }

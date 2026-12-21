@@ -16,6 +16,7 @@ import type {
   PurchaseStatus,
   PurchaseTower
 } from '@shared/types'
+import { askConfirm } from '@renderer/store/confirmStore'
 import { toastError, toastSuccess } from '@renderer/store/toastStore'
 
 interface PurchaseState {
@@ -38,6 +39,8 @@ interface PurchaseState {
   setStatus: (id: string, status: PurchaseStatus) => Promise<void>
   updateMeta: (patch: Omit<PurchaseMetaPatch, 'id'>) => Promise<void>
   generateDraft: (plan?: { rows?: DraftRowInput[]; inventoryUse?: InventoryUse[] }) => Promise<void>
+  /** 多塔型详情里只重算当前塔型；其它塔型不碰 */
+  generateTowerDraft: (towerModel: string) => Promise<void>
   exportXlsx: () => Promise<void>
   analyzeFiles: (online?: boolean) => Promise<AnalysisCandidate | null>
   /** 拖入的文件路径直接识别 */
@@ -52,6 +55,7 @@ interface PurchaseState {
     sourceFiles?: string[]
     rows?: DraftRowInput[]
     inventoryUse?: InventoryUse[]
+    groups?: PurchaseGroup[]
   }) => Promise<PurchaseOrderDetail | null>
   /** 多塔型合并订单：一张单号，rows 每行带 towerModel */
   saveMultiPreview: (input: {
@@ -63,6 +67,7 @@ interface PurchaseState {
     note?: string
     sourceFiles?: string[]
     rows: DraftRowInput[]
+    groups?: PurchaseGroup[]
   }) => Promise<PurchaseOrderDetail | null>
   /** 导出到设置里的采购清单目录 */
   exportToDir: (id: string, cadFiles?: string[]) => Promise<PurchaseExportResult | null>
@@ -221,9 +226,10 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
     if (!id) return
     const current = get().detail
     if (current && current.order.id === id && current.order.status === 'confirmed') {
-      const go = window.confirm(
-        `订单 ${current.order.code} 已经确认过了，重新生成会把自动带入的行替换掉（手工加的行不动）。确定继续吗？`
-      )
+      const go = await askConfirm({
+        title: '重新生成采购行',
+        description: `订单 ${current.order.code} 已经确认过了，重新生成会把自动带入的行替换掉（手工加的行不动）。确定继续吗？`
+      })
       if (!go) return
     }
     set({ busy: true })
@@ -242,6 +248,26 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
     // 生成草稿在主进程里也记了一步撤销，这里把它接上，不然提示条不出现、用户不知道能撤
     set({ undoLabels: [...get().undoLabels, `按单台用料生成草稿（${result.data.items.length} 行）`] })
     toastSuccess(`已按单台用料生成 ${result.data.items.length} 行`)
+  },
+
+  generateTowerDraft: async (towerModel) => {
+    const id = get().activeId
+    if (!id) return
+    const current = get().detail
+    const tower = current?.order.towers.find((item) => item.model === towerModel)
+    if (!tower) return
+    set({ busy: true })
+    const result = await window.api.purchase.generateTowerDraft(id, towerModel)
+    set({ busy: false })
+    if (!result.ok) {
+      toastError(result.error)
+      return
+    }
+    set({ detail: result.data })
+    const orders = await window.api.purchase.list()
+    if (orders.ok) set({ orders: orders.data })
+    set({ undoLabels: [...get().undoLabels, `按单台用料重算「${towerModel}」`] })
+    toastSuccess(`已按 ${towerModel} 当前台数（${tower.qty} 台）重算，其他塔型没动`)
   },
 
   analyzeFiles: async (online) => {

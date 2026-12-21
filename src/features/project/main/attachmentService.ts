@@ -179,8 +179,8 @@ export async function addAttachments(projectId: string, category: AttachmentCate
   return addFilesFromPaths(project.id, category, picked.filePaths)
 }
 
-/** 不弹窗的入口：指定路径直接入库，方便批量导入与自动化验证 */
-async function addFilesFromPaths(
+/** 不弹窗的入口：指定路径直接入库，方便批量导入、自动化验证和生产证据归档 */
+export async function addFilesFromPaths(
   projectId: string,
   category: AttachmentCategory,
   sourcePaths: string[]
@@ -248,7 +248,24 @@ export async function archiveAttachment(id: string): Promise<Attachment> {
 
   const archivedAt = new Date().toISOString()
   const archivedRel = toRelPath(projectDir, archivedAbs)
-  attachmentRepo.markArchived(record.id, archivedRel, archivedAt)
+  try {
+    attachmentRepo.markArchived(record.id, archivedRel, archivedAt)
+  } catch (error) {
+    // 数据库没写成，文件不能留在归档目录：尽量改名回原路径，避免记录仍指向旧位置、文件却已经不在
+    try {
+      await rename(archivedAbs, sourceAbs)
+    } catch {
+      try {
+        await copyFile(archivedAbs, sourceAbs)
+        await rm(archivedAbs, { force: true })
+      } catch (rollbackError) {
+        logger.error(`附件归档写库失败，且文件回滚失败：${archivedAbs}`, rollbackError)
+        throw new AppError(`归档记录保存失败，文件也没能自动退回：${archivedAbs}；请手工把它移回 ${sourceAbs}`)
+      }
+    }
+    logger.error(`附件归档写库失败，文件已退回原位：${record.fileName}`, error)
+    throw new AppError('归档记录保存失败，文件已退回原位，请重试')
+  }
   logger.info(`附件归档 ${record.fileName} -> ${archivedRel}`)
 
   const updated = attachmentRepo.findById(record.id)

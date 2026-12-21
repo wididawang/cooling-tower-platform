@@ -1,9 +1,11 @@
 import path from 'path'
 import { appendFileSync } from 'fs'
+import { pathToFileURL } from 'url'
 import { app, BrowserWindow, ipcMain, screen, shell } from 'electron'
 import { APP_NAME } from '@shared/constants'
 import { CHANNELS } from '@shared/channels'
 import { logger } from '@main/utils/logger'
+import { clearTrustedRenderer, setTrustedRenderer } from '@main/ipc/ipcTrust'
 import { getSetting, setSetting } from '@features/settings/main/settingsRepo'
 
 let mainWindow: BrowserWindow | null = null
@@ -101,7 +103,7 @@ export function createMainWindow(): BrowserWindow {
     minHeight: 640,
     show: false,
     title: APP_NAME,
-    backgroundColor: '#f5f6f8',
+    backgroundColor: '#081522',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
@@ -113,6 +115,8 @@ export function createMainWindow(): BrowserWindow {
     }
   })
 
+  // 在窗口销毁前记住 webContents id：closed 事件里再读 window.webContents.id 会抛 "Object has been destroyed"
+  const trustedWebContentsId = window.webContents.id
   window.on('ready-to-show', () => {
     window.show()
   })
@@ -159,6 +163,7 @@ export function createMainWindow(): BrowserWindow {
 
   window.on('closed', () => {
     ipcMain.removeListener(CHANNELS.app.flushDone, onFlushDone)
+    clearTrustedRenderer(trustedWebContentsId)
     if (flushTimer) clearTimeout(flushTimer)
     mainWindow = null
   })
@@ -182,10 +187,18 @@ export function createMainWindow(): BrowserWindow {
   })
 
   const rendererUrl = process.env['ELECTRON_RENDERER_URL']
-  if (!app.isPackaged && rendererUrl) {
-    void window.loadURL(rendererUrl)
+  const rendererFile = path.join(__dirname, '../renderer/index.html')
+  const devServerUrl = !app.isPackaged && rendererUrl ? rendererUrl : null
+  // 只信任当前主窗口 mainFrame，URL 走精确 allowlist（dev server 或打包后的 index.html）
+  setTrustedRenderer({
+    webContentsId: window.webContents.id,
+    devServerUrl,
+    rendererFileUrl: pathToFileURL(rendererFile).href
+  })
+  if (devServerUrl) {
+    void window.loadURL(devServerUrl)
   } else {
-    void window.loadFile(path.join(__dirname, '../renderer/index.html'))
+    void window.loadFile(rendererFile)
   }
 
   mainWindow = window

@@ -28,7 +28,7 @@ const server = createServer((request, response) => {
           {
             message: {
               content:
-                '```json\n{"docType":"合同","projectName":"无锡某项目","customer":"某某公司","contractNo":"HT-2026-01","towerModel":"kbl-400t","modelOptions":["KBL-500T"],"towerQty":"2","circulation":"500 m3/h","summary":"采购两台冷却塔","keyTerms":["付款 3-6-1"],"risks":["交期未写"],"confidence":0.9}\n```'
+                '```json\n{"docType":"合同","projectName":"无锡某项目","customer":"某某公司","contractNo":"HT-2026-01","towers":[{"model":"kbl-400t","qty":"2"}],"towerModel":"kbl-400t","modelOptions":["KBL-500T"],"towerQty":"2","circulation":"500 m3/h","summary":"采购两台冷却塔","keyTerms":["付款 3-6-1"],"risks":["交期未写"],"confidence":0.9}\n```'
             }
           }
         ]
@@ -60,6 +60,7 @@ describe('extractDocumentWithAi', () => {
     expect(receivedBody).toContain('合同.pdf')
     expect(result.towerModel).toBe('KBL-400T')
     expect(result.towerQty).toBe(2)
+    expect(result.towers).toEqual([{ model: 'KBL-400T', qty: 2 }])
     expect(result.circulation).toBe('500 m3/h')
     expect(result.modelOptions).toEqual(['KBL-500T'])
     expect(result.insight.customer).toBe('某某公司')

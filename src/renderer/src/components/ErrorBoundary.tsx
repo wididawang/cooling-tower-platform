@@ -1,5 +1,6 @@
 import { Component } from 'react'
 import type { ErrorInfo, ReactNode } from 'react'
+import { reportIssue } from '@renderer/store/issueStore'
 
 interface Props {
   children: ReactNode
@@ -22,6 +23,11 @@ export default class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error('[页面崩溃]', error, info.componentStack)
+    reportIssue({
+      title: '这个页面出错了',
+      message: error.message || String(error),
+      target: { path: '/', label: '仪表盘' }
+    })
   }
 
   render(): ReactNode {

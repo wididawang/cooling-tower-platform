@@ -10,6 +10,7 @@
     "src/preload/**/*.ts",
     "src/shared/**/*.ts",
     "src/features/*/types.ts",
-    "src/features/*/main/**/*.ts"
+    "src/features/*/main/**/*.ts",
+    "src/test/**/*.ts"
   ]
 }

@@ -69,9 +69,9 @@ export function registerInventoryIpc(): void {
   handle(CHANNELS.inventory.list, z.object({ keyword: z.string().max(120).optional() }).optional(), (query) =>
     queryInventory(query ?? {})
   )
-  handle(CHANNELS.inventory.create, itemSchema, (input): InventoryItem => addInventoryItem(input))
-  handle(CHANNELS.inventory.update, patchSchema, (input): InventoryItem => editInventoryItem(input))
-  handle(CHANNELS.inventory.remove, idSchema, (id): void => deleteInventoryItem(id))
+  handle(CHANNELS.inventory.create, itemSchema, (input): InventoryItem => addInventoryItem(input), { syncNotification: true })
+  handle(CHANNELS.inventory.update, patchSchema, (input): InventoryItem => editInventoryItem(input), { syncNotification: true })
+  handle(CHANNELS.inventory.remove, idSchema, (id): void => deleteInventoryItem(id), { syncNotification: true })
   handle(CHANNELS.inventory.match, z.array(matchRowSchema).max(300), (rows): InventoryMatch[] =>
     matchInventory(rows)
   )
@@ -81,7 +81,7 @@ export function registerInventoryIpc(): void {
     (input): InventoryMovement[] => inventoryMovements(input?.itemId, input?.limit)
   )
   handle(CHANNELS.inventory.orderUsage, idSchema, (orderId): InventoryOrderUsage[] => orderStockUsage(orderId))
-  handle(CHANNELS.inventory.returnOrder, idSchema, (orderId): InventoryReturnResult => returnOrderStock(orderId))
+  handle(CHANNELS.inventory.returnOrder, idSchema, (orderId): InventoryReturnResult => returnOrderStock(orderId), { syncNotification: true })
   handle(CHANNELS.inventory.exportExcel, z.undefined(), () => exportInventoryToDir())
   handle(CHANNELS.inventory.pickImportFile, z.undefined(), async (): Promise<string | null> => {
     const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
@@ -98,10 +98,10 @@ export function registerInventoryIpc(): void {
     previewInventoryImport(file)
   )
   handle(CHANNELS.inventory.importApply, z.array(importRowSchema).max(1000), (rows) =>
-    applyInventoryImport(rows.map((row) => ({ ...row, note: row.note ?? null })))
+    applyInventoryImport(rows.map((row) => ({ ...row, note: row.note ?? null }))), { syncNotification: true }
   )
   handle(CHANNELS.inventory.openExportDir, z.undefined(), (): Promise<void> => openInventoryExportDir())
   handle(CHANNELS.inventory.cleanupOldExports, z.string().trim().min(1).max(400), (keepFile) =>
-    cleanupInventoryExports(keepFile)
+    cleanupInventoryExports(keepFile), { syncNotification: true }
   )
 }

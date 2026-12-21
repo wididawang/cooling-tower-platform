@@ -21,24 +21,28 @@ import type {
   PurchaseOrder,
   PurchaseOrderDetail,
   PurchaseStatus,
-  PurchaseTower,
   PurchaseUndoResult
 } from '@shared/types'
-import { CATEGORY_ORDER, normalizeCategory, qtyProblem, sanitizeUnit, unitOfCategory } from '@features/purchase/main/categories'
+import {
+  CATEGORY_ORDER,
+  normalizeCategory,
+  qtyProblem,
+  sanitizeUnit,
+  unitOfCategory
+} from '@features/purchase/main/categories'
 import { normalizeModelKey } from '@features/purchase/main/materialExcel'
+import {
+  compareTowerModel,
+  guessCardKind,
+  parsePurchaseFiles as parseFiles,
+  parsePurchaseGroups as parseGroups,
+  parsePurchaseTowers as parseTowers
+} from '@features/purchase/domain/purchaseRules'
+
+export { compareTowerModel, guessCardKind }
 
 /** 回收站里塔型名的后缀：加在卡名后面，把原名的唯一索引让出来 */
 const TRASH_MARK = '#删除'
-
-/** 老数据没有 kind 时按型号给个初值；界面上可以随时改 */
-export function guessCardKind(towerModel: string): 'open' | 'closed' {
-  return towerModel.toUpperCase().includes('KBL') ? 'closed' : 'open'
-}
-
-/** 塔型名自然排序：KBL-100T 排在 KBL-1000T 前面 */
-export function compareTowerModel(left: string, right: string): number {
-  return left.localeCompare(right, 'zh-CN', { numeric: true, sensitivity: 'base' })
-}
 
 /** 同一张卡里「分类 + 规格」是主键，写入前先查有没有撞上别的行 */
 function assertMaterialKeyFree(
@@ -129,40 +133,6 @@ function toStatus(value: string): PurchaseStatus {
   return value === 'confirmed' || value === 'history' ? value : 'draft'
 }
 
-function parseFiles(raw: string | null): string[] {
-  if (!raw) return []
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
-  } catch {
-    return []
-  }
-}
-
-/** 老单没有 towers_json 时，用订单抬头补一条，界面永远能拿到一个数组 */
-function parseTowers(raw: string | null, fallbackModel: string, fallbackQty: number): PurchaseTower[] {
-  if (raw) {
-    try {
-      const parsed: unknown = JSON.parse(raw)
-      if (Array.isArray(parsed)) {
-        const towers = parsed
-          .map((item) => {
-            if (!item || typeof item !== 'object') return null
-            const record = item as { model?: unknown; qty?: unknown }
-            const model = typeof record.model === 'string' ? record.model.trim() : ''
-            const qty = Number(record.qty)
-            if (!model || !Number.isFinite(qty) || qty < 1) return null
-            return { model, qty }
-          })
-          .filter((item): item is PurchaseTower => item !== null)
-        if (towers.length > 0) return towers
-      }
-    } catch {
-      // 坏 JSON 按老单处理
-    }
-  }
-  return [{ model: fallbackModel, qty: Math.max(1, fallbackQty) }]
-}
 
 function mapMaterial(row: MaterialRow): Material {
   return {
@@ -181,6 +151,12 @@ function mapMaterial(row: MaterialRow): Material {
 }
 
 function mapOrder(row: OrderRow): PurchaseOrder {
+  let towers = parseTowers(row.towers_json, row.model, row.tower_qty)
+  // 老多塔型单没有每塔的 draftQty；如果整单生成台数正好等于当前总台数，
+  // 说明创建后没改过台数，可以安全地按各塔当前台数补上，避免误报“待重算”。
+  if (towers.length > 1 && row.draft_tower_qty !== null && row.draft_tower_qty === row.tower_qty) {
+    towers = towers.map((tower) => (tower.draftQty === undefined ? { ...tower, draftQty: tower.qty } : tower))
+  }
   return {
     id: row.id,
     code: row.code,
@@ -189,7 +165,7 @@ function mapOrder(row: OrderRow): PurchaseOrder {
     projectId: row.project_id,
     workspaceId: row.workspace_id,
     towerQty: row.tower_qty,
-    towers: parseTowers(row.towers_json, row.model, row.tower_qty),
+    towers,
     draftTowerQty: row.draft_tower_qty ?? null,
     status: toStatus(row.status),
     sourceFiles: parseFiles(row.source_files),
@@ -482,15 +458,10 @@ export function createMaterialCard(input: MaterialCardCreateInput): MaterialCard
 export function setMaterialCardKind(id: string, kind: 'open' | 'closed'): MaterialCard {
   const db = getDb()
   const card = db.prepare('SELECT id, deleted_at FROM material_cards WHERE id = ?').get(id) as
-    | { id: string; deleted_at: string | null }
-    | undefined
+    { id: string; deleted_at: string | null } | undefined
   if (!card) throw new AppError('这张卡已经不存在了')
   if (card.deleted_at) throw new AppError('回收站里的卡不能改类型，先恢复')
-  db.prepare('UPDATE material_cards SET kind = ?, updated_at = ? WHERE id = ?').run(
-    kind,
-    new Date().toISOString(),
-    id
-  )
+  db.prepare('UPDATE material_cards SET kind = ?, updated_at = ? WHERE id = ?').run(kind, new Date().toISOString(), id)
   return readCard(id)
 }
 
@@ -498,14 +469,13 @@ export function setMaterialCardKind(id: string, kind: 'open' | 'closed'): Materi
 export function setMaterialCardCategoryOrder(id: string, order: string[]): MaterialCard {
   const db = getDb()
   const card = db.prepare('SELECT id, deleted_at FROM material_cards WHERE id = ?').get(id) as
-    | { id: string; deleted_at: string | null }
-    | undefined
+    { id: string; deleted_at: string | null } | undefined
   if (!card) throw new AppError('这张卡已经不存在了')
   if (card.deleted_at) throw new AppError('回收站里的卡不能改分类顺序，先恢复')
   const alive = new Set(
-    (
-      db.prepare('SELECT DISTINCT category FROM materials WHERE card_id = ?').all(id) as { category: string }[]
-    ).map((row) => row.category)
+    (db.prepare('SELECT DISTINCT category FROM materials WHERE card_id = ?').all(id) as { category: string }[]).map(
+      (row) => row.category
+    )
   )
   const clean: string[] = []
   for (const item of order) {
@@ -575,8 +545,7 @@ export function copyMaterialCard(input: MaterialCardCopyInput): MaterialCard {
 export function removeMaterialCard(id: string): void {
   const db = getDb()
   const card = db.prepare('SELECT tower_model AS model, deleted_at FROM material_cards WHERE id = ?').get(id) as
-    | { model: string; deleted_at: string | null }
-    | undefined
+    { model: string; deleted_at: string | null } | undefined
   if (!card) throw new AppError('这张卡已经不存在了')
   if (card.deleted_at) return
   const now = new Date().toISOString()
@@ -621,7 +590,9 @@ export function restoreMaterialCard(id: string): void {
   // 回收站里还有同型号的另一张：UNIQUE 索引不让两张同名卡同时存在，先让用户处理
   const key = normalizeModelKey(target)
   const siblings = db
-    .prepare('SELECT COALESCE(original_model, tower_model) AS model FROM material_cards WHERE deleted_at IS NOT NULL AND id <> ?')
+    .prepare(
+      'SELECT COALESCE(original_model, tower_model) AS model FROM material_cards WHERE deleted_at IS NOT NULL AND id <> ?'
+    )
     .all(id) as { model: string }[]
   if (siblings.some((row) => normalizeModelKey(row.model) === key)) {
     throw new AppError(`回收站里还有一张「${target}」，两张同型号的卡不能同时恢复，先彻底删掉一张`)
@@ -636,8 +607,7 @@ export function restoreMaterialCard(id: string): void {
 export function purgeMaterialCard(id: string): void {
   const db = getDb()
   const card = db.prepare('SELECT tower_model AS model, deleted_at FROM material_cards WHERE id = ?').get(id) as
-    | { model: string; deleted_at: string | null }
-    | undefined
+    { model: string; deleted_at: string | null } | undefined
   if (!card) return
   if (!card.deleted_at) throw new AppError('先删除这张卡，才能彻底清除')
   const run = db.transaction(() => {
@@ -677,8 +647,7 @@ export function renameMaterialCard(id: string, nextModel: string): MaterialCard 
   const model = nextModel.trim()
   if (!model) throw new AppError('塔型名字不能为空')
   const card = db.prepare('SELECT tower_model AS model, deleted_at FROM material_cards WHERE id = ?').get(id) as
-    | { model: string; deleted_at: string | null }
-    | undefined
+    { model: string; deleted_at: string | null } | undefined
   if (!card) throw new AppError('这张卡已经不存在了')
   if (card.deleted_at) throw new AppError('回收站里的卡不能改名，先恢复')
   assertModelKeyFree(model, id)
@@ -697,9 +666,9 @@ export function renameMaterialCard(id: string, nextModel: string): MaterialCard 
 export function ensureMaterialCard(towerModel: string): boolean {
   const db = getDb()
   const key = normalizeModelKey(towerModel)
-  const rows = db
-    .prepare('SELECT tower_model AS model FROM material_cards WHERE deleted_at IS NULL')
-    .all() as { model: string }[]
+  const rows = db.prepare('SELECT tower_model AS model FROM material_cards WHERE deleted_at IS NULL').all() as {
+    model: string
+  }[]
   if (rows.some((row) => normalizeModelKey(row.model) === key)) return false
   const now = new Date().toISOString()
   db.prepare(
@@ -802,31 +771,11 @@ function defaultGroups(): PurchaseGroup[] {
   return CATEGORY_ORDER.map((category) => ({ key: category, name: category }))
 }
 
-function parseGroups(raw: string | null): PurchaseGroup[] | null {
-  if (!raw) return null
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return null
-    const list: PurchaseGroup[] = []
-    for (const row of parsed) {
-      if (!row || typeof row !== 'object') continue
-      const item = row as { key?: unknown; name?: unknown }
-      const key = typeof item.key === 'string' ? item.key.trim() : ''
-      if (!key) continue
-      const name = typeof item.name === 'string' && item.name.trim() ? item.name.trim() : key
-      list.push({ key, name })
-    }
-    return list.length > 0 ? list : null
-  } catch {
-    return null
-  }
-}
 
 /** 订单的组件分组：存过就按存的顺序；老订单按模板 13 组在前，数据里多出来的组补在后面 */
 function buildGroups(orderId: string, items: PurchaseItem[]): PurchaseGroup[] {
   const row = getDb().prepare('SELECT groups_json FROM purchase_orders WHERE id = ?').get(orderId) as
-    | { groups_json: string | null }
-    | undefined
+    { groups_json: string | null } | undefined
   const stored = parseGroups(row?.groups_json ?? null)
   if (stored) return stored
   const groups = defaultGroups()
@@ -859,13 +808,13 @@ const GROUP_TEMPLATE_KEY = 'purchase.groupTemplate'
 /** 默认组件模板：新订单直接套用，省得每单重调一遍 */
 export function readGroupTemplate(): PurchaseGroup[] | null {
   const row = getDb().prepare('SELECT value FROM settings WHERE key = ?').get(GROUP_TEMPLATE_KEY) as
-    | { value: string }
-    | undefined
+    { value: string } | undefined
   return parseGroups(row?.value ?? null)
 }
 
 export function saveGroupTemplate(groups: PurchaseGroup[]): PurchaseGroup[] {
-  const cleaned = cleanGroups(groups)
+  // 模板只存顺序和显示名；组件备注属于具体订单，不跟着模板带到下一单
+  const cleaned = cleanGroups(groups).map(({ key, name }) => ({ key, name }))
   getDb()
     .prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
     .run(GROUP_TEMPLATE_KEY, JSON.stringify(cleaned))
@@ -880,7 +829,8 @@ function cleanGroups(groups: PurchaseGroup[]): PurchaseGroup[] {
     const name = group.name.trim()
     if (!key || !name || seen.has(key)) continue
     seen.add(key)
-    cleaned.push({ key, name })
+    const note = typeof group.note === 'string' ? group.note.trim().slice(0, 500) : ''
+    cleaned.push(note ? { key, name, note } : { key, name })
   }
   if (cleaned.length === 0) throw new AppError('至少要保留一个组件')
   return cleaned
@@ -993,12 +943,16 @@ function nextCode(): string {
 export function createOrder(input: PurchaseCreateInput): PurchaseOrderDetail {
   const db = getDb()
   const id = randomUUID()
-  const now = new Date().toISOString()
+  const nowDate = new Date()
+  const now = nowDate.toISOString()
+  const orderDate = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${String(
+    nowDate.getDate()
+  ).padStart(2, '0')}`
   const code = nextCode()
-  const template = readGroupTemplate()
+  const groups = input.groups ? cleanGroups(input.groups) : readGroupTemplate()
   db.prepare(
-    `INSERT INTO purchase_orders (id, code, model, customer, project_id, workspace_id, tower_qty, status, source_files, note, groups_json, towers_json, created_at, updated_at)
-     VALUES (@id, @code, @model, @customer, @projectId, NULL, @qty, 'draft', @sourceFiles, @note, @groups, @towers, @now, @now)`
+    `INSERT INTO purchase_orders (id, code, model, customer, project_id, workspace_id, tower_qty, status, source_files, note, groups_json, towers_json, order_date, created_at, updated_at)
+     VALUES (@id, @code, @model, @customer, @projectId, NULL, @qty, 'draft', @sourceFiles, @note, @groups, @towers, @orderDate, @now, @now)`
   ).run({
     id,
     code,
@@ -1008,8 +962,9 @@ export function createOrder(input: PurchaseCreateInput): PurchaseOrderDetail {
     qty: input.towerQty && input.towerQty > 0 ? input.towerQty : 1,
     note: input.note?.trim() || null,
     sourceFiles: input.sourceFiles?.length ? JSON.stringify(input.sourceFiles) : '[]',
-    groups: template ? JSON.stringify(template) : null,
+    groups: groups ? JSON.stringify(groups) : null,
     towers: input.towers && input.towers.length > 1 ? JSON.stringify(input.towers) : null,
+    orderDate,
     now
   })
   return getOrderDetail(id)
@@ -1043,9 +998,22 @@ export function updateOrderMeta(patch: PurchaseMetaPatch): PurchaseOrder {
   const db = getDb()
   const row = db.prepare('SELECT * FROM purchase_orders WHERE id = ?').get(patch.id) as OrderRow | undefined
   if (!row || row.deleted_at) throw new AppError('订单不存在')
+  let oldTowers = parseTowers(row.towers_json, row.model, row.tower_qty)
+  // 与 mapOrder 同一套兼容：老多塔型单没有每塔 draftQty，但整单生成台数等于当前总台数时，
+  // 说明创建后没改过台数，先按各塔当前台数补上；否则改一台塔会把另一台也误标成“没生成过”。
+  if (oldTowers.length > 1 && row.draft_tower_qty !== null && row.draft_tower_qty === row.tower_qty) {
+    oldTowers = oldTowers.map((tower) => (tower.draftQty === undefined ? { ...tower, draftQty: tower.qty } : tower))
+  }
   const towers = patch.towers
     ? patch.towers
-        .map((tower) => ({ model: tower.model.trim(), qty: Number(tower.qty) }))
+        .map((tower) => {
+          const model = tower.model.trim()
+          const qty = Number(tower.qty)
+          // 改台数只改 qty，原塔型已经生成到几台要保留；新加的塔型没有 draftQty，
+          // 界面会显示“还没生成”，不会拿别的塔型的材料冒充。
+          const old = oldTowers.find((item) => item.model === model)
+          return old?.draftQty !== undefined ? { model, qty, draftQty: old.draftQty } : { model, qty }
+        })
         .filter((tower) => tower.model && Number.isInteger(tower.qty) && tower.qty >= 1 && tower.qty <= 1000)
     : null
   if (patch.towers && (!towers || towers.length < 2)) throw new AppError('合并订单至少要有两个塔型')
@@ -1156,10 +1124,7 @@ export function updateItem(patch: PurchaseItemPatch): PurchaseItem {
       conflict: patch.conflict === undefined ? row.conflict : patch.conflict,
       source: patch.sourceKind ?? row.source_kind
     })
-    db.prepare('UPDATE purchase_orders SET updated_at = ? WHERE id = ?').run(
-      new Date().toISOString(),
-      row.order_id
-    )
+    db.prepare('UPDATE purchase_orders SET updated_at = ? WHERE id = ?').run(new Date().toISOString(), row.order_id)
   })
   return mapItem(db.prepare('SELECT * FROM purchase_items WHERE id = ?').get(patch.id) as ItemRow)
 }
@@ -1202,6 +1167,15 @@ function pushUndo(entry: UndoEntry): void {
 /** 清掉某张订单的撤销/重做记录（关闭撤销提示条时用） */
 export function clearUndo(orderId: string): void {
   undoStacks.delete(orderId)
+  redoStacks.delete(orderId)
+}
+
+/** 事务回滚后把刚 push 的那一步撤销记录拿掉；不要误删这张单更早的撤销历史 */
+export function dropLastUndo(orderId: string): void {
+  const stack = undoStacks.get(orderId)
+  if (!stack || stack.length === 0) return
+  stack.pop()
+  // 这一步刚让重做栈失效，回滚后没法恢复旧的重做栈，保持为空比留错数据安全
   redoStacks.delete(orderId)
 }
 
@@ -1281,11 +1255,14 @@ function restoreSnapshot(snapshot: OrderSnapshot): boolean {
   return true
 }
 
-/** 包一次改动：改前改后各存一张快照，撤销直接回到改前 */
+/** 包一次改动：改前改后各存一张快照，撤销直接回到改前；动作本身和快照写入同一个事务 */
 function recordChange(orderId: string, label: string, action: () => void): void {
-  const before = readSnapshot(orderId)
-  action()
-  pushUndo({ orderId, label, before, after: readSnapshot(orderId) })
+  const db = getDb()
+  db.transaction(() => {
+    const before = readSnapshot(orderId)
+    action()
+    pushUndo({ orderId, label, before, after: readSnapshot(orderId) })
+  })()
 }
 
 function softDeleteItems(ids: string[]): void {
@@ -1300,10 +1277,7 @@ export function removeItem(id: string): void {
   if (!row || row.deleted_at) return
   recordChange(row.order_id, '删除 1 行明细', () => {
     softDeleteItems([id])
-    db.prepare('UPDATE purchase_orders SET updated_at = ? WHERE id = ?').run(
-      new Date().toISOString(),
-      row.order_id
-    )
+    db.prepare('UPDATE purchase_orders SET updated_at = ? WHERE id = ?').run(new Date().toISOString(), row.order_id)
   })
 }
 
@@ -1394,8 +1368,7 @@ export function restoreDeleted(kind: 'order' | 'item', id: string): void {
   if (!row) return
   // 订单还在回收站里时，单独恢复明细会变成“看不见的孤儿行”，先让用户恢复订单
   const order = db.prepare('SELECT deleted_at FROM purchase_orders WHERE id = ?').get(row.order_id) as
-    | { deleted_at: string | null }
-    | undefined
+    { deleted_at: string | null } | undefined
   if (!order || order.deleted_at) throw new AppError('这张订单还在「最近删除」里，先把订单恢复')
   db.prepare('UPDATE purchase_items SET deleted_at = NULL WHERE id = ?').run(id)
   const key = normalizeCategory(row.category)
@@ -1408,7 +1381,21 @@ export function restoreDeleted(kind: 'order' | 'item', id: string): void {
   }
 }
 
-/** 最近删除保留 30 天，过期的从库里清掉（先清订单，再清单行） */
+function orderHasReceivingLinks(db: ReturnType<typeof getDb>, orderId: string): boolean {
+  const trackings = db.prepare('SELECT COUNT(*) AS n FROM purchase_trackings WHERE purchase_order_id = ?').get(orderId) as { n: number }
+  const receipts = db.prepare('SELECT COUNT(*) AS n FROM purchase_receipts WHERE purchase_order_id = ?').get(orderId) as { n: number }
+  return Number(trackings.n) > 0 || Number(receipts.n) > 0
+}
+
+function itemHasReceivingLinks(db: ReturnType<typeof getDb>, itemId: string, orderId: string): boolean {
+  const row = db
+    .prepare("SELECT COUNT(*) AS n FROM purchase_trackings WHERE order_item_id = ? OR source_key = 'po:' || ? || ':' || ?")
+    .get(itemId, orderId, itemId) as { n: number }
+  const receipt = db.prepare('SELECT COUNT(*) AS n FROM purchase_receipts WHERE order_item_id = ?').get(itemId) as { n: number }
+  return Number(row.n) > 0 || Number(receipt.n) > 0
+}
+
+/** 最近删除保留 30 天；过期且没有跟踪/收货引用的才清理，有引用的保留不删 */
 function purgeExpired(): void {
   const db = getDb()
   const before = new Date(Date.now() - 30 * 86400000).toISOString()
@@ -1417,18 +1404,28 @@ function purgeExpired(): void {
     .all(before) as { id: string }[]
   const purge = db.transaction(() => {
     for (const order of orders) {
+      if (orderHasReceivingLinks(db, order.id)) continue
+      const items = db.prepare('SELECT id FROM purchase_items WHERE order_id = ?').all(order.id) as { id: string }[]
+      if (items.some((item) => itemHasReceivingLinks(db, item.id, order.id))) continue
       db.prepare('DELETE FROM purchase_items WHERE order_id = ?').run(order.id)
       db.prepare('DELETE FROM purchase_orders WHERE id = ?').run(order.id)
     }
-    db.prepare('DELETE FROM purchase_items WHERE deleted_at IS NOT NULL AND deleted_at < ?').run(before)
+    db.prepare(
+      `DELETE FROM purchase_items WHERE deleted_at IS NOT NULL AND deleted_at < ?
+       AND NOT EXISTS (SELECT 1 FROM purchase_trackings t WHERE t.order_item_id = purchase_items.id OR t.source_key = 'po:' || purchase_items.order_id || ':' || purchase_items.id)
+       AND NOT EXISTS (SELECT 1 FROM purchase_receipts r WHERE r.order_item_id = purchase_items.id)`
+    ).run(before)
   })
   purge()
 }
 
-/** 彻底删除：从库里清掉，事后不能恢复 */
+/** 彻底删除：有跟踪或收货记录的订单/明细禁止清理，避免留下孤儿数据 */
 export function purgeDeleted(kind: 'order' | 'item', id: string): void {
   const db = getDb()
   if (kind === 'order') {
+    if (orderHasReceivingLinks(db, id)) {
+      throw new AppError('这张采购单已经生成采购跟踪或收货记录，不能彻底删除；保留订单或先处理相关跟踪')
+    }
     const run = db.transaction(() => {
       db.prepare('DELETE FROM purchase_items WHERE order_id = ?').run(id)
       db.prepare('DELETE FROM purchase_orders WHERE id = ? AND deleted_at IS NOT NULL').run(id)
@@ -1436,31 +1433,49 @@ export function purgeDeleted(kind: 'order' | 'item', id: string): void {
     run()
     return
   }
+  const item = db.prepare('SELECT order_id FROM purchase_items WHERE id = ? AND deleted_at IS NOT NULL').get(id) as { order_id: string } | undefined
+  if (!item) return
+  if (itemHasReceivingLinks(db, id, item.order_id)) {
+    throw new AppError('这条明细已经生成采购跟踪或收货记录，不能彻底删除')
+  }
   db.prepare('DELETE FROM purchase_items WHERE id = ? AND deleted_at IS NOT NULL').run(id)
 }
 
-/** 一键清空「最近删除」：所有软删除的订单和单行一起从库里清掉，事后不能恢复 */
+/** 一键清空「最近删除」：有跟踪/收货引用的订单先阻断并说明，其余才清理 */
 export function purgeAllDeleted(): { orders: number; items: number } {
   const db = getDb()
+  const orderRows = db.prepare('SELECT id, code FROM purchase_orders WHERE deleted_at IS NOT NULL').all() as { id: string; code: string }[]
+  const linked = orderRows.filter((order) => orderHasReceivingLinks(db, order.id))
+  if (linked.length > 0) {
+    throw new AppError(`有 ${linked.length} 张采购单已经生成跟踪或收货记录（如 ${linked[0].code}），不能彻底删除；请保留这些订单`)
+  }
   let orders = 0
   let items = 0
   const run = db.transaction(() => {
-    const orderRows = db.prepare('SELECT id FROM purchase_orders WHERE deleted_at IS NOT NULL').all() as {
-      id: string
-    }[]
-    orders = orderRows.length
     for (const order of orderRows) {
+      const orderItems = db.prepare('SELECT id FROM purchase_items WHERE order_id = ?').all(order.id) as { id: string }[]
+      if (orderItems.some((item) => itemHasReceivingLinks(db, item.id, order.id))) continue
+      orders += 1
       items += db.prepare('DELETE FROM purchase_items WHERE order_id = ?').run(order.id).changes
       db.prepare('DELETE FROM purchase_orders WHERE id = ?').run(order.id)
     }
-    items += db.prepare('DELETE FROM purchase_items WHERE deleted_at IS NOT NULL').run().changes
+    items += db.prepare(
+      `DELETE FROM purchase_items WHERE deleted_at IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM purchase_trackings t WHERE t.order_item_id = purchase_items.id OR t.source_key = 'po:' || purchase_items.order_id || ':' || purchase_items.id)
+       AND NOT EXISTS (SELECT 1 FROM purchase_receipts r WHERE r.order_item_id = purchase_items.id)`
+    ).run().changes
   })
   run()
   return { orders, items }
 }
 
 /** 用资料库标准用量重算草稿行（保留手工行，替换上次自动生成的行） */
-export function replaceDraftItems(orderId: string, items: PurchaseItemInput[], towerQty: number): void {
+export function replaceDraftItems(
+  orderId: string,
+  items: PurchaseItemInput[],
+  towerQty: number,
+  draftQtyByModel?: Record<string, number>
+): void {
   const db = getDb()
   recordChange(orderId, '按资料库生成草稿', () => {
     const now = new Date().toISOString()
@@ -1495,7 +1510,81 @@ export function replaceDraftItems(orderId: string, items: PurchaseItemInput[], t
         now
       })
     }
-    db.prepare('UPDATE purchase_orders SET updated_at = ?, draft_tower_qty = ? WHERE id = ?').run(now, towerQty, orderId)
+    const order = db.prepare('SELECT model, tower_qty, towers_json FROM purchase_orders WHERE id = ?').get(orderId) as
+      { model: string; tower_qty: number; towers_json: string | null } | undefined
+    if (!order) throw new AppError('订单不存在')
+    let towersJson: string | null = null
+    let nextDraftQty = towerQty
+    if (draftQtyByModel) {
+      const towers = parseTowers(order.towers_json, order.model, order.tower_qty).map((tower) => {
+        const generatedQty = draftQtyByModel[tower.model]
+        return generatedQty !== undefined ? { ...tower, draftQty: generatedQty } : tower
+      })
+      towersJson = JSON.stringify(towers)
+      nextDraftQty = towers.reduce((sum, tower) => sum + (tower.draftQty ?? 0), 0)
+    }
+    db.prepare(
+      'UPDATE purchase_orders SET updated_at = ?, draft_tower_qty = ?, towers_json = COALESCE(?, towers_json) WHERE id = ?'
+    ).run(now, nextDraftQty, towersJson, orderId)
+  })
+}
+
+/** 多塔型订单里只替换某一台塔的自动行；其它塔型和手工行都不动 */
+export function replaceTowerDraftItems(
+  orderId: string,
+  towerModel: string,
+  items: PurchaseItemInput[],
+  towerQty: number
+): void {
+  const db = getDb()
+  const row = db.prepare('SELECT * FROM purchase_orders WHERE id = ?').get(orderId) as OrderRow | undefined
+  if (!row || row.deleted_at) throw new AppError('订单不存在')
+  let towers = parseTowers(row.towers_json, row.model, row.tower_qty)
+  if (towers.length > 1 && row.draft_tower_qty !== null && row.draft_tower_qty === row.tower_qty) {
+    towers = towers.map((item) => (item.draftQty === undefined ? { ...item, draftQty: item.qty } : item))
+  }
+  const tower = towers.find((item) => item.model === towerModel)
+  if (!tower) throw new AppError(`订单里没有塔型「${towerModel}」`)
+  recordChange(orderId, `按单台用料重算「${towerModel}」`, () => {
+    const now = new Date().toISOString()
+    db.prepare(
+      `UPDATE purchase_items SET deleted_at = @now
+       WHERE order_id = @orderId AND tower_model = @towerModel AND deleted_at IS NULL
+         AND source_kind IN ('library','ai','history','template')`
+    ).run({ now, orderId, towerModel })
+    for (const item of items) {
+      const unit = sanitizeUnit(item.unit, '件')
+      const qty = Number.isFinite(item.qty ?? Number.NaN) && (item.qty ?? 0) >= 0 ? (item.qty ?? 0) : 0
+      const unitIssue = qtyProblem(unit, qty)
+      db.prepare(
+        `INSERT INTO purchase_items (id, order_id, seq, category, name, spec, unit, qty, source_kind, evidence, conflict, note, material_id, tower_model, created_at)
+         VALUES (@id, @orderId, @seq, @category, @name, @spec, @unit, @qty, @source, @evidence, @conflict, @note, @materialId, @towerModel, @now)`
+      ).run({
+        id: randomUUID(),
+        orderId,
+        seq: nextSeq(orderId),
+        category: item.category,
+        name: item.name,
+        spec: item.spec,
+        unit,
+        qty,
+        source: item.sourceKind ?? 'library',
+        evidence: item.evidence ?? null,
+        conflict: item.conflict ?? unitIssue ?? null,
+        note: item.note ?? null,
+        materialId: item.materialId ?? null,
+        towerModel,
+        now
+      })
+    }
+    const nextTowers = towers.map((item) => (item.model === towerModel ? { ...item, draftQty: towerQty } : item))
+    const nextDraftQty = nextTowers.reduce((sum, item) => sum + (item.draftQty ?? 0), 0)
+    db.prepare('UPDATE purchase_orders SET updated_at = ?, draft_tower_qty = ?, towers_json = ? WHERE id = ?').run(
+      now,
+      nextDraftQty,
+      JSON.stringify(nextTowers),
+      orderId
+    )
   })
 }
 

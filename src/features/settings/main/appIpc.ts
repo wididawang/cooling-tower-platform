@@ -1,17 +1,28 @@
 import { open, readdir, stat } from 'fs/promises'
 import path from 'path'
-import { app, shell } from 'electron'
+import { app, BrowserWindow, dialog, shell } from 'electron'
 import { z } from 'zod'
 import { CHANNELS } from '@shared/channels'
-import type { AppInfo, AppLogTail, BackupInfo, BackupInspect, RestoreStatus } from '@shared/types'
+import type {
+  AppInfo,
+  AppLogTail,
+  BackupFilesRestoreResult,
+  BackupInfo,
+  BackupInspect,
+  RestoreStatus,
+  StorageMigrationSummary
+} from '@shared/types'
 import { backupNow, listBackups } from '@features/settings/main/backupService'
 import {
   cancelRestore,
+  copyBackupFilesToNewDir,
   getRestoreStatus,
   inspectBackup,
   scheduleRestore
 } from '@features/settings/main/restoreService'
-import { closeDb, getDb } from '@main/db'
+import { closeDbGracefully, getDb } from '@main/db'
+import { getActiveStorageProfile } from '@main/storage/storageProfile'
+import { migrateDataLocation } from '@main/storage/storageMigration'
 import { isInside } from '@main/utils/dir'
 import { getSettings } from '@features/settings/main/settingsService'
 import { getBackupDir, getDataDir, getDbPath, getLogDir } from '@main/utils/paths'
@@ -93,13 +104,17 @@ function isTrackedPath(target: string): boolean {
 }
 
 export function registerAppIpc(): void {
-  handle(CHANNELS.app.info, emptySchema, (): AppInfo => {
+  handle(CHANNELS.app.info, emptySchema, async (): Promise<AppInfo> => {
+    const profile = getActiveStorageProfile()
+    const latestBackup = (await listBackups())[0]
     return {
       version: app.getVersion(),
       dbPath: getDbPath(),
       dataDir: getDataDir(),
       backupDir: getBackupDir(),
-      rootDir: getSettings().rootDir
+      rootDir: getSettings().rootDir,
+      storageMode: profile?.mode,
+      lastBackupPath: latestBackup?.file ?? null
     }
   })
 
@@ -115,6 +130,21 @@ export function registerAppIpc(): void {
     (input): Promise<BackupInspect> => inspectBackup(input.file)
   )
 
+  // 资料恢复只往用户新选的目录复制，不碰现有项目目录和 CAD 库
+  handle(
+    CHANNELS.app.restoreFiles,
+    z.object({ file: z.string().trim().min(1, '请选择要恢复的备份').max(400) }),
+    async (input): Promise<BackupFilesRestoreResult | null> => {
+      const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+      const picked = await dialog.showOpenDialog(window, {
+        title: '选择资料恢复目录（会新建“资料恢复-时间”文件夹，不覆盖现有文件）',
+        properties: ['openDirectory', 'createDirectory']
+      })
+      if (picked.canceled || !picked.filePaths[0]) return null
+      return copyBackupFilesToNewDir(input.file, picked.filePaths[0])
+    }
+  )
+
   handle(
     CHANNELS.app.restoreSchedule,
     z.object({
@@ -127,11 +157,36 @@ export function registerAppIpc(): void {
   handle(CHANNELS.app.restoreCancel, emptySchema, (): Promise<void> => cancelRestore())
 
   // 重启让「待恢复」生效。先把库关干净再退出，避免 WAL 里最后的事务丢掉。
-  handle(CHANNELS.app.relaunch, emptySchema, (): void => {
+  handle(CHANNELS.app.relaunch, emptySchema, async (): Promise<void> => {
     logger.info('用户请求重启应用')
-    closeDb()
+    await closeDbGracefully(5000)
     app.relaunch()
     setTimeout(() => app.exit(0), 300)
+  })
+
+  // 显式迁移数据存储位置：主进程选目标文件夹 -> staging 复制校验 -> 原子写引导配置 -> 需重启生效
+  handle(CHANNELS.app.migrateStorage, emptySchema, async (): Promise<StorageMigrationSummary | null> => {
+    const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const options = {
+      title: '选择新的数据存放文件夹（程序会在其中新建 data / backups / temp 子目录）',
+      properties: ['openDirectory', 'createDirectory'] as ('openDirectory' | 'createDirectory')[]
+    }
+    const picked = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options)
+    if (picked.canceled || !picked.filePaths[0]) return null
+    const previous = getActiveStorageProfile()
+    const oldDbPath = previous?.dbPath ?? getDbPath()
+    const result = await migrateDataLocation(picked.filePaths[0])
+    logger.info(`数据位置迁移完成：${oldDbPath} → ${result.newProfile.dbPath}（重启后生效）`)
+    return {
+      oldDbPath,
+      newDbPath: result.newProfile.dbPath,
+      newDataDir: result.newProfile.dataDir,
+      newBackupDir: result.newProfile.backupDir,
+      copiedProjects: result.copiedProjects,
+      copiedCadFiles: result.copiedCadFiles,
+      schemaVersion: result.schemaVersion,
+      rowCounts: result.rowCounts
+    }
   })
 
   handle(

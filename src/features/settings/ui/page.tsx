@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { THEME_LABELS, applyAppearance, getStoredMotionOff, getStoredTheme, type ThemeMode } from '@renderer/utils/theme'
 import type {
   AiSettings,
   AppInfo,
@@ -6,10 +7,28 @@ import type {
   BackupInfo,
   BackupInspect,
   RestoreStatus,
-  Settings as SettingsData
+  Settings as SettingsData,
+  StorageMigrationSummary
 } from '@shared/types'
 import { toastError, toastSuccess } from '@renderer/store/toastStore'
 import { formatBytes, formatDateTime } from '@renderer/utils/format'
+import { PageTemplate } from '@renderer/components/ui'
+
+const SETTINGS_ROOT_TARGET = {
+  path: '/settings',
+  anchorId: 'settings-root-dir',
+  label: '设置 · 项目资料根目录'
+}
+const SETTINGS_LIBRARY_TARGET = {
+  path: '/settings',
+  anchorId: 'settings-library-root',
+  label: '设置 · 资料库来源目录'
+}
+const SETTINGS_MATERIAL_TARGET = {
+  path: '/settings',
+  anchorId: 'settings-material-dir',
+  label: '设置 · 单台用料 Excel 目录'
+}
 
 /** 设置页每张卡的收起状态，关程序再打开也保持 */
 const FOLDED_KEY = 'cooling.settings.foldedCards'
@@ -33,6 +52,7 @@ function FoldCard({
   actions,
   folded,
   onToggle,
+  anchorId,
   children
 }: {
   title: string
@@ -41,15 +61,17 @@ function FoldCard({
   actions?: ReactNode
   folded: boolean
   onToggle: () => void
+  anchorId?: string
   children: ReactNode
 }): JSX.Element {
   return (
-    <div className="card px-4 py-3">
+    <div className="tech-panel px-4 py-3" data-issue-anchor={anchorId}>
       <div
         role="button"
         tabIndex={0}
+        aria-expanded={!folded}
         title={folded ? '点一下展开这张卡' : '点一下收起这张卡'}
-        className="-mx-1 flex cursor-pointer items-center gap-2 rounded px-1 py-0.5 hover:bg-slate-50"
+        className="-mx-1 flex cursor-pointer items-center gap-2 rounded-ctl px-1.5 py-1 transition-colors hover:bg-brand/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
         onClick={(event) => {
           // 标题行上的按钮各管各的，点它们不折叠
           if ((event.target as HTMLElement).closest('button')) return
@@ -62,9 +84,9 @@ function FoldCard({
           onToggle()
         }}
       >
-        <span className="shrink-0 text-[11px] text-slate-400">{folded ? '▸' : '▾'}</span>
-        <span className="shrink-0 text-[13px] font-medium text-slate-700">{title}</span>
-        {hint ? <span className="min-w-0 truncate text-[12px] text-slate-400">{hint}</span> : null}
+        <span className="shrink-0 text-[11px] text-tertiary">{folded ? '▸' : '▾'}</span>
+        <span className="shrink-0 text-[13px] font-medium text-primary">{title}</span>
+        {hint ? <span className="min-w-0 truncate text-[12px] text-tertiary">{hint}</span> : null}
         {extra}
         {actions ? <span className="ml-auto flex shrink-0 items-center gap-2">{actions}</span> : null}
       </div>
@@ -84,9 +106,9 @@ function isPreRestoreBackup(file: string): boolean {
 
 function InfoRow({ label, value }: { label: string; value: string }): JSX.Element {
   return (
-    <div className="flex gap-3 border-b border-[#eef0f3] py-2 last:border-b-0">
-      <span className="w-[110px] shrink-0 text-[12px] text-slate-500">{label}</span>
-      <span className="min-w-0 flex-1 break-all font-mono text-[12px] text-slate-700">{value}</span>
+    <div className="flex gap-3 border-b border-line py-2 last:border-b-0">
+      <span className="w-[110px] shrink-0 text-[12px] text-secondary">{label}</span>
+      <span className="min-w-0 flex-1 break-all font-mono text-[12px] text-primary">{value}</span>
     </div>
   )
 }
@@ -105,6 +127,8 @@ export default function Settings(): JSX.Element {
   const [backups, setBackups] = useState<BackupInfo[]>([])
   const [pendingRestore, setPendingRestore] = useState<RestoreStatus | null>(null)
   const [backingUp, setBackingUp] = useState(false)
+  const [migrating, setMigrating] = useState(false)
+  const [migrationSummary, setMigrationSummary] = useState<StorageMigrationSummary | null>(null)
   const [confirmingFile, setConfirmingFile] = useState<string | null>(null)
   const [inspecting, setInspecting] = useState<BackupInspect | null>(null)
   const [confirmingRelaunch, setConfirmingRelaunch] = useState(false)
@@ -120,6 +144,8 @@ export default function Settings(): JSX.Element {
   const [aiBusy, setAiBusy] = useState(false)
   const [aiTesting, setAiTesting] = useState(false)
   const [folded, setFolded] = useState<Set<string>>(() => readFolded())
+  const [theme, setTheme] = useState<ThemeMode>(() => getStoredTheme())
+  const [motionOff, setMotionOff] = useState(() => getStoredMotionOff())
 
   useEffect(() => {
     try {
@@ -198,8 +224,30 @@ export default function Settings(): JSX.Element {
       toastError(result.error)
       return
     }
-    toastSuccess('备份完成')
+    const fileCount = result.data.fileCount ?? 0
+    toastSuccess(`备份完成：数据库 + ${fileCount} 个资料文件`)
+    if (result.data.fileWarning) {
+      toastError(`数据库已备份，但项目资料没有全部复制：${result.data.fileWarning}`)
+    }
     await refreshBackups()
+  }
+
+  const migrateStorage = async (): Promise<void> => {
+    setMigrating(true)
+    try {
+      const result = await window.api.app.migrateStorage()
+      if (!result.ok) {
+        toastError(result.error)
+        return
+      }
+      if (!result.data) return
+      setMigrationSummary(result.data)
+      toastSuccess('数据位置迁移完成（已复制并校验），重启程序后生效')
+      await refresh()
+      await refreshBackups()
+    } finally {
+      setMigrating(false)
+    }
   }
 
   /** 点「恢复」先看这份备份里到底有多少数据，避免把空库备份当成回滚点 */
@@ -213,6 +261,21 @@ export default function Settings(): JSX.Element {
     }
     setInspecting(result.data)
     setConfirmingFile(item.file)
+  }
+
+  /** 备份里的资料只复制到新目录，不和数据库恢复混在一起 */
+  const copyBackupFiles = async (item: BackupInfo): Promise<void> => {
+    setRestoreBusy(true)
+    const result = await window.api.app.restoreFiles(item.file)
+    setRestoreBusy(false)
+    if (!result.ok) {
+      toastError(result.error)
+      return
+    }
+    if (!result.data) return
+    toastSuccess(`资料已复制到 ${result.data.dir}（${result.data.copied} 个文件），没有覆盖现有文件`)
+    const opened = await window.api.app.openPath(result.data.dir)
+    if (!opened.ok) toastError(opened.error)
   }
 
   const scheduleRestoreTo = async (item: BackupInfo): Promise<void> => {
@@ -253,7 +316,7 @@ export default function Settings(): JSX.Element {
     const picked = await window.api.settings.pickRootDir()
     if (!picked.ok) {
       setPicking(false)
-      toastError(picked.error)
+      toastError(picked.error, SETTINGS_ROOT_TARGET)
       return
     }
     if (!picked.data) {
@@ -263,7 +326,7 @@ export default function Settings(): JSX.Element {
     const saved = await window.api.settings.set({ rootDir: picked.data })
     setPicking(false)
     if (!saved.ok) {
-      toastError(saved.error)
+      toastError(saved.error, SETTINGS_ROOT_TARGET)
       return
     }
     setSettings(saved.data)
@@ -276,7 +339,7 @@ export default function Settings(): JSX.Element {
     const picked = await window.api.settings.pickLibraryRoot()
     if (!picked.ok) {
       setPickingLibrary(false)
-      toastError(picked.error)
+      toastError(picked.error, SETTINGS_LIBRARY_TARGET)
       return
     }
     if (!picked.data) {
@@ -286,7 +349,7 @@ export default function Settings(): JSX.Element {
     const saved = await window.api.settings.set({ libraryRoot: picked.data })
     setPickingLibrary(false)
     if (!saved.ok) {
-      toastError(saved.error)
+      toastError(saved.error, SETTINGS_LIBRARY_TARGET)
       return
     }
     setSettings(saved.data)
@@ -298,7 +361,7 @@ export default function Settings(): JSX.Element {
     const picked = await window.api.settings.pickMaterialDir()
     if (!picked.ok) {
       setPickingMaterial(false)
-      toastError(picked.error)
+      toastError(picked.error, SETTINGS_MATERIAL_TARGET)
       return
     }
     if (!picked.data) {
@@ -308,7 +371,7 @@ export default function Settings(): JSX.Element {
     const saved = await window.api.settings.set({ materialExportDir: picked.data })
     setPickingMaterial(false)
     if (!saved.ok) {
-      toastError(saved.error)
+      toastError(saved.error, SETTINGS_MATERIAL_TARGET)
       return
     }
     setSettings(saved.data)
@@ -465,16 +528,22 @@ export default function Settings(): JSX.Element {
   }
 
   return (
-    <div className="flex max-w-[920px] flex-col gap-4">
-      <h1 className="page-title">设置</h1>
+    <PageTemplate
+      variant="workflow"
+      eyebrow="SETTINGS & DATA SAFETY"
+      title="设置"
+      description="资料目录、备份恢复、在线识别与外观动效统一在本页维护；所有设置只保存在本机。"
+      contentClassName="max-w-[1080px]"
+    >
 
       <FoldCard
         title="项目资料根目录"
         hint="新建项目时在这里建编号目录"
         folded={folded.has('rootDir')}
         onToggle={() => toggleFold('rootDir')}
+        anchorId="settings-root-dir"
       >
-        <div className="mb-2 break-all rounded border border-line bg-[#f9fafb] px-3 py-2 font-mono text-[12px] text-slate-700">
+        <div className="mb-2 break-all rounded border border-line bg-app-elevated px-3 py-2 font-mono text-[12px] text-slate-700">
           {settings?.rootDir ?? '—'}
         </div>
         <div className="flex items-center gap-3">
@@ -492,8 +561,9 @@ export default function Settings(): JSX.Element {
         hint={`${settings?.libraryRoots?.length ?? 0} 个目录，多个可在资料库页添加`}
         folded={folded.has('libraryRoot')}
         onToggle={() => toggleFold('libraryRoot')}
+        anchorId="settings-library-root"
       >
-        <div className="mb-2 space-y-1 rounded border border-line bg-[#f9fafb] px-3 py-2 font-mono text-[12px] text-slate-700">
+        <div className="mb-2 space-y-1 rounded border border-line bg-app-elevated px-3 py-2 font-mono text-[12px] text-slate-700">
           {(settings?.libraryRoots ?? []).map((root) => (
             <div key={root} className="break-all">
               {root}
@@ -516,8 +586,9 @@ export default function Settings(): JSX.Element {
         hint="每个塔型一个 Excel"
         folded={folded.has('materialDir')}
         onToggle={() => toggleFold('materialDir')}
+        anchorId="settings-material-dir"
       >
-        <div className="mb-2 break-all rounded border border-line bg-[#f9fafb] px-3 py-2 font-mono text-[12px] text-slate-700">
+        <div className="mb-2 break-all rounded border border-line bg-app-elevated px-3 py-2 font-mono text-[12px] text-slate-700">
           {settings?.materialExportDir ?? '—'}
         </div>
         <div className="flex items-center gap-3">
@@ -536,7 +607,7 @@ export default function Settings(): JSX.Element {
         folded={folded.has('purchaseDir')}
         onToggle={() => toggleFold('purchaseDir')}
       >
-        <div className="mb-2 break-all rounded border border-line bg-[#f9fafb] px-3 py-2 font-mono text-[12px] text-slate-700">
+        <div className="mb-2 break-all rounded border border-line bg-app-elevated px-3 py-2 font-mono text-[12px] text-slate-700">
           {settings?.purchaseExportDir ?? '—'}
         </div>
         <div className="flex items-center gap-3">
@@ -555,7 +626,7 @@ export default function Settings(): JSX.Element {
         folded={folded.has('inventoryDir')}
         onToggle={() => toggleFold('inventoryDir')}
       >
-        <div className="mb-2 break-all rounded border border-line bg-[#f9fafb] px-3 py-2 font-mono text-[12px] text-slate-700">
+        <div className="mb-2 break-all rounded border border-line bg-app-elevated px-3 py-2 font-mono text-[12px] text-slate-700">
           {settings?.inventoryExportDir ?? '—'}
         </div>
         <div className="flex items-center gap-3">
@@ -574,7 +645,7 @@ export default function Settings(): JSX.Element {
         folded={folded.has('cadDir')}
         onToggle={() => toggleFold('cadDir')}
       >
-        <div className="mb-2 break-all rounded border border-line bg-[#f9fafb] px-3 py-2 font-mono text-[12px] text-slate-700">
+        <div className="mb-2 break-all rounded border border-line bg-app-elevated px-3 py-2 font-mono text-[12px] text-slate-700">
           {settings?.cadLibraryDir ?? '—'}
         </div>
         <div className="flex items-center gap-3">
@@ -588,7 +659,7 @@ export default function Settings(): JSX.Element {
           </button>
           <span className="text-[12px] text-slate-400">
             在「冷却塔项目文件 → CAD 图纸」里拖入或添加的 dwg/dxf，会先复制到这个图纸库，再把副本登记到塔型卡；原文件不动。
-            默认 G:\LC\AI产出\CAD图纸库。
+            默认放在数据目录下的「CAD图纸库」。
           </span>
         </div>
       </FoldCard>
@@ -676,11 +747,12 @@ export default function Settings(): JSX.Element {
 
       <FoldCard
         title="备份与恢复"
-        hint="备份只含数据库，不含项目图纸和附件"
+        hint="每个备份含数据库 + 项目资料/CAD 文件；资料备份单独保留 7 份"
         extra={
           backups.length > 0 ? (
             <span className="shrink-0 text-[12px] text-slate-500">
-              共 {backups.length} 份 · 占用 {formatBytes(backups.reduce((sum, item) => sum + item.sizeBytes, 0))}
+              共 {backups.length} 份 · 占用{' '}
+              {formatBytes(backups.reduce((sum, item) => sum + item.sizeBytes + (item.fileBytes ?? 0), 0))}
             </span>
           ) : null
         }
@@ -702,7 +774,9 @@ export default function Settings(): JSX.Element {
             value={keepInput}
             onChange={(event) => setKeepInput(event.target.value)}
           />
-          <span className="text-[12px] text-slate-400">每天首次启动自动备份一次，超出份数按时间从旧到新清理。</span>
+          <span className="text-[12px] text-slate-400">
+            每天首次启动或每 6 小时检查一次，当天已有完整备份就跳过；超出份数按时间从旧到新清理。
+          </span>
           <button
             type="button"
             className="btn-primary ml-auto"
@@ -720,6 +794,9 @@ export default function Settings(): JSX.Element {
               备份时间 {formatDateTime(pendingRestore.createdAt || pendingRestore.requestedAt)}，当前数据还没有被改动。
               点「立即重启」后，程序会先把当前数据另存一份（pre-restore），再用这份备份替换。
               <span className="font-medium">重启前这段时间里的改动不会进这个备份，重启后会被覆盖。</span>
+            </div>
+            <div className="mt-1 leading-5 text-amber-700">
+              这里只恢复数据库；项目资料/CAD 文件不会自动覆盖，需要时在备份列表点「资料复制到新目录」。
             </div>
             <div className="mt-2 flex items-center gap-2">
               {confirmingRelaunch ? (
@@ -776,12 +853,22 @@ export default function Settings(): JSX.Element {
             backups.map((item) => {
               const preview = inspecting && inspecting.file === item.file ? inspecting.summary : null
               const nearlyEmpty = preview
-                ? preview.cards === 0 && preview.materials === 0 && preview.orders === 0
+                ? preview.cards === 0 && preview.materials === 0 && preview.orders === 0 && preview.files === 0
                 : false
               return (
                 <div key={item.file} className="flex items-center gap-3 border-b border-[#eef0f3] py-2 last:border-b-0">
                   <span className="font-mono text-[12px] text-slate-700">{formatDateTime(item.createdAt)}</span>
-                  <span className="text-[12px] text-slate-500">{formatBytes(item.sizeBytes)}</span>
+                  <span className="text-[12px] text-slate-500">
+                    {formatBytes(item.sizeBytes + (item.fileBytes ?? 0))}
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    {item.includesFiles
+                      ? `${item.fileCount ?? 0} 个资料文件`
+                      : item.fileCount !== undefined
+                        ? `资料 ${item.fileCount} 个（未完整）`
+                        : '仅数据库'}
+                    {item.manifestVersion === 2 ? ' · 清单 v2' : ' · 旧版清单'}
+                  </span>
                   {item.sizeBytes < 1024 * 1024 && (
                     <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-700">体积很小</span>
                   )}
@@ -794,9 +881,14 @@ export default function Settings(): JSX.Element {
                     {confirmingFile === item.file ? (
                       <>
                         <span className="text-[12px] text-rose-600">
-                          恢复会用这份备份覆盖当前数据
+                          恢复会用这份备份的数据库覆盖当前数据（项目资料不会自动覆盖）
                           {preview
-                            ? `（里面是 ${preview.cards} 个塔型 / ${preview.materials} 条物料 / ${preview.orders} 张采购单）`
+                            ? `；里面是 ${preview.cards} 个塔型 / ${preview.materials} 条物料 / ${preview.orders} 张采购单 / ${preview.files} 个资料文件`
+                            : ''}
+                          {inspecting
+                            ? inspecting.hashVerified
+                              ? '；数据库 SHA-256 校验通过'
+                              : '；旧备份未做 hash 校验（旧版清单兼容）'
                             : ''}
                           ，确定？
                         </span>
@@ -805,6 +897,16 @@ export default function Settings(): JSX.Element {
                             这份备份几乎是空的，恢复后数据会大幅减少
                           </span>
                         )}
+                        {preview && preview.files > 0 ? (
+                          <button
+                            type="button"
+                            className="btn"
+                            disabled={restoreBusy}
+                            onClick={() => void copyBackupFiles(item)}
+                          >
+                            资料复制到新目录
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           className="btn-primary"
@@ -844,6 +946,58 @@ export default function Settings(): JSX.Element {
       </FoldCard>
 
       <FoldCard
+        title="外观与动效"
+        hint="深色科技 / 浅色办公 / 高对比度，以及关闭界面动效"
+        folded={folded.has('appearance')}
+        onToggle={() => toggleFold('appearance')}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="w-20 text-[12px] text-slate-500">界面主题</span>
+          {(Object.keys(THEME_LABELS) as ThemeMode[]).map((key) => (
+            <button
+              key={key}
+              type="button"
+              className={theme === key ? 'btn-primary h-8 px-3 text-[12px]' : 'btn h-8 px-3 text-[12px]'}
+              onClick={() => {
+                setTheme(key)
+                applyAppearance(key, motionOff)
+              }}
+            >
+              {THEME_LABELS[key]}
+            </button>
+          ))}
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+          <span className="w-20 text-[12px] text-secondary">减少动态效果</span>
+          <button
+            type="button"
+            aria-pressed={!motionOff}
+            className={motionOff ? 'btn h-8 px-3 text-[12px]' : 'btn-primary h-8 px-3 text-[12px]'}
+            onClick={() => {
+              setMotionOff(false)
+              applyAppearance(theme, false)
+            }}
+          >
+            恢复正常动效
+          </button>
+          <button
+            type="button"
+            aria-pressed={motionOff}
+            className={motionOff ? 'btn-primary h-8 px-3 text-[12px]' : 'btn h-8 px-3 text-[12px]'}
+            onClick={() => {
+              setMotionOff(true)
+              applyAppearance(theme, true)
+            }}
+          >
+            减少动态效果
+          </button>
+          <span className="text-[11px] leading-5 text-tertiary">
+            系统启用“减少动态效果”时自动不播放非必要动画；这里的选择只保存在本机。
+          </span>
+        </div>
+      </FoldCard>
+
+      <FoldCard
         title="运行日志"
         hint="打不开文件、导出失败、识别报错都记在这里"
         actions={
@@ -862,7 +1016,7 @@ export default function Settings(): JSX.Element {
         <div className="mb-1 text-[12px] text-slate-500">
           {logTail && logTail.lines.length > 0 ? `${logTail.file} · 最近 ${logTail.lines.length} 行` : '还没有日志'}
         </div>
-        <pre className="max-h-[280px] overflow-auto whitespace-pre-wrap rounded border border-line bg-[#f9fafb] px-3 py-2 font-mono text-[11px] leading-5 text-slate-700">
+        <pre className="max-h-[280px] overflow-auto whitespace-pre-wrap rounded border border-line bg-app-elevated px-3 py-2 font-mono text-[11px] leading-5 text-slate-700">
           {logTail && logTail.lines.length > 0 ? logTail.lines.join('\n') : '暂无日志'}
         </pre>
       </FoldCard>
@@ -878,10 +1032,51 @@ export default function Settings(): JSX.Element {
         onToggle={() => toggleFold('about')}
       >
         <InfoRow label="平台版本" value={info ? `v${info.version}` : '—'} />
+        <InfoRow
+          label="存储模式"
+          value={
+            info?.storageMode === 'legacy'
+              ? '旧版数据目录（G:/LC 旧位置）'
+              : info?.storageMode === 'portable'
+                ? '便携数据目录（AppData）'
+                : info?.storageMode === 'custom'
+                  ? '自定义数据目录'
+                  : '—'
+          }
+        />
         <InfoRow label="数据目录" value={info?.dataDir ?? '—'} />
         <InfoRow label="数据库文件" value={info?.dbPath ?? '—'} />
         <InfoRow label="备份目录" value={info?.backupDir ?? '—'} />
+        <InfoRow label="最近备份" value={info?.lastBackupPath ?? '还没有备份'} />
+
+        <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+          <button type="button" className="btn" disabled={migrating} onClick={() => void migrateStorage()}>
+            {migrating ? '迁移中（复制并校验）…' : '迁移数据位置…'}
+          </button>
+          <span className="text-[11px] leading-5 text-slate-400">
+            选择新文件夹后，程序会在线备份数据库到 staging 并逐项校验（完整性、结构版本、关键表行数、项目资料/CAD
+            文件数量），全部通过才切换；失败不改动当前数据。迁移完成后需重启生效。
+          </span>
+        </div>
+        {migrationSummary ? (
+          <div className="mt-2 rounded border border-emerald-300 bg-emerald-50 px-3 py-2 text-[12px] leading-5 text-emerald-900">
+            <div className="font-medium">数据已迁移到新位置，重启程序后生效</div>
+            <div className="mono mt-1 break-all text-[11px]">新数据库：{migrationSummary.newDbPath}</div>
+            <div className="mt-1">
+              已校验：结构 v{migrationSummary.schemaVersion}｜项目 {migrationSummary.rowCounts.projects}｜采购单{' '}
+              {migrationSummary.rowCounts.purchaseOrders}｜资料索引 {migrationSummary.rowCounts.libraryFiles}｜产品{' '}
+              {migrationSummary.rowCounts.coolingProducts}｜项目资料 {migrationSummary.copiedProjects} 个文件｜CAD{' '}
+              {migrationSummary.copiedCadFiles} 个文件
+            </div>
+            <div className="mt-2 flex gap-2">
+              <button type="button" className="btn-primary h-7" onClick={() => void relaunchNow()}>
+                立即重启生效
+              </button>
+              <span className="self-center text-[11px] text-emerald-700">未重启前当前程序仍使用旧数据库</span>
+            </div>
+          </div>
+        ) : null}
       </FoldCard>
-    </div>
+    </PageTemplate>
   )
 }

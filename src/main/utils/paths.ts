@@ -1,27 +1,79 @@
-import { app } from 'electron'
 import path from 'path'
+import {
+  appDataRoamingDir,
+  getActiveStorageProfile,
+  StorageUnavailableError
+} from '@main/storage/storageProfile'
+import type { StorageProfile } from '@main/storage/storageProfile'
 
-/** 程序数据总目录：%APPDATA%\CoolingPlatform */
-function getAppDataRoot(): string {
-  return app.getPath('userData')
+/**
+ * 统一路径出口（TASK-01）。
+ * 所有业务路径都从进程内唯一 StorageProfile 读取；初始化后不再动态探测/切换目录。
+ */
+
+export function getPortableRoot(): string {
+  return path.join(appDataRoamingDir(), 'KeldeCoolingPlatform')
 }
 
-/** 数据库目录 */
-export function getDataDir(): string {
-  return path.join(getAppDataRoot(), 'data')
+export function isPortableMode(): boolean {
+  return getActiveStorageProfile()?.mode === 'portable'
 }
 
-/** 数据库文件 app.db（WAL 模式，同目录还会有 -wal / -shm） */
-export function getDbPath(): string {
-  return path.join(getDataDir(), 'app.db')
+function requireProfile(): StorageProfile {
+  const profile = getActiveStorageProfile()
+  if (!profile) {
+    throw new StorageUnavailableError('数据存储位置尚未初始化，程序不能继续访问数据目录')
+  }
+  return profile
 }
 
-/** 备份目录 */
-export function getBackupDir(): string {
-  return path.join(getAppDataRoot(), 'backups')
-}
-
-/** 日志目录 */
+/** 日志目录：极端早期（profile 尚未初始化）暂存引导配置目录，初始化后固定到数据目录 */
 export function getLogDir(): string {
-  return path.join(getAppDataRoot(), 'logs')
+  const profile = getActiveStorageProfile()
+  if (!profile) return path.join(appDataRoamingDir(), 'KeldeCoolingPlatform', 'bootstrap-logs')
+  return path.join(profile.dataDir, 'logs')
+}
+
+export function getDataDir(): string {
+  return requireProfile().dataDir
+}
+
+export function getDbPath(): string {
+  return requireProfile().dbPath
+}
+
+export function getDbDir(): string {
+  return path.dirname(requireProfile().dbPath)
+}
+
+export function getBackupDir(): string {
+  return requireProfile().backupDir
+}
+
+export function getTempDir(): string {
+  return requireProfile().tempDir
+}
+
+export function getDefaultRootDir(): string {
+  return requireProfile().defaultRootDir
+}
+
+export function getDefaultLibraryRoot(): string {
+  return requireProfile().defaultLibraryRoot
+}
+
+export function getDefaultPurchaseDir(): string {
+  return requireProfile().defaultPurchaseDir
+}
+
+export function getDefaultInventoryDir(): string {
+  return requireProfile().defaultInventoryDir
+}
+
+export function getDefaultCadDir(): string {
+  return requireProfile().defaultCadDir
+}
+
+export function getStorageMode(): StorageProfile['mode'] | 'uninitialized' {
+  return getActiveStorageProfile()?.mode ?? 'uninitialized'
 }

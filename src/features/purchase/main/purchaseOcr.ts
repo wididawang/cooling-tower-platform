@@ -1,7 +1,7 @@
 import { spawn } from 'child_process'
 import { mkdir, readFile, rm, writeFile } from 'fs/promises'
-import os from 'os'
 import path from 'path'
+import { getTempDir } from '@main/utils/paths'
 
 /**
  * 调 Windows 自带 OCR（Windows.Media.Ocr）读扫描件/照片。
@@ -67,11 +67,17 @@ const OCR_SCRIPT = [
 
 let scriptReady: Promise<string> | null = null
 
+/** Windows PowerShell 5.1 才有 WinRT 投影；PATH 里不一定有 powershell.exe，直接走绝对路径 */
+function powershellExe(): string {
+  const root = process.env.SystemRoot ?? 'C:\\Windows'
+  return path.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+}
+
 /** 脚本落到临时目录，一次进程只写一次 */
 function ensureScript(): Promise<string> {
   if (!scriptReady) {
     scriptReady = (async () => {
-      const dir = path.join(os.tmpdir(), 'cooling-ocr')
+      const dir = path.join(getTempDir(), 'cooling-ocr')
       await mkdir(dir, { recursive: true })
       const file = path.join(dir, 'ocr.ps1')
       await writeFile(file, OCR_SCRIPT, 'utf8')
@@ -98,11 +104,11 @@ export async function ocrImage(file: string, scale: number, timeoutMs = 20000): 
   } catch {
     return null
   }
-  const out = path.join(os.tmpdir(), 'cooling-ocr', `out-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.txt`)
+  const out = path.join(getTempDir(), 'cooling-ocr', `out-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.txt`)
 
   const ok = await new Promise<boolean>((resolve) => {
     const child = spawn(
-      'powershell.exe',
+      powershellExe(),
       ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Path', file, '-Out', out, '-Scale', String(scale)],
       { windowsHide: true }
     )

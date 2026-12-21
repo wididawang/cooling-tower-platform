@@ -1,24 +1,267 @@
+import { existsSync, mkdirSync, readFileSync } from 'fs'
+import { spawnSync } from 'child_process'
 import path from 'path'
 import { app, BrowserWindow, dialog, Menu, session } from 'electron'
-import { closeDb, initDb } from '@main/db'
+import { closeDb, closeDbGracefully, initDb } from '@main/db'
 import { registerAllIpc } from '@main/ipc/registerIpc'
 import { ensureDailyBackup } from '@features/settings/main/backupService'
-import { applyPendingRestore } from '@features/settings/main/restoreService'
+import { applyPendingRestore, RestoreApplyError } from '@features/settings/main/restoreService'
 import { logger } from '@main/utils/logger'
 import { AppError } from '@main/utils/result'
 import { createMainWindow, focusMainWindow } from '@main/window'
+import {
+  customProfile,
+  describeCandidate,
+  initializeStorageProfile,
+  legacyProfile,
+  persistChosenProfile,
+  portableProfile,
+  profileBlockReason,
+  resolveStorageProfile
+} from '@main/storage/storageProfile'
+import type {
+  StorageCandidate,
+  StorageProfile,
+  StorageResolveResult
+} from '@main/storage/storageProfile'
+import { inspectDbFile } from '@main/storage/storageInspect'
+import { enterFatalMode, recordUnhandledRejection } from '@main/utils/fatalState'
+import {
+  getBackupDir,
+  getDataDir,
+  getDbDir,
+  getDefaultCadDir,
+  getDefaultInventoryDir,
+  getDefaultLibraryRoot,
+  getDefaultPurchaseDir,
+  getDefaultRootDir,
+  getPortableRoot,
+  getTempDir,
+  isPortableMode
+} from '@main/utils/paths'
 
-// 先定数据目录再碰 app 的任何路径 API，保证 db/备份/日志都落在同一个根下
+/**
+ * 完整部署包模式：新电脑没有 G 盘时，把 G: 映射到部署包里的资料盘。
+ * 资料盘里保留原来的 lc 目录结构，软件的所有 G 盘路径都能直接命中。
+ */
+function ensureDataDrive(): void {
+  if (process.platform !== 'win32' || existsSync('G:\\')) return
+  const config = path.join(getPortableRoot(), 'data-root.txt')
+  try {
+    if (!existsSync(config)) return
+    const dataRoot = readFileSync(config, 'utf8').trim()
+    if (!dataRoot || !existsSync(path.join(dataRoot, 'lc'))) {
+      logger.warn(`资料盘配置无效：${dataRoot || '空'}`)
+      return
+    }
+    const result = spawnSync('subst', ['G:', dataRoot], { windowsHide: true })
+    if (result.status === 0) logger.info(`已将 G: 映射到资料盘：${dataRoot}`)
+    else logger.warn(`映射 G: 失败：${result.stderr?.toString() ?? result.error?.message ?? ''}`)
+  } catch (error) {
+    logger.warn('读取资料盘配置失败', error)
+  }
+}
+
 app.setName('CoolingPlatform')
-app.setPath('userData', path.join(app.getPath('appData'), 'CoolingPlatform'))
 app.setAppUserModelId('com.kelde.coolingplatform')
 
-// 全局兜底：主进程里任何没接住的异常都不许把进程带走，至少写进日志
+/**
+ * 把进程内唯一 StorageProfile 落实到目录创建、TEMP 与 Electron userData 路径。
+ * 每次进程只调用一次，之后所有路径 getter 都返回同一组路径。
+ */
+function configureRuntimePaths(): void {
+  const dataDir = getDataDir()
+  const tempDir = getTempDir()
+  for (const dir of [dataDir, getDbDir(), getBackupDir(), tempDir]) {
+    mkdirSync(dir, { recursive: true })
+  }
+  if (isPortableMode()) {
+    for (const dir of [
+      getDefaultRootDir(),
+      getDefaultLibraryRoot(),
+      getDefaultPurchaseDir(),
+      getDefaultInventoryDir(),
+      getDefaultCadDir()
+    ]) {
+      mkdirSync(dir, { recursive: true })
+    }
+  }
+  process.env.TEMP = tempDir
+  process.env.TMP = tempDir
+  app.commandLine.appendSwitch('user-data-dir', dataDir)
+  app.setPath('userData', dataDir)
+  app.setPath('sessionData', path.join(dataDir, 'session'))
+  app.setPath('temp', tempDir)
+  app.setPath('logs', path.join(dataDir, 'logs'))
+  app.setPath('crashDumps', path.join(dataDir, 'crash-dumps'))
+}
+
+ensureDataDrive()
+
+// 冒烟构建才读取引导配置目录覆盖；正式构建 __KELDE_SMOKE__ 为 false，编译期消除，环境变量不会生效
+const bootstrapDirOverride = __KELDE_SMOKE__ ? process.env.KELDE_BOOTSTRAP_DIR : undefined
+let storageResult: StorageResolveResult = resolveStorageProfile({ inspectDb: inspectDbFile, bootstrapDirOverride })
+let storageInitialized = false
+
+if (storageResult.status === 'ready') {
+  initializeStorageProfile(storageResult.profile)
+  configureRuntimePaths()
+  storageInitialized = true
+}
+
+/** 首次启动/新电脑：引导用户明确选择唯一数据位置；取消返回 null 并退出 */
+async function promptFirstRun(): Promise<StorageProfile | null> {
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const legacyAvailable = existsSync('G:\\')
+    const buttons: string[] = []
+    const actions: ('legacy' | 'portable' | 'custom' | 'exit')[] = []
+    if (legacyAvailable) {
+      buttons.push('使用 G 盘默认位置')
+      actions.push('legacy')
+    }
+    buttons.push('使用本机 AppData 位置')
+    actions.push('portable')
+    buttons.push('选择其他文件夹…')
+    actions.push('custom')
+    buttons.push('退出')
+    actions.push('exit')
+    const cancelId = buttons.length - 1
+    const choice = dialog.showMessageBoxSync({
+      type: 'question',
+      title: '首次使用：选择数据存放位置',
+      message: '请选择本平台保存数据库与备份的唯一位置（选择会记住，后续不会自动切换）',
+      detail:
+        'G 盘默认位置适合与旧版资料放在一起；本机 AppData 适合单机使用；\n' +
+        '也可以选择其他磁盘上的文件夹。数据库、备份、临时文件会分目录存放。',
+      buttons,
+      defaultId: legacyAvailable ? 0 : 1,
+      cancelId,
+      noLink: true
+    })
+    const action = actions[choice] ?? 'exit'
+    if (action === 'exit') return null
+    let profile: StorageProfile
+    if (action === 'legacy') {
+      profile = legacyProfile()
+    } else if (action === 'portable') {
+      profile = portableProfile()
+    } else {
+      const picked = dialog.showOpenDialogSync({
+        title: '选择数据存放文件夹',
+        properties: ['openDirectory', 'createDirectory']
+      })
+      const dir = Array.isArray(picked) && picked.length > 0 ? picked[0] : null
+      if (!dir) continue
+      profile = customProfile(dir)
+    }
+    const reason = profileBlockReason(profile)
+    if (reason) {
+      dialog.showErrorBox('该位置不可用', reason)
+      continue
+    }
+    return persistChosenProfile(profile, undefined, bootstrapDirOverride)
+  }
+  return null
+}
+
+/** 双库并存：展示两份库的路径/大小/更新时间/schema/关键表记录数，必须用户明确选择一个 */
+function promptDualChoice(candidates: StorageCandidate[], message: string): StorageProfile | null {
+  const legacy = candidates.find((item) => item.mode === 'legacy')
+  const portable = candidates.find((item) => item.mode === 'portable')
+  const buttons = ['使用旧版 G 盘目录', '使用本机 AppData 目录', '退出']
+  const detail = candidates.map((item) => `· ${describeCandidate(item)}`).join('\n')
+  const choice = dialog.showMessageBoxSync({
+    type: 'warning',
+    title: '发现两份数据库，请选择一份',
+    message,
+    detail: `${detail}\n\n未选中的那份库会原样保留，不会被覆盖或合并。`,
+    buttons,
+    defaultId: 0,
+    cancelId: 2,
+    noLink: true
+  })
+  if (choice === 0 && legacy) return persistChosenProfile(legacy.profile, portable?.profile.dbPath ?? null, bootstrapDirOverride)
+  if (choice === 1 && portable) return persistChosenProfile(portable.profile, legacy?.profile.dbPath ?? null, bootstrapDirOverride)
+  return null
+}
+
+/** 在创建窗口前完成 storage 引导（需要弹窗所以放在 app.whenReady 之后） */
+async function ensureStorageReady(): Promise<boolean> {
+  if (storageInitialized && storageResult.status === 'ready') return true
+  if (storageResult.status === 'blocked') {
+    dialog.showErrorBox('数据位置不可用，已停止启动', storageResult.message)
+    return false
+  }
+  let chosen: StorageProfile | null = null
+  if (storageResult.status === 'needs-choice') {
+    chosen = promptDualChoice(storageResult.candidates, storageResult.message)
+  } else if (storageResult.status === 'needs-first-run') {
+    chosen = await promptFirstRun()
+  }
+  if (!chosen) {
+    if (storageResult.status === 'needs-choice' || storageResult.status === 'needs-first-run') {
+      logger.warn('用户未选择数据位置，程序退出，未创建任何新数据库')
+    }
+    return false
+  }
+  const blockReason = profileBlockReason(chosen)
+  if (blockReason) {
+    dialog.showErrorBox('数据位置不可用，已停止启动', blockReason)
+    return false
+  }
+  initializeStorageProfile(chosen)
+  configureRuntimePaths()
+  storageInitialized = true
+  storageResult = { status: 'ready', profile: chosen, source: 'stored' }
+  return true
+}
+
+/**
+ * 致命故障处理（TASK-06）：
+ * uncaughtException 进入 fatal 状态 -> 阻断后续写操作 -> 带超时 checkpoint/close DB -> 提示用户并退出。
+ * 使用 exit 而不是 quit，避免退出事件链里再次触发异常处理。
+ */
+let fatalHandling = false
+async function handleFatalException(error: unknown): Promise<void> {
+  if (fatalHandling) return
+  fatalHandling = true
+  enterFatalMode(error)
+  logger.error('未捕获异常，进入 fatal 状态并准备安全退出', error)
+  let finished = false
+  const finish = (): void => {
+    if (finished) return
+    finished = true
+    try {
+      dialog.showErrorBox(
+        '程序遇到严重错误',
+        '为保护数据，程序已停止所有写入操作并退出。请重新启动程序；如反复出现，请把日志发给维护人员。'
+      )
+    } catch {
+      /* 应用尚未 ready 时弹窗可能失败，直接退出 */
+    }
+    app.exit(1)
+  }
+  const fallbackTimer = setTimeout(finish, 6000)
+  try {
+    await closeDbGracefully(5000)
+  } catch {
+    /* 关闭失败也继续退出 */
+  }
+  clearTimeout(fallbackTimer)
+  finish()
+}
+
 process.on('uncaughtException', (error) => {
-  logger.error('未捕获异常（进程继续运行）', error)
+  if (fatalHandling) {
+    logger.error('fatal 退出过程中再次捕获异常（忽略）', error)
+    return
+  }
+  void handleFatalException(error)
 })
 process.on('unhandledRejection', (reason) => {
-  logger.error('未处理的 Promise 拒绝（进程继续运行）', reason)
+  // 不按致命错误处理，只记录诊断，避免误杀进程
+  const info = recordUnhandledRejection(reason)
+  logger.error(`未处理的 Promise 拒绝（仅记录诊断，不退出；累计 ${info.count} 次）`, reason)
 })
 
 /** 渲染进程崩了要留痕并自动把界面拉回来，别让用户对着一张白屏 */
@@ -41,6 +284,10 @@ app.on('render-process-gone', (_event, contents, details) => {
 
 async function bootstrap(): Promise<void> {
   await app.whenReady()
+  if (!(await ensureStorageReady())) {
+    app.quit()
+    return
+  }
   logger.info('应用已就绪，开始初始化')
 
   if (app.isPackaged) {
@@ -63,9 +310,16 @@ async function bootstrap(): Promise<void> {
   try {
     restoredFile = await applyPendingRestore()
   } catch (error) {
-    const message = error instanceof AppError ? error.message : '从备份恢复数据失败，原数据库没有改动'
     logger.error('启动时执行数据恢复失败', error)
-    dialog.showErrorBox('数据恢复没有成功', `${message}\n\n程序会继续用原来的数据启动。`)
+    if (error instanceof RestoreApplyError) {
+      const detail = error.rolledBack
+        ? `${error.message}\n\n已回滚到恢复前的数据，程序会使用原来的数据启动。`
+        : `${error.message}\n\n当前实际处于本次恢复后的状态，尚未恢复到原数据；请先按上面给出的路径人工处理，再继续录入数据。`
+      dialog.showErrorBox('数据恢复没有成功', detail)
+    } else {
+      const message = error instanceof AppError ? error.message : '从备份恢复数据失败'
+      dialog.showErrorBox('数据恢复没有成功', `${message}\n\n请打开设置页的「运行日志」查看具体原因。`)
+    }
   }
 
   // 初始化失败也要让窗口起来，用户至少能看到错误提示
@@ -97,11 +351,39 @@ async function bootstrap(): Promise<void> {
     }, 800)
   }
 
-  // 每日备份要 VACUUM 整库（几十 MB），放后台跑，别拖着首屏
+  // 备份已改为异步在线备份（不阻塞 UI）；仍放后台触发，别拖着首屏
   void ensureDailyBackup().catch((error) => logger.error('每日备份失败', error))
+  // 软件常开不关时，每天首次启动的检查可能永远不再跑；每 6 小时补一次，失败也会重试
+  setInterval(() => {
+    void ensureDailyBackup().catch((error) => logger.error('定时备份失败', error))
+  }, 6 * 60 * 60 * 1000)
 
   registerAllIpc()
-  createMainWindow()
+  // 通知自动同步：启动后延迟一次，之后每 20 分钟节流同步；失败只记日志不打断使用
+  if (dbReady) {
+    const runSync = (): void => {
+      import('@features/business/main/notificationsRepo')
+        .then((mod) => mod.syncNotifications())
+        .catch((error) => logger.warn('自动同步通知失败', error))
+    }
+    setTimeout(runSync, 8000)
+    setInterval(runSync, 20 * 60 * 1000)
+  }
+  const mainWindow = createMainWindow()
+
+  // 验收截图专用（仅冒烟构建）：__KELDE_SMOKE__ 为 false 时分支与动态导入在编译期消除
+  if (__KELDE_SMOKE__) {
+    const planFile = process.env.KELDE_CAPTURE_PLAN
+    if (planFile) {
+      void import('@main/smoke/captureScreens')
+        .then(({ captureScreens }) => captureScreens(mainWindow, planFile))
+        .then(() => app.exit(0))
+        .catch((error) => {
+          logger.error('验收截图任务失败', error)
+          app.exit(1)
+        })
+    }
+  }
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow()

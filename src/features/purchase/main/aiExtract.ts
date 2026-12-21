@@ -7,6 +7,7 @@ export interface AiDocumentExtraction {
   insight: AiDocumentInsight
   towerModel: string | null
   towerQty: number | null
+  towers: { model: string; qty: number }[]
   circulation: string | null
   modelOptions: string[]
 }
@@ -15,8 +16,8 @@ const SYSTEM_PROMPT = `你是冷却塔行业的合同与技术方案信息抽取
 
 要求：
 1. 只依据原文，找不到就填 null 或空数组，绝对不要猜测。
-2. towerModel 优先匹配“已知型号”列表；原文型号写法不完整时，把原文写法原样给出。
-3. towerQty 是冷却塔台数，不是水泵、风机、电机、阀门数量，也不是板件张数。
+2. towers 是方案/合同里的全部冷却塔型号及各自台数；一个方案有两台不同型号时必须拆成两项，不能只填一个 towerModel。型号优先匹配“已知型号”列表；原文型号写法不完整时，把原文写法原样给出。
+3. towerQty 是冷却塔总台数，不是水泵、风机、电机、阀门数量，也不是板件张数。
 4. circulation 是循环水量，保留数字和单位（例如 500 m3/h）。
 5. summary 用一句中文概括这份文件是什么、涉及谁、要买什么。
 6. keyTerms 最多 5 条，优先合同金额/付款方式/交期/供货范围/质保/验收。
@@ -29,7 +30,8 @@ JSON 结构：
   "projectName": "项目名称或 null",
   "customer": "客户/需方名称或 null",
   "contractNo": "合同编号或 null",
-  "towerModel": "冷却塔型号或 null",
+  "towers": [{"model": "冷却塔型号", "qty": 1}],
+  "towerModel": "只有单塔型时填，否则 null",
   "modelOptions": ["其他可能型号"],
   "towerQty": 整数或 null,
   "circulation": "循环水量或 null",
@@ -74,6 +76,20 @@ function cleanQty(value: unknown): number | null {
   return qty
 }
 
+function cleanTowers(value: unknown): { model: string; qty: number }[] {
+  if (!Array.isArray(value)) return []
+  const result: { model: string; qty: number }[] = []
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue
+    const row = item as { model?: unknown; qty?: unknown; towerQty?: unknown }
+    const model = cleanModel(row.model)
+    const qty = cleanQty(row.qty ?? row.towerQty) ?? 1
+    if (!model) continue
+    if (!result.some((tower) => tower.model === model)) result.push({ model, qty })
+  }
+  return result.slice(0, 6)
+}
+
 export async function extractDocumentWithAi(
   endpoint: AiEndpoint,
   input: { name: string; text: string; knownModels: string[] }
@@ -104,6 +120,8 @@ export async function extractDocumentWithAi(
   const modelOptions = stringList(json.modelOptions, 4)
     .map((item) => cleanModel(item))
     .filter((item): item is string => item !== null)
+  const towers = cleanTowers(json.towers)
+  if (towers.length === 0 && towerModel) towers.push({ model: towerModel, qty: towerQty ?? 1 })
   const insight: AiDocumentInsight = {
     docType: textOrNull(json.docType) ?? '其他',
     projectName: textOrNull(json.projectName),
@@ -118,6 +136,7 @@ export async function extractDocumentWithAi(
     insight,
     towerModel,
     towerQty,
+    towers,
     circulation: textOrNull(json.circulation),
     modelOptions
   }

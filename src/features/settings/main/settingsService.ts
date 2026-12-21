@@ -2,10 +2,17 @@ import { mkdir, rm, writeFile } from 'fs/promises'
 import { existsSync } from 'fs'
 import path from 'path'
 import { app } from 'electron'
-import { DEFAULT_BACKUP_KEEP, DEFAULT_LIBRARY_ROOT, DEFAULT_ROOT_DIR } from '@shared/constants'
+import { DEFAULT_BACKUP_KEEP } from '@shared/constants'
 import type { Settings, SettingsPatch } from '@shared/types'
 import { getAllSettings, setSetting } from '@features/settings/main/settingsRepo'
 import { logger } from '@main/utils/logger'
+import {
+  getDefaultCadDir,
+  getDefaultInventoryDir,
+  getDefaultLibraryRoot,
+  getDefaultPurchaseDir,
+  getDefaultRootDir
+} from '@main/utils/paths'
 import { AppError } from '@main/utils/result'
 
 const KEY_ROOT_DIR = 'rootDir'
@@ -16,15 +23,6 @@ const KEY_MATERIAL_DIR = 'materialExportDir'
 const KEY_PURCHASE_DIR = 'purchaseExportDir'
 const KEY_INVENTORY_DIR = 'inventoryExportDir'
 const KEY_CAD_DIR = 'cadLibraryDir'
-
-/** 采购清单 Excel 的默认去处：按用户要求放在产出盘的「采购清单库」，可在设置或建单确认窗里改 */
-const DEFAULT_PURCHASE_DIR = 'G:\\LC\\AI产出\\采购清单库'
-
-/** 库存材料 Excel 的默认去处：按用户要求放在产出盘的「库存材料库」，可在设置或库存页里改 */
-const DEFAULT_INVENTORY_DIR = 'G:\\LC\\AI产出\\库存材料库'
-
-/** CAD 图纸库默认去处：拖入/添加的 dwg/dxf 复制到这里，可在设置里改 */
-const DEFAULT_CAD_DIR = 'G:\\LC\\AI产出\\CAD图纸库'
 
 /** 旧版本只存了一个 libraryRoot，读的时候自动当成“一个来源目录” */
 function parseRoots(storedRoots: string | undefined, fallback: string): string[] {
@@ -57,22 +55,22 @@ function defaultMaterialDir(): string {
 export function getSettings(): Settings {
   const stored = getAllSettings()
   const storedRootDir = stored[KEY_ROOT_DIR]?.trim()
-  const rootDir = storedRootDir && storedRootDir.length > 0 ? storedRootDir : DEFAULT_ROOT_DIR
+  const rootDir = storedRootDir && storedRootDir.length > 0 ? storedRootDir : getDefaultRootDir()
   const storedLibraryRoot = stored[KEY_LIBRARY_ROOT]?.trim()
   const libraryRoot =
-    storedLibraryRoot && storedLibraryRoot.length > 0 ? storedLibraryRoot : DEFAULT_LIBRARY_ROOT
+    storedLibraryRoot && storedLibraryRoot.length > 0 ? storedLibraryRoot : getDefaultLibraryRoot()
   const libraryRoots = parseRoots(stored[KEY_LIBRARY_ROOTS], libraryRoot)
   const storedMaterialDir = stored[KEY_MATERIAL_DIR]?.trim()
   const materialExportDir =
     storedMaterialDir && storedMaterialDir.length > 0 ? storedMaterialDir : defaultMaterialDir()
   const storedPurchaseDir = stored[KEY_PURCHASE_DIR]?.trim()
   const purchaseExportDir =
-    storedPurchaseDir && storedPurchaseDir.length > 0 ? storedPurchaseDir : DEFAULT_PURCHASE_DIR
+    storedPurchaseDir && storedPurchaseDir.length > 0 ? storedPurchaseDir : getDefaultPurchaseDir()
   const storedInventoryDir = stored[KEY_INVENTORY_DIR]?.trim()
   const inventoryExportDir =
-    storedInventoryDir && storedInventoryDir.length > 0 ? storedInventoryDir : DEFAULT_INVENTORY_DIR
+    storedInventoryDir && storedInventoryDir.length > 0 ? storedInventoryDir : getDefaultInventoryDir()
   const storedCadDir = stored[KEY_CAD_DIR]?.trim()
-  const cadLibraryDir = storedCadDir && storedCadDir.length > 0 ? storedCadDir : DEFAULT_CAD_DIR
+  const cadLibraryDir = storedCadDir && storedCadDir.length > 0 ? storedCadDir : getDefaultCadDir()
   return {
     rootDir,
     libraryRoot: libraryRoots[0] ?? '',
@@ -223,7 +221,7 @@ export async function getWritableRootDir(): Promise<string> {
   const configured = getSettings().rootDir
   if (await isDirUsable(configured)) return configured
 
-  if (configured !== DEFAULT_ROOT_DIR) {
+  if (configured !== getDefaultRootDir()) {
     throw new AppError(`资料根目录 ${configured} 当前不可用，请到“设置”里重新选择`)
   }
 

@@ -4,8 +4,11 @@ import type { Drawing, Project, PurchaseOrder } from '@shared/types'
 import AttachmentList from '@features/project/ui/AttachmentList'
 import EmptyState from '@renderer/components/EmptyState'
 import Modal from '@renderer/components/Modal'
+import { PageTemplate } from '@renderer/components/ui'
 import { toastError, toastSuccess } from '@renderer/store/toastStore'
 import { formatDateTime, PROJECT_STATUS_BADGE, PURCHASE_STATUS_BADGE } from '@renderer/utils/format'
+import { formatTowerGroups } from '@shared/towerGroups'
+import ProjectProductionPanel from '@features/production/ui/ProjectProductionPanel'
 
 type TabKey = 'docs' | 'drawings' | 'misc' | 'parts' | 'cut' | 'bom' | 'assembly'
 
@@ -24,12 +27,6 @@ const TABS: TabItem[] = [
   { key: 'assembly', label: '装配' }
 ]
 
-const STAGE_HINT: Partial<Record<TabKey, string>> = {
-  parts: '板件拆解在 P2 阶段实现：按图纸登记件号、材质、板厚、尺寸与数量，支持导出 Excel。',
-  cut: '切割批次在 P3 阶段实现：选板件生成批次目录、拷 CAD、出切割清单。',
-  bom: '采购清单在 P4 阶段实现：从板件生成初稿，补供应商与价格，标记到货状态。',
-  assembly: '装配核对在 P5 阶段实现：按批次点件、勾选状态、导出记录。'
-}
 
 interface DrawingForm {
   drawingNo: string
@@ -54,6 +51,45 @@ export default function ProjectDetail(): JSX.Element {
   const [removingDrawing, setRemovingDrawing] = useState<Drawing | null>(null)
   const [orders, setOrders] = useState<PurchaseOrder[]>([])
   const [ordersLoading, setOrdersLoading] = useState(false)
+  const [favoriteActive, setFavoriteActive] = useState(false)
+
+  useEffect(() => {
+    if (!project) return
+    let cancelled = false
+    void window.api.business.favorites.recordRecent({
+      entityType: 'project',
+      entityId: project.id,
+      title: `${project.code} ${project.name}`,
+      route: `/projects/${project.id}`
+    })
+    window.api.business.favorites
+      .list()
+      .then((response) => {
+        if (!cancelled && response.ok) {
+          setFavoriteActive(response.data.some((item) => item.entityType === 'project' && item.entityId === project.id))
+        }
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [project])
+
+  const toggleFavorite = async (): Promise<void> => {
+    if (!project) return
+    const response = await window.api.business.favorites.toggle({
+      entityType: 'project',
+      entityId: project.id,
+      title: `${project.code} ${project.name}`,
+      route: `/projects/${project.id}`
+    })
+    if (response.ok) {
+      setFavoriteActive(response.data.active)
+      toastSuccess(response.data.active ? '已加入收藏' : '已取消收藏')
+    } else {
+      toastError(response.error)
+    }
+  }
 
   const loadProject = useCallback(async (): Promise<void> => {
     if (!projectId) return
@@ -111,9 +147,7 @@ export default function ProjectDetail(): JSX.Element {
   const openDrawingForm = (drawing: Drawing | null): void => {
     setEditingDrawing(drawing)
     setDrawingForm(
-      drawing
-        ? { drawingNo: drawing.drawingNo, name: drawing.name ?? '', rev: drawing.rev ?? '' }
-        : EMPTY_DRAWING_FORM
+      drawing ? { drawingNo: drawing.drawingNo, name: drawing.name ?? '', rev: drawing.rev ?? '' } : EMPTY_DRAWING_FORM
     )
     setDrawingFormOpen(true)
   }
@@ -180,50 +214,79 @@ export default function ProjectDetail(): JSX.Element {
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="card px-4 py-3">
-        <div className="flex items-start justify-between">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <Link to="/projects" className="text-[12px] text-brand hover:underline">
-                ← 项目台账
-              </Link>
-              <span className="font-mono text-[13px] text-slate-500">{project.code}</span>
-              <span className="page-title">{project.name}</span>
-              <span className={`rounded px-1.5 py-0.5 text-[11px] ${PROJECT_STATUS_BADGE[project.status]}`}>
-                {project.status}
-              </span>
-            </div>
-            <div className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1 text-[12px] text-slate-500">
-              <span>客户：{project.customer ?? '—'}</span>
-              <span>合同号：{project.contractNo ?? '—'}</span>
-              <span>塔型：{project.towerType ?? '—'}</span>
-              <span className="truncate" title={project.rootDir ?? ''}>
-                目录：{project.rootDir ?? '—'}
-              </span>
+    <PageTemplate
+      variant="detail"
+      eyebrow="PROJECT DETAIL"
+      title={project.name}
+      badge={
+        <span className={`rounded px-1.5 py-0.5 text-[11px] ${PROJECT_STATUS_BADGE[project.status]}`}>
+          {project.status}
+        </span>
+      }
+      description={
+        <span className="inline-flex flex-wrap items-center gap-2">
+          <Link to="/projects" className="text-brand hover:underline">
+            ← 项目台账
+          </Link>
+          <span className="font-mono text-tertiary">{project.code}</span>
+        </span>
+      }
+      meta={
+        <>
+          <span>客户：{project.customer ?? '—'}</span>
+          <span>合同号：{project.contractNo ?? '—'}</span>
+          <span>塔型：{formatTowerGroups(project.towerGroups, project.towerType)}</span>
+          <span className="truncate" title={project.rootDir ?? ''}>
+            目录：{project.rootDir ?? '—'}
+          </span>
+        </>
+      }
+      actions={
+        <>
+          <button
+            type="button"
+            className={favoriteActive ? 'btn border-warning/50 text-warning' : 'btn'}
+            title="收藏当前项目，方便首页最近访问与收藏快速打开"
+            onClick={() => void toggleFavorite()}
+          >
+            {favoriteActive ? '★ 已收藏' : '☆ 收藏'}
+          </button>
+          <button type="button" className="btn" onClick={() => void openRootDir()}>
+            打开项目目录
+          </button>
+          <button type="button" className="btn" onClick={() => void loadProject()}>
+            刷新
+          </button>
+        </>
+      }
+    >
+
+      <div className="tech-panel grid grid-cols-2 gap-2.5 p-3 sm:grid-cols-4">
+        {[
+          { label: '客户', value: project.customer ?? '未填写', icon: '客户档案' },
+          { label: '合同号', value: project.contractNo ?? '未填写', icon: '合同编号' },
+          { label: '塔型', value: formatTowerGroups(project.towerGroups, project.towerType) || '未填写', icon: '设备型号' },
+          { label: '最近更新', value: formatDateTime(project.updatedAt), icon: '台账记录' }
+        ].map((item) => (
+          <div key={item.label} className="rounded-ctl border border-line bg-app-elevated/60 px-3 py-2">
+            <div className="text-[10.5px] font-medium tracking-[0.1em] text-tertiary">{item.label}</div>
+            <div className="mt-1 truncate text-[12.5px] font-medium text-primary" title={String(item.value)}>
+              {item.value}
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <button type="button" className="btn" onClick={() => void openRootDir()}>
-              打开项目目录
-            </button>
-            <button type="button" className="btn" onClick={() => void loadProject()}>
-              刷新
-            </button>
-          </div>
-        </div>
+        ))}
       </div>
 
-      <div className="card overflow-hidden">
-        <div className="flex h-10 items-stretch border-b border-line bg-white">
+      <div className="tech-panel overflow-hidden">
+        <div className="flex h-10 items-stretch overflow-x-auto border-b border-line bg-surface1/70">
           {TABS.map((item) => (
             <button
               key={item.key}
               type="button"
-              className={`border-b-2 px-4 text-[13px] ${
+              className={`relative shrink-0 border-b-2 px-4 text-[13px] transition-colors ${
                 tab === item.key
-                  ? 'border-brand font-medium text-brand'
-                  : 'border-transparent text-slate-600 hover:text-slate-800'
+                  ? 'border-brand bg-brand/10 font-medium text-brand'
+                  : 'border-transparent text-secondary hover:bg-surface2 hover:text-primary'
               }`}
               onClick={() => setTab(item.key)}
             >
@@ -232,7 +295,7 @@ export default function ProjectDetail(): JSX.Element {
           ))}
         </div>
 
-        <div className="p-3">
+        <div className="p-4">
           {tab === 'docs' ? <AttachmentList projectId={project.id} categories={['contract', 'scheme']} /> : null}
 
           {tab === 'drawings' ? (
@@ -350,7 +413,9 @@ export default function ProjectDetail(): JSX.Element {
                           <td className="td text-center tabular-nums">{order.towerQty}</td>
                           <td className="td text-center tabular-nums">{order.itemCount}</td>
                           <td className="td">
-                            <span className={`rounded px-1.5 py-0.5 text-[11px] ${PURCHASE_STATUS_BADGE[order.status].className}`}>
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[11px] ${PURCHASE_STATUS_BADGE[order.status].className}`}
+                            >
                               {PURCHASE_STATUS_BADGE[order.status].label}
                             </span>
                           </td>
@@ -370,7 +435,7 @@ export default function ProjectDetail(): JSX.Element {
           ) : null}
 
           {tab === 'parts' || tab === 'cut' || tab === 'assembly' ? (
-            <EmptyState title={`${TABS.find((item) => item.key === tab)?.label}（后续阶段）`} description={STAGE_HINT[tab]} />
+            <ProjectProductionPanel projectId={project.id} />
           ) : null}
         </div>
       </div>
@@ -441,7 +506,12 @@ export default function ProjectDetail(): JSX.Element {
             <button type="button" className="btn" disabled={drawingBusy} onClick={() => setRemovingDrawing(null)}>
               取消
             </button>
-            <button type="button" className="btn-danger" disabled={drawingBusy} onClick={() => void confirmRemoveDrawing()}>
+            <button
+              type="button"
+              className="btn-danger"
+              disabled={drawingBusy}
+              onClick={() => void confirmRemoveDrawing()}
+            >
               {drawingBusy ? '删除中…' : '确认删除'}
             </button>
           </>
@@ -452,6 +522,6 @@ export default function ProjectDetail(): JSX.Element {
           <div className="mt-2 text-[12px] text-slate-500">只删登记记录，磁盘上的图纸文件不动。</div>
         </div>
       </Modal>
-    </div>
+    </PageTemplate>
   )
 }

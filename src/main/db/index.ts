@@ -5,6 +5,7 @@ import { runMigrations } from '@main/db/migrate'
 import { getDbPath } from '@main/utils/paths'
 import { logger } from '@main/utils/logger'
 import { AppError } from '@main/utils/result'
+import { assertNotFatal } from '@main/utils/fatalState'
 
 let instance: Database.Database | null = null
 
@@ -21,7 +22,7 @@ export async function initDb(): Promise<Database.Database> {
     db.pragma('busy_timeout = 5000')
     await runMigrations(db)
   } catch (error) {
-    // 迁移失败就把连接关掉，别把坏库文件一直锁着（下次打开会报 database is locked）
+    // 迁移/备份失败就把连接关掉，原库保持原样，别把数据库文件一直锁着
     try {
       db.close()
     } catch {
@@ -35,12 +36,49 @@ export async function initDb(): Promise<Database.Database> {
 }
 
 export function getDb(): Database.Database {
+  assertNotFatal()
   if (!instance) throw new AppError('数据库尚未初始化')
   return instance
 }
 
 export function closeDb(): void {
   if (!instance) return
-  instance.close()
+  try {
+    instance.close()
+  } finally {
+    instance = null
+  }
+}
+
+/**
+ * 致命故障退出前的收尾：带超时的 WAL checkpoint + close。
+ * 超时或失败都吞掉，不能阻塞进程退出。
+ */
+export async function closeDbGracefully(timeoutMs = 5000): Promise<void> {
+  const db = instance
+  if (!db) return
   instance = null
+  const task = new Promise<void>((resolve) => {
+    try {
+      try {
+        db.pragma('wal_checkpoint(TRUNCATE)')
+      } catch {
+        /* checkpoint 失败仍尝试 close */
+      }
+      try {
+        db.close()
+      } catch {
+        /* ignore */
+      }
+    } finally {
+      resolve()
+    }
+  })
+  await Promise.race([
+    task,
+    new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, timeoutMs)
+      timer.unref?.()
+    })
+  ])
 }

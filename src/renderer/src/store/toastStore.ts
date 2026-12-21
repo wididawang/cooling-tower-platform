@@ -1,4 +1,6 @@
 import { create } from 'zustand'
+import { currentPageTarget, reportIssue } from './issueStore'
+import type { IssueTarget } from './issueStore'
 
 type ToastType = 'success' | 'error'
 
@@ -45,6 +47,11 @@ export function toastSuccess(text: string): void {
   useToastStore.getState().push('success', text)
 }
 
-export function toastError(text: string): void {
-  useToastStore.getState().push('error', text)
+/**
+ * 错误不再飘一条会自动消失的 toast，统一交给最上层问题弹窗。
+ * target 传字符串时表示当前页面的锚点；跨页面定位时传 { path, anchorId, label }。
+ */
+export function toastError(text: string, target?: string | IssueTarget): void {
+  const resolved = typeof target === 'string' ? currentPageTarget(target) : (target ?? currentPageTarget())
+  reportIssue({ message: text, target: resolved })
 }

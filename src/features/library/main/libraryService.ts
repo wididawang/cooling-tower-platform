@@ -17,29 +17,37 @@ import type {
   LibraryFile,
   LibraryPage,
   LibraryQuery,
+  LibraryScanOptions,
   LibraryScanResult,
   LibraryStats
 } from '@shared/types'
 import {
-  clearIndex,
+  activateGeneration,
+  cleanupGenerationRows,
+  cleanupInactiveGenerationRows,
   countByCategory,
   countByRoot,
   countExtracted,
+  copyActiveRootRows,
+  createScanGeneration,
   existsPath,
-  insertFiles,
+  failGeneration,
+  failStaleStagingGenerations,
+  getActiveGeneration,
+  insertFilesForGeneration,
   listChildDirs,
   listFiles,
   loadExtracted,
   loadManualCategories,
   pruneOutsideRoots,
-  replaceDirs,
+  replaceDirsForGeneration,
   setDirCategory as setDirCategoryRows,
   setFileCategory as setFileCategoryRow,
   totals
 } from '@features/library/main/libraryRepo'
 import type { DirRow } from '@features/library/main/libraryRepo'
 import { analyseFile, canExtract, EXTRACT_MAX_FILES } from '@features/library/main/libraryContent'
-import { getSetting, setSetting } from '@features/settings/main/settingsRepo'
+import { getSetting } from '@features/settings/main/settingsRepo'
 import { getSettings, saveLibraryRoots } from '@features/settings/main/settingsService'
 import { logger } from '@main/utils/logger'
 import { AppError } from '@main/utils/result'
@@ -47,7 +55,19 @@ import { AppError } from '@main/utils/result'
 const KEY_LAST_SCAN = 'libraryLastScanAt'
 
 /** 扫描是长任务，进度放内存里给界面轮询，不往 IPC 事件上挂 */
-const scanState = { scanning: false, scanned: 0, currentDir: '' }
+const scanState = {
+  scanning: false,
+  scanned: 0,
+  currentDir: '',
+  cancelRequested: false,
+  generationId: null as number | null
+}
+
+class ScanCancelledError extends Error {
+  constructor() {
+    super('扫描已取消')
+  }
+}
 
 /** 用户自定义的来源目录；可以一个都没有（界面上全关掉时索引为空） */
 export function getLibraryRoots(): string[] {
@@ -81,6 +101,19 @@ export function removeLibraryRoot(dirPath: string): string[] {
 /** 启动时对齐一次：来源目录被改过（尤其从设置页换过目录），把不属于任何来源的旧索引清掉 */
 export function syncLibraryIndexRoots(): void {
   pruneOutsideRoots(getLibraryRoots())
+  try {
+    failStaleStagingGenerations()
+    void cleanupInactiveGenerationRows().catch((error) => logger.warn('清理旧索引 generation 失败', error))
+  } catch (error) {
+    logger.warn('清理旧索引 generation 状态失败', error)
+  }
+}
+
+/** 界面点“取消扫描”：扫描在下一个检查点停下，旧索引保持不变 */
+export function cancelLibraryScan(): boolean {
+  if (!scanState.scanning) return false
+  scanState.cancelRequested = true
+  return true
 }
 
 function relativeOf(root: string, target: string): string {
@@ -93,42 +126,91 @@ function shouldSkipDir(root: string, dirPath: string, name: string): boolean {
   return LIBRARY_SKIP_REL_PATHS.some((prefix) => relative === prefix.toLowerCase())
 }
 
+function checkCancelled(): void {
+  if (scanState.cancelRequested) throw new ScanCancelledError()
+}
+
 /**
  * 把用户定义的每个来源目录都遍历一遍：只读目录和文件属性，不打开、不改名、不复制。
- * 遇到可解析的文件顺手抽出内容摘要和关键词；遇到没权限的目录直接跳过，
- * 不让一个坏目录或坏文件毁掉整次扫描。
+ * TASK-04：扫描结果先写 staging generation，全部成功后在短事务里原子切换为 active；
+ * 任何一步失败/取消都只丢弃 staging，旧索引保持可用。默认严格模式（来源目录缺失/不可读直接失败），
+ * 传 allowPartial 时才允许跳过不可访问的来源并标记 partial。
  */
-export async function scanLibrary(): Promise<LibraryScanResult> {
+export async function scanLibrary(options: LibraryScanOptions = {}): Promise<LibraryScanResult> {
   if (scanState.scanning) throw new AppError('索引正在重建，请等它跑完')
+  const allowPartial = options.allowPartial === true
   const configured = getLibraryRoots()
   if (configured.length === 0) throw new AppError('还没有来源目录，先点“＋添加目录”选一个文件夹，再扫描')
-  const roots = configured.filter((root) => existsSync(root))
-  if (roots.length === 0) {
-    throw new AppError(`来源目录都不存在：${configured.join('、')}，请先添加一个可访问的文件夹`)
+
+  const roots: string[] = []
+  const skippedRoots: string[] = []
+  const rootStatuses: { path: string; status: 'scanned' | 'skipped'; reason?: string }[] = []
+  for (const root of configured) {
+    if (!existsSync(root)) {
+      skippedRoots.push(root)
+      rootStatuses.push({ path: root, status: 'skipped', reason: '来源目录不存在' })
+      continue
+    }
+    try {
+      await readdir(root)
+      roots.push(root)
+      rootStatuses.push({ path: root, status: 'scanned' })
+    } catch {
+      skippedRoots.push(root)
+      rootStatuses.push({ path: root, status: 'skipped', reason: '来源目录无法读取' })
+    }
   }
-  if (roots.length < configured.length) {
-    const missing = configured.filter((item) => !roots.includes(item))
-    logger.warn(`以下来源目录当前不可访问，本次跳过：${missing.join('、')}`)
+  if (skippedRoots.length > 0) {
+    if (!allowPartial) {
+      throw new AppError(`来源目录不存在或无法访问：${skippedRoots.join('、')}。修复目录或勾选“允许跳过不可访问目录”后再扫描。`)
+    }
+    logger.warn(`以下来源目录当前不可访问，本次跳过：${skippedRoots.join('、')}`)
+  }
+  if (roots.length === 0) {
+    throw new AppError(`来源目录都不存在或不可访问：${configured.join('、')}。请先添加一个可访问的文件夹并重新扫描`)
   }
 
   scanState.scanning = true
   scanState.scanned = 0
   scanState.currentDir = roots[0] ?? ''
+  scanState.cancelRequested = false
   const startedAt = Date.now()
+  const startedAtIso = new Date(startedAt).toISOString()
   let extracted = 0
   let parsed = 0
+  let skippedCount = skippedRoots.length
+  let scannedDirCount = 0
+  let statErrorCount = 0
+  let permissionErrorCount = skippedRoots.length
+  let skippedRuleCount = 0
+  let duplicatePathCount = 0
+  let generationId: number | null = null
+  let activated = false
 
   try {
+    generationId = createScanGeneration(startedAtIso)
+    scanState.generationId = generationId
+
     const manual = loadManualCategories()
     const cachedExtracts = loadExtracted()
-    const files: LibraryFile[] = []
+    let totalFiles = 0
+    let totalBytes = 0
+    let pending: LibraryFile[] = []
     const dirRows = new Map<string, DirRow>()
+    const seenPaths = new Set<string>()
+
+    const flushPending = (): void => {
+      if (pending.length === 0 || generationId === null) return
+      insertFilesForGeneration(generationId, pending)
+      pending = []
+    }
 
     // 每处理这么多条目就让出一次事件循环，扫描期间界面点别的地方不至于卡死
     const YIELD_EVERY = 200
     let sinceYield = 0
 
     for (const root of roots) {
+      checkCancelled()
       scanState.currentDir = root
       dirRows.set(root, {
         path: root,
@@ -141,6 +223,7 @@ export async function scanLibrary(): Promise<LibraryScanResult> {
       const stack: string[] = [root]
 
       while (stack.length > 0) {
+        checkCancelled()
         const dir = stack.pop()
         if (!dir) continue
         scanState.currentDir = dir
@@ -148,8 +231,12 @@ export async function scanLibrary(): Promise<LibraryScanResult> {
         try {
           entries = await readdir(dir, { withFileTypes: true })
         } catch {
+          // 根目录不可读已在入口拦截；子目录无权限时跳过并计入 skipped
+          permissionErrorCount += 1
+          skippedCount += 1
           continue
         }
+        scannedDirCount += 1
         const row = dirRows.get(dir) ?? {
           path: dir,
           parent: path.dirname(dir),
@@ -159,10 +246,17 @@ export async function scanLibrary(): Promise<LibraryScanResult> {
           totalBytes: 0
         }
         for (const entry of entries) {
+          checkCancelled()
           const full = path.join(dir, entry.name)
           if (entry.isDirectory()) {
-            if (entry.name.startsWith('.')) continue
-            if (shouldSkipDir(root, full, entry.name)) continue
+            if (entry.name.startsWith('.')) {
+              skippedRuleCount += 1
+              continue
+            }
+            if (shouldSkipDir(root, full, entry.name)) {
+              skippedRuleCount += 1
+              continue
+            }
             stack.push(full)
             if (!dirRows.has(full)) {
               dirRows.set(full, {
@@ -176,11 +270,23 @@ export async function scanLibrary(): Promise<LibraryScanResult> {
             }
             continue
           }
-          if (!entry.isFile()) continue
+          if (!entry.isFile()) {
+            skippedRuleCount += 1
+            continue
+          }
           const lowerName = entry.name.toLowerCase()
-          if (LIBRARY_SKIP_FILE_NAMES.includes(lowerName)) continue
-          if (LIBRARY_SKIP_FILE_SUFFIXES.some((suffix) => lowerName.endsWith(suffix))) continue
-          if (entry.name.startsWith('~$')) continue
+          if (LIBRARY_SKIP_FILE_NAMES.includes(lowerName)) {
+            skippedRuleCount += 1
+            continue
+          }
+          if (LIBRARY_SKIP_FILE_SUFFIXES.some((suffix) => lowerName.endsWith(suffix))) {
+            skippedRuleCount += 1
+            continue
+          }
+          if (entry.name.startsWith('~$')) {
+            skippedRuleCount += 1
+            continue
+          }
           let size = 0
           let modified = new Date(0).toISOString()
           try {
@@ -188,9 +294,19 @@ export async function scanLibrary(): Promise<LibraryScanResult> {
             size = info.size
             modified = info.mtime.toISOString()
           } catch {
+            statErrorCount += 1
+            skippedCount += 1
             continue
           }
-          if (size > LIBRARY_MAX_FILE_BYTES) continue
+          if (size > LIBRARY_MAX_FILE_BYTES) {
+            skippedRuleCount += 1
+            continue
+          }
+          if (seenPaths.has(full)) {
+            duplicatePathCount += 1
+            continue
+          }
+          seenPaths.add(full)
           const ext = path.extname(entry.name).toLowerCase().replace('.', '') || null
           const manualCategory = manual.get(full)
           const auto = guessLibraryCategory(relativeOf(root, full))
@@ -206,6 +322,7 @@ export async function scanLibrary(): Promise<LibraryScanResult> {
               extracted += 1
             } else if (parsed < EXTRACT_MAX_FILES) {
               parsed += 1
+              checkCancelled()
               const analysis = await analyseFile(full, ext)
               summary = analysis.summary
               keywords = analysis.keywords
@@ -213,7 +330,7 @@ export async function scanLibrary(): Promise<LibraryScanResult> {
             }
           }
 
-          files.push({
+          pending.push({
             path: full,
             dir,
             name: entry.name,
@@ -226,9 +343,12 @@ export async function scanLibrary(): Promise<LibraryScanResult> {
             summary,
             keywords
           })
+          totalFiles += 1
+          totalBytes += size
           row.directFiles += 1
           row.totalBytes += size
-          scanState.scanned = files.length
+          scanState.scanned = totalFiles
+          if (pending.length >= 2000) flushPending()
           sinceYield += 1
           if (sinceYield >= YIELD_EVERY) {
             sinceYield = 0
@@ -250,30 +370,97 @@ export async function scanLibrary(): Promise<LibraryScanResult> {
       }
     }
 
-    clearIndex()
-    // 分片写入，避免一次性构造过大参数对象
-    const batchSize = 2000
-    for (let index = 0; index < files.length; index += batchSize) {
-      insertFiles(files.slice(index, index + batchSize))
-    }
-    replaceDirs([...dirRows.values()])
+    checkCancelled()
+    flushPending()
 
-    const scannedAt = new Date().toISOString()
-    setSetting(KEY_LAST_SCAN, scannedAt)
-    const byCategory = countByCategory()
+    // 部分扫描：不可访问的来源目录不能从新索引里消失，沿用 active generation 里的旧索引行
+    let carriedFiles = 0
+    let carriedDirs = 0
+    let carriedBytes = 0
+    for (const skippedRoot of skippedRoots) {
+      const carried = copyActiveRootRows(generationId, skippedRoot)
+      carriedFiles += carried.files
+      carriedDirs += carried.dirs
+      carriedBytes += carried.bytes
+    }
+    if (carriedFiles > 0) {
+      logger.warn(`以下不可访问来源沿用旧索引：${skippedRoots.join('、')}（${carriedFiles} 个文件）`)
+    }
+
+    replaceDirsForGeneration(generationId, [...dirRows.values()])
+    checkCancelled()
+
     const elapsedMs = Date.now() - startedAt
+    const scannedAt = new Date().toISOString()
+    const partial = skippedCount > 0
+    const expectedFiles = totalFiles + carriedFiles
+    const expectedDirs = dirRows.size + carriedDirs
+    const { oldGenerationId } = activateGeneration(
+      generationId,
+      expectedFiles,
+      expectedDirs,
+      elapsedMs,
+      partial,
+      skippedCount,
+      scannedAt,
+      {
+        roots: rootStatuses,
+        scannedDirCount,
+        statErrorCount,
+        permissionErrorCount,
+        skippedRuleCount,
+        duplicatePathCount
+      }
+    )
+    totalFiles = expectedFiles
+    totalBytes += carriedBytes
+    activated = true
+    scanState.generationId = null
+
+    // 旧 generation 的索引行不在切换事务里删，事务外分批清理，失败不影响新索引
+    if (oldGenerationId !== null) {
+      void cleanupGenerationRows(oldGenerationId)
+        .then((deleted) => logger.info(`已异步清理旧索引 generation ${oldGenerationId}（${deleted} 行）`))
+        .catch((error) => logger.warn(`清理旧索引 generation ${oldGenerationId} 失败（不影响当前索引）`, error))
+    }
+
+    if (partial) {
+      logger.warn(`本次扫描为部分扫描：跳过 ${skippedCount} 个不可访问的目录/文件`)
+    }
+    const byCategory = countByCategory()
     logger.info(
-      `资料库扫描完成：${files.length} 个文件（${roots.length} 个来源目录，${extracted} 个抽出内容），用时 ${Math.round(elapsedMs / 1000)} 秒`
+      `资料库扫描完成：${totalFiles} 个文件（${roots.length} 个来源目录，${extracted} 个抽出内容，generation ${generationId}），用时 ${Math.round(elapsedMs / 1000)} 秒`
     )
     return {
-      totalFiles: files.length,
-      totalBytes: files.reduce((sum, file) => sum + file.sizeBytes, 0),
+      totalFiles,
+      totalBytes,
       byCategory,
-      elapsedMs
+      elapsedMs,
+      generationId,
+      partial,
+      skippedCount
     }
+  } catch (error) {
+    const elapsedMs = Date.now() - startedAt
+    if (generationId !== null && !activated) {
+      if (error instanceof ScanCancelledError) {
+        failGeneration(generationId, 'cancelled', '用户取消扫描', elapsedMs, skippedCount, skippedCount > 0)
+        logger.info(`资料库扫描已取消，旧索引保持不变（staging generation ${generationId} 已丢弃）`)
+        throw new AppError('扫描已取消，原有索引保持不变')
+      }
+      const message = error instanceof Error ? error.message : String(error)
+      failGeneration(generationId, 'failed', message, elapsedMs, skippedCount, skippedCount > 0)
+      logger.warn(`资料库扫描失败，旧索引保持不变（staging generation ${generationId} 已丢弃）：${message}`)
+      if (error instanceof AppError) throw error
+      throw new AppError(`扫描失败，原有索引保持不变：${message}`)
+    }
+    throw error
   } finally {
     scanState.scanning = false
+    scanState.scanned = 0
     scanState.currentDir = ''
+    scanState.cancelRequested = false
+    scanState.generationId = null
   }
 }
 
@@ -287,6 +474,7 @@ export function getLibraryStats(): LibraryStats {
     byRoot[primary] = (byRoot[primary] ?? 0) + (byRoot[''] ?? 0)
     delete byRoot['']
   }
+  const active = getActiveGeneration()
   return {
     totalFiles,
     totalBytes,
@@ -297,19 +485,15 @@ export function getLibraryStats(): LibraryStats {
     currentDir: scanState.currentDir,
     roots,
     byRoot,
-    extracted: countExtracted()
+    extracted: countExtracted(),
+    generationId: active ? Number(active.id) : undefined,
+    partial: active ? Number(active.partial_scan) === 1 : undefined,
+    skippedCount: active ? Number(active.skipped_count) : undefined
   }
 }
 
 export function queryLibrary(query: LibraryQuery): LibraryPage {
-  if (totals().totalFiles === 0) {
-    const roots = getLibraryRoots()
-    throw new AppError(
-      roots.length > 0
-        ? `索引是空的，先点“重建索引”扫一遍 ${roots.join('、')}`
-        : '还没有来源目录，先在顶部“＋添加目录”选一个文件夹，再扫描'
-    )
-  }
+  // 空索引是正常状态：界面按统计卡显示“还没建索引”，这里返回空页，不抛错刷日志
   return listFiles(query)
 }
 

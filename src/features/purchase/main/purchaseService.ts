@@ -8,12 +8,16 @@ import type {
   PurchaseTower
 } from '@shared/types'
 import { AppError } from '@main/utils/result'
+import { getDb } from '@main/db'
 import {
+  clearUndo,
   createOrder,
+  dropLastUndo,
   getOrderDetail,
   listMaterials,
   readGroupTemplate,
-  replaceDraftItems
+  replaceDraftItems,
+  replaceTowerDraftItems
 } from '@features/purchase/main/purchaseRepo'
 import { CATEGORY_ORDER, categoryRank, normalizeCategory, qtyProblem, sanitizeUnit, unitOfCategory } from '@features/purchase/main/categories'
 import { checkInventoryUse, useInventory } from '@features/inventory/main/inventoryService'
@@ -237,10 +241,20 @@ export function createOrderFromPreview(
   // 用了库存材料：先核库存够不够，建单成功后再扣减，建单失败库存不动
   const inventoryUse = input.inventoryUse ?? []
   if (inventoryUse.length > 0) checkInventoryUse(inventoryUse)
-  const detail = createOrder({ ...input, towerQty })
-  replaceDraftItems(detail.order.id, rowsToItems(detail.order.id, rows), towerQty)
-  if (inventoryUse.length > 0) useInventory(inventoryUse, detail.order.id)
-  return getOrderDetail(detail.order.id)
+  let orderId: string | null = null
+  try {
+    // 建单、写明细、扣库存必须同进同退；任何一步失败都不留空单、不白扣库存
+    return getDb().transaction(() => {
+      const detail = createOrder({ ...input, towerQty })
+      orderId = detail.order.id
+      replaceDraftItems(detail.order.id, rowsToItems(detail.order.id, rows), towerQty)
+      if (inventoryUse.length > 0) useInventory(inventoryUse, detail.order.id)
+      return getOrderDetail(detail.order.id)
+    })()
+  } catch (error) {
+    if (orderId) clearUndo(orderId)
+    throw error
+  }
 }
 
 /** 多塔型合并订单：一张单号、一批明细，但每行记住塔型；导出时按塔型拆成独立 Excel */
@@ -263,9 +277,23 @@ export function createMultiOrderFromPreview(
   }
   const totalQty = towers.reduce((sum, tower) => sum + tower.qty, 0)
   const label = towers.map((tower) => `${tower.model} ${tower.qty}台`).join(' + ')
-  const detail = createOrder({ ...input, model: label, towerQty: totalQty, towers })
-  replaceDraftItems(detail.order.id, rowsToItems(detail.order.id, rows), totalQty)
-  return getOrderDetail(detail.order.id)
+  let orderId: string | null = null
+  try {
+    return getDb().transaction(() => {
+      const detail = createOrder({ ...input, model: label, towerQty: totalQty, towers })
+      orderId = detail.order.id
+      replaceDraftItems(
+        detail.order.id,
+        rowsToItems(detail.order.id, rows),
+        totalQty,
+        Object.fromEntries(towers.map((tower) => [tower.model, tower.qty]))
+      )
+      return getOrderDetail(detail.order.id)
+    })()
+  } catch (error) {
+    if (orderId) clearUndo(orderId)
+    throw error
+  }
 }
 
 /**
@@ -290,7 +318,36 @@ export function generateDraft(
       : buildDraftRows(detail.order.model, towerQty).rows
   const inventoryUse = plan?.inventoryUse ?? []
   if (inventoryUse.length > 0) checkInventoryUse(inventoryUse)
-  replaceDraftItems(orderId, rows.length > 0 ? rowsToItems(orderId, rows) : [], towerQty)
-  if (inventoryUse.length > 0) useInventory(inventoryUse, orderId)
-  return getOrderDetail(orderId)
+  try {
+    return getDb().transaction(() => {
+      replaceDraftItems(orderId, rows.length > 0 ? rowsToItems(orderId, rows) : [], towerQty)
+      if (inventoryUse.length > 0) useInventory(inventoryUse, orderId)
+      return getOrderDetail(orderId)
+    })()
+  } catch (error) {
+    // 事务回滚后 recordChange 里的内存撤销记录也要撤回，避免撤销条指向已回滚的改动
+    dropLastUndo(orderId)
+    throw error
+  }
+}
+
+/** 多塔型订单里只重算某一台塔，其它塔型的材料原样保留 */
+export function generateTowerDraft(orderId: string, towerModel: string): PurchaseOrderDetail {
+  const detail = getOrderDetail(orderId)
+  const tower = detail.order.towers.find((item) => item.model === towerModel)
+  if (!tower) throw new AppError(`订单里没有塔型「${towerModel}」`)
+  if (!Number.isInteger(tower.qty) || tower.qty < 1) {
+    throw new AppError(`「${towerModel}」台数要是 1 以上的整数`)
+  }
+  const built = buildDraftRows(tower.model, tower.qty)
+  const rows = built.rows.map((row) => ({ ...row, towerModel: tower.model }))
+  try {
+    return getDb().transaction(() => {
+      replaceTowerDraftItems(orderId, tower.model, rowsToItems(orderId, rows), tower.qty)
+      return getOrderDetail(orderId)
+    })()
+  } catch (error) {
+    dropLastUndo(orderId)
+    throw error
+  }
 }

@@ -4,8 +4,10 @@ import type { FileKind, Workspace, WorkspaceFile, WorkspaceFilePage } from '@sha
 import EmptyState from '@renderer/components/EmptyState'
 import Modal from '@renderer/components/Modal'
 import { useWorkspaceStore } from '@features/workspace/ui/store'
+import { askConfirm } from '@renderer/store/confirmStore'
 import { toastError, toastSuccess } from '@renderer/store/toastStore'
 import { formatBytes, formatDateTime } from '@renderer/utils/format'
+import { PageTemplate } from '@renderer/components/ui'
 
 const KIND_BADGE: Record<FileKind, string> = {
   inventor: 'bg-[#eef4fb] text-[#1e5aa8]',
@@ -520,48 +522,53 @@ export default function Workspace(): JSX.Element {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="page-title">冷却塔项目文件</h1>
-        <div className="flex items-center gap-0.5 rounded-md border border-line bg-[#fafbfc] p-0.5">
-          <button
-            type="button"
-            className={`rounded px-2.5 py-1 text-[12px] ${
-              view === 'query' ? 'bg-brand text-white' : 'text-slate-600 hover:text-brand'
-            }`}
-            onClick={() => setView('query')}
-            aria-pressed={view === 'query'}
-          >
-            查询界面
+    <PageTemplate
+      variant="list"
+      fill
+      eyebrow="PROJECT FILES"
+      title="冷却塔项目文件"
+      description="按塔型卡片查项目资料与 CAD 图纸；只读索引，不会改动原文件"
+      actions={
+        <>
+          <div className="flex items-center gap-0.5 rounded-ctl border border-line bg-surface2 p-0.5" role="group" aria-label="视图切换">
+            <button
+              type="button"
+              className={`rounded px-2.5 py-1 text-[12px] ${
+                view === 'query' ? 'bg-brand text-white' : 'text-secondary hover:text-brand'
+              }`}
+              onClick={() => setView('query')}
+              aria-pressed={view === 'query'}
+            >
+              查询界面
+            </button>
+            <button
+              type="button"
+              className={`rounded px-2.5 py-1 text-[12px] ${
+                view === 'towers' ? 'bg-brand text-white' : 'text-secondary hover:text-brand'
+              }`}
+              onClick={() => setView('towers')}
+              aria-pressed={view === 'towers'}
+            >
+              塔型界面
+            </button>
+            <button
+              type="button"
+              className={`rounded px-2.5 py-1 text-[12px] ${
+                view === 'cad' ? 'bg-brand text-white' : 'text-secondary hover:text-brand'
+              }`}
+              onClick={() => setView('cad')}
+              aria-pressed={view === 'cad'}
+            >
+              CAD 图纸
+            </button>
+          </div>
+          <span className="rounded bg-surface2 px-2 py-0.5 text-[11px] text-tertiary">只读：不会改动原文件</span>
+          <button type="button" className="btn-primary" onClick={() => void createWindow()}>
+            新建卡片窗口
           </button>
-          <button
-            type="button"
-            className={`rounded px-2.5 py-1 text-[12px] ${
-              view === 'towers' ? 'bg-brand text-white' : 'text-slate-600 hover:text-brand'
-            }`}
-            onClick={() => setView('towers')}
-            aria-pressed={view === 'towers'}
-          >
-            塔型界面
-          </button>
-          <button
-            type="button"
-            className={`rounded px-2.5 py-1 text-[12px] ${
-              view === 'cad' ? 'bg-brand text-white' : 'text-slate-600 hover:text-brand'
-            }`}
-            onClick={() => setView('cad')}
-            aria-pressed={view === 'cad'}
-          >
-            CAD 图纸
-          </button>
-        </div>
-        <span className="ml-auto rounded bg-[#f1f3f5] px-2 py-0.5 text-[11px] text-slate-500">
-          只读：不会改动原文件
-        </span>
-        <button type="button" className="btn-primary" onClick={() => void createWindow()}>
-          新建卡片窗口
-        </button>
-      </div>
+        </>
+      }
+    >
 
       {view === 'query' ? (
         <div className="flex min-h-0 flex-1 justify-center overflow-auto px-4 py-6">
@@ -691,8 +698,15 @@ export default function Workspace(): JSX.Element {
                   onSelect={() => void select(card.id)}
                   onRename={() => setRenameTarget({ id: card.id, name: card.name, note: card.note ?? '' })}
                   onDelete={() => {
-                    if (!window.confirm(`删除卡片「${card.name}」？只删登记记录，G 盘文件不动。`)) return
-                    void removeById(card.id)
+                    void (async () => {
+                      const ok = await askConfirm({
+                        title: '删除卡片',
+                        description: `删除卡片「${card.name}」？只删登记记录，G 盘文件不动。`,
+                        confirmLabel: '删除'
+                      })
+                      if (!ok) return
+                      void removeById(card.id)
+                    })()
                   }}
                   onOpenSources={() => {
                     setSourceTarget(card.id)
@@ -930,7 +944,7 @@ export default function Workspace(): JSX.Element {
           </div>
         </div>
       </Modal>
-    </div>
+    </PageTemplate>
   )
 }
 

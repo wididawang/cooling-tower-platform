@@ -6,7 +6,7 @@ export const UNIT_OPTIONS = ['张', '件', '套', '根', '台', '米', '个']
 
 /** 列顺序：分类 / 规格 / 单台数量 / 单位 / 备注 / 状态 + 复制/删 */
 export const ROW_GRID =
-  'grid-cols-[84px_minmax(96px,1.5fr)_56px_40px_minmax(54px,1fr)_56px]'
+  'grid-cols-[132px_minmax(96px,1.5fr)_56px_40px_minmax(54px,1fr)_56px]'
 
 /** 搜索和查重统一口径：全角转半角、乘号统一成 *、去掉所有空白、转小写 */
 export function searchKey(text: string): string {

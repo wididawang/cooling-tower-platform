@@ -5,7 +5,7 @@ export const MOTION_STORAGE_KEY = 'kelde:motion-off'
 
 export const THEME_LABELS: Record<ThemeMode, string> = {
   dark: '深色科技主题',
-  light: '浅色办公主题',
+  light: '极简商务主题',
   contrast: '高对比度'
 }
 
@@ -17,9 +17,10 @@ function safeGet(key: string): string | null {
   }
 }
 
+/** V4.0 极简高端商务风起，默认主题为浅色；旧版本存下的 'dark' 升级后按浅色处理，只保留高对比度 */
 export function getStoredTheme(): ThemeMode {
   const value = safeGet(THEME_STORAGE_KEY)
-  return value === 'light' || value === 'contrast' ? value : 'dark'
+  return value === 'contrast' ? 'contrast' : 'light'
 }
 
 export function getStoredMotionOff(): boolean {

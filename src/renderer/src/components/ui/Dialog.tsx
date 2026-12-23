@@ -16,13 +16,17 @@ export interface DialogProps {
   className?: string
 }
 
-const FOCUSABLE = 'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
+const FORM_CONTROL = 'input:not([disabled]), select:not([disabled]), textarea:not([disabled])'
+const FOCUSABLE = `${FORM_CONTROL}, button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])`
 
 /** 统一弹窗：Esc 关闭、焦点进入与归还、头部/正文/底栏三段结构 */
 export function Dialog({ open, title, description, width = 560, onClose, children, footer, tone = 'default', className }: DialogProps): JSX.Element | null {
   const titleId = useId()
   const descriptionId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
+  // onClose 多为内联箭头函数，每次渲染都是新引用；放 ref 里，避免输入时重渲染把焦点重置
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
 
   useEffect(() => {
     if (!open) return
@@ -32,7 +36,7 @@ export function Dialog({ open, title, description, width = 560, onClose, childre
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
         event.stopPropagation()
-        onClose()
+        onCloseRef.current()
         return
       }
       if (event.key !== 'Tab') return
@@ -53,8 +57,11 @@ export function Dialog({ open, title, description, width = 560, onClose, childre
     }
     window.addEventListener('keydown', onKey)
     const timer = window.setTimeout(() => {
-      const first = panelRef.current?.querySelector<HTMLElement>(FOCUSABLE)
-      first?.focus()
+      // 优先落到第一个表单控件，没有表单再退回按钮（否则会落到右上角“关闭”按钮）
+      const target =
+        panelRef.current?.querySelector<HTMLElement>(FORM_CONTROL) ??
+        panelRef.current?.querySelector<HTMLElement>(FOCUSABLE)
+      target?.focus()
     }, 0)
     return () => {
       window.clearTimeout(timer)
@@ -62,7 +69,7 @@ export function Dialog({ open, title, description, width = 560, onClose, childre
       document.body.style.overflow = bodyOverflow
       previous?.focus?.()
     }
-  }, [open, onClose])
+  }, [open])
 
   if (!open) return null
 

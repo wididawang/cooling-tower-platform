@@ -1,4 +1,4 @@
-import type { Material, MaterialCard, MaterialCardDeleted } from '@shared/types'
+import type { Material, MaterialCard, MaterialCardDeleted, MaterialImportPreview, MaterialImportRowInput } from '@shared/types'
 import { toastError, toastSuccess } from '@renderer/store/toastStore'
 import { flushAllRows } from '@renderer/utils/rowFlush'
 import { isClosed, kindOf, sortRows } from './towersUi'
@@ -10,7 +10,8 @@ export function useTowerActions(state: TowerCardsState) {
     setCollapsed, setFocusCardId, setKeyword, setKind, setMissingCardId, setMissingOnly, setMissingScope, setQuery,
     collapseAnchor, copyFrom, copyTo, newModel, purgeConfirmId, reload, removeTarget, renameTarget, renameTo, setBusy,
     setCopyFrom, setCreateOpen, setDeletedCards, setMaterials, setNewModel, setPurgeConfirmId, setRecycleOpen,
-    setRemoveTarget, setRenameTarget, setUndoingDelete, setUndoRow, undoingDelete, undoRowRef, visibleCards
+    setRemoveTarget, setRenameTarget, setUndoingDelete, setUndoRow, undoingDelete, undoRowRef, visibleCards,
+    importBusy, importPreview, setImportBusy, setImportPreview
   } = state
 
   const moveCategory = async (
@@ -366,9 +367,70 @@ export function useTowerActions(state: TowerCardsState) {
     })
   }
 
+  /** 把采购清单 Excel 拖到某张卡上：解析后先弹预览，确认才写库 */
+  const readDroppedCardFile = async (card: MaterialCard, files: File[]): Promise<void> => {
+    if (files.length === 0 || importBusy) return
+    const paths = window.api.purchase.pathsFromDrop(files)
+    const target = paths.find((item) => /\.(xlsx|xlsm)$/i.test(item)) ?? paths[0]
+    if (!target) {
+      toastError('没拿到文件路径，请从资源管理器直接拖 Excel 文件进来')
+      return
+    }
+    if (!/\.(xlsx|xlsm)$/i.test(target)) {
+      toastError('只认 .xlsx 格式的采购清单或订单配置表')
+      return
+    }
+    setImportBusy(true)
+    try {
+      const res = await window.api.engineering.parseMaterialImport(target)
+      if (!res.ok) {
+        toastError(res.error)
+        return
+      }
+      if (res.data.rows.length === 0) {
+        toastError(
+          res.data.skipped.length > 0 ? '这个文件里的行都缺型号规格，没识别出能导入的物料' : '这个文件里没识别出物料行'
+        )
+        return
+      }
+      setImportPreview({ card, preview: res.data satisfies MaterialImportPreview })
+    } finally {
+      setImportBusy(false)
+    }
+  }
+
+  const confirmCardImport = async (rows: MaterialImportRowInput[], mode: 'append' | 'replace'): Promise<void> => {
+    if (!importPreview || importBusy) return
+    const { card, preview } = importPreview
+    setImportBusy(true)
+    try {
+      const res = await window.api.material.importCardMaterials({
+        cardId: card.id,
+        mode,
+        sourceName: preview.fileName,
+        rows
+      })
+      if (!res.ok) {
+        toastError(res.error)
+        return
+      }
+      await reload()
+      revealCard(card.id)
+      const parts: string[] = []
+      if (res.data.removed > 0) parts.push(`覆盖 ${res.data.removed} 条`)
+      parts.push(`新增 ${res.data.added} 条`)
+      if (res.data.skippedExisting > 0) parts.push(`跳过已有 ${res.data.skippedExisting} 条`)
+      toastSuccess(`已导入到「${card.towerModel}」：${parts.join('，')}`)
+      setImportPreview(null)
+    } finally {
+      setImportBusy(false)
+    }
+  }
+
   return {
     moveCategory, undoCategoryOrder, resetCategoryOrder, toggleMissing, toggleCardMissing, clearSearch, revealCard,
     refreshCards, handleSaved, handleAdded, handleDeleted, undoDelete, createCard, copyCard, removeCard, renameCard,
-    openRecycle, restoreCard, purgeCard, toggleKind, toggleCollapse, setAllCollapsed
+    openRecycle, restoreCard, purgeCard, toggleKind, toggleCollapse, setAllCollapsed,
+    readDroppedCardFile, confirmCardImport
   }
 }

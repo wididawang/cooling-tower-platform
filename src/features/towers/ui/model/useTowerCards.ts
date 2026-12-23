@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Material, MaterialCard, MaterialCardDeleted, MaterialExportProgress } from '@shared/types'
+import type { Material, MaterialCard, MaterialCardDeleted, MaterialExportProgress, MaterialImportPreview } from '@shared/types'
 import { toastError } from '@renderer/store/toastStore'
 import { CATEGORY_ORDER } from '@features/purchase/main/categories'
 import { kindOf, modelHitsAll, parseTokens, searchKey, sortRows } from './towersUi'
@@ -74,6 +74,11 @@ export function useTowerCards() {
   const [copyRow, setCopyRow] = useState<Material | null>(null)
   /** 新建/复制/改名/恢复后滚过去并闪一下，不然新卡可能落在榜单最下面 */
   const [focusCardId, setFocusCardId] = useState<string | null>(null)
+  /** 拖着采购清单 Excel 悬在哪张卡上 */
+  const [dropCardId, setDropCardId] = useState<string | null>(null)
+  /** 拖入识别后的预览（目标卡片 + 识别结果） */
+  const [importPreview, setImportPreview] = useState<{ card: MaterialCard; preview: MaterialImportPreview } | null>(null)
+  const [importBusy, setImportBusy] = useState(false)
 
   const reload = async (): Promise<void> => {
     const [cardResult, materialResult] = await Promise.all([
@@ -333,6 +338,7 @@ export function useTowerCards() {
     setExportingModel, exportProgress, setExportProgress, visibleProgress, setVisibleProgress, undoRow, setUndoRow,
     undoingDelete, setUndoingDelete, undoRowRef, dragCategory, setDragCategory, overRow, setOverRow, missingOnly,
     setMissingOnly, inlineAdd, setInlineAdd, copyRow, setCopyRow, focusCardId, setFocusCardId, reload, loadInitial,
+    dropCardId, setDropCardId, importPreview, setImportPreview, importBusy, setImportBusy,
     rowsOf, categoryOptions, tokens, visibleCards, missingTotal, filtered, shownRowCount, collapseAnchor, cardColumns
   }
 }

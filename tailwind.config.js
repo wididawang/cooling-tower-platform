@@ -15,7 +15,8 @@ module.exports = {
         // 旧令牌（保留兼容）：全部指向语义变量
         brand: {
           DEFAULT: rgb('accent'),
-          dark: rgb('accent-2'),
+          dark: rgb('accent-hover'),
+          soft: rgb('accent-soft'),
           50: rgb('surface-2'),
           100: rgb('surface-3'),
           200: rgb('line-strong')
@@ -50,6 +51,9 @@ module.exports = {
         success: rgb('ok'),
         warning: rgb('warn'),
         critical: rgb('danger'),
+        okSoft: rgb('ok-soft'),
+        warnSoft: rgb('warn-soft'),
+        dangerSoft: rgb('danger-soft'),
         info: rgb('accent-2'),
         violet: rgb('purple'),
         primary: rgb('text'),
@@ -72,7 +76,16 @@ module.exports = {
         }
       },
       fontFamily: {
-        sans: ['Microsoft YaHei UI', 'Microsoft YaHei', 'Segoe UI', 'PingFang SC', 'system-ui', 'sans-serif'],
+        sans: [
+          'Inter',
+          'Segoe UI Variable Text',
+          'Segoe UI',
+          'Microsoft YaHei UI',
+          'Microsoft YaHei',
+          'PingFang SC',
+          'system-ui',
+          'sans-serif'
+        ],
         mono: ['Cascadia Mono', 'Consolas', 'Microsoft YaHei UI', 'monospace']
       },
       spacing: {

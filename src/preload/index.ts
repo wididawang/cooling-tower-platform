@@ -59,6 +59,8 @@ import type {
   MaterialExportResult,
   MaterialExportProgress,
   MaterialImportResult,
+  CardMaterialImportInput,
+  CardMaterialImportResult,
   MaterialOldExportsInput,
   MaterialOldExportsResult,
   MaterialQuery,
@@ -126,7 +128,29 @@ import type {
   TaskQuery,
   TaskStatus,
   WorkcenterOverview,
-  BusinessApi
+  BusinessApi,
+  EngineeringModel,
+  ConfigSummary,
+  ConfigDetail,
+  ConfigCreateInput,
+  ConfigUpdateInput,
+  ConfigDuplicateInput,
+  SpecInput,
+  ConfigMaterialInput,
+  ConfigMaterialPatch,
+  MaterialImportPreview,
+  MaterialImportInput,
+  ConfigMaterialImportResult,
+  SchemeBuildInput,
+  SchemeResult,
+  FileSetDetail,
+  FileBindingInput,
+  FilePickInput,
+  OrderCreateInput,
+  OrderListQuery,
+  OrderSummary,
+  OrderDetail,
+  OrderDraftUpdateInput
 } from '@shared/types'
 
 function invoke<T>(channel: string, payload?: unknown): Promise<Result<T>> {
@@ -374,7 +398,8 @@ const api: Api = {
     pickMaterialDir: () => invoke<string | null>(CHANNELS.settings.pickMaterialDir),
     pickPurchaseDir: () => invoke<string | null>(CHANNELS.settings.pickPurchaseDir),
     pickInventoryDir: () => invoke<string | null>(CHANNELS.settings.pickInventoryDir),
-    pickCadDir: () => invoke<string | null>(CHANNELS.settings.pickCadDir)
+    pickCadDir: () => invoke<string | null>(CHANNELS.settings.pickCadDir),
+    pickInventorDir: () => invoke<string | null>(CHANNELS.settings.pickInventorDir)
   },
   ai: {
     get: () => invoke<AiSettings>(CHANNELS.ai.get),
@@ -508,7 +533,61 @@ const api: Api = {
       ipcRenderer.on(CHANNELS.material.exportProgress, listener)
       return () => ipcRenderer.removeListener(CHANNELS.material.exportProgress, listener)
     },
-    importFiles: () => invoke<MaterialImportResult | null>(CHANNELS.material.importFiles)
+    importFiles: () => invoke<MaterialImportResult | null>(CHANNELS.material.importFiles),
+    importCardMaterials: (input: CardMaterialImportInput) =>
+      invoke<CardMaterialImportResult>(CHANNELS.material.importCardMaterials, input)
+  },
+  engineering: {
+    models: () => invoke<EngineeringModel[]>(CHANNELS.engineering.models),
+    createModel: (input: { modelCode: string; note?: string }) =>
+      invoke<EngineeringModel>(CHANNELS.engineering.createModel, input),
+    removeModel: (modelId: string) => invoke<void>(CHANNELS.engineering.removeModel, modelId),
+    configs: (modelId?: string) =>
+      invoke<ConfigSummary[]>(CHANNELS.engineering.configs, modelId ? { modelId } : undefined),
+    configDetail: (configId: string) => invoke<ConfigDetail>(CHANNELS.engineering.configDetail, configId),
+    createConfig: (input: ConfigCreateInput) => invoke<ConfigDetail>(CHANNELS.engineering.createConfig, input),
+    duplicateConfig: (input: ConfigDuplicateInput) =>
+      invoke<ConfigDetail>(CHANNELS.engineering.duplicateConfig, input),
+    updateConfig: (input: ConfigUpdateInput) => invoke<ConfigDetail>(CHANNELS.engineering.updateConfig, input),
+    removeConfig: (configId: string) => invoke<void>(CHANNELS.engineering.removeConfig, configId),
+    saveSpec: (input: SpecInput) => invoke<ConfigDetail>(CHANNELS.engineering.saveSpec, input),
+    removeSpec: (input: { id: string; configurationId: string }) =>
+      invoke<ConfigDetail>(CHANNELS.engineering.removeSpec, input),
+    addMaterial: (input: ConfigMaterialInput) => invoke<ConfigDetail>(CHANNELS.engineering.addMaterial, input),
+    updateMaterial: (input: ConfigMaterialPatch) =>
+      invoke<ConfigDetail>(CHANNELS.engineering.updateMaterial, input),
+    removeMaterial: (input: { id: string; configurationId: string }) =>
+      invoke<ConfigDetail>(CHANNELS.engineering.removeMaterial, input),
+    parseMaterialImport: (file: string) =>
+      invoke<MaterialImportPreview>(CHANNELS.engineering.parseMaterialImport, { file }),
+    importMaterials: (input: MaterialImportInput) =>
+      invoke<ConfigMaterialImportResult>(CHANNELS.engineering.importMaterials, input),
+    confirmBlankQty: (input: { configurationId: string }) =>
+      invoke<ConfigDetail>(CHANNELS.engineering.confirmBlankQty, input),
+    reorderMaterials: (input: { configurationId: string; orderedIds: string[] }) =>
+      invoke<ConfigDetail>(CHANNELS.engineering.reorderMaterials, input),
+    fileSet: (configId: string) => invoke<FileSetDetail>(CHANNELS.engineering.fileSet, configId),
+    saveFileBinding: (input: FileBindingInput) => invoke<FileSetDetail>(CHANNELS.engineering.saveFileBinding, input),
+    scanFileSet: (input: { configurationId: string }) =>
+      invoke<FileSetDetail>(CHANNELS.engineering.scanFileSet, input),
+    checkFileSet: (configurationId: string) => invoke<FileSetDetail>(CHANNELS.engineering.checkFileSet, configurationId),
+    pickDir: (input: FilePickInput) => invoke<string | null>(CHANNELS.engineering.pickDir, input),
+    pickFile: (input: FilePickInput) => invoke<string | null>(CHANNELS.engineering.pickFile, input),
+    openFile: (absPath: string) => invoke<void>(CHANNELS.engineering.openFile, absPath),
+    openFolder: (absPath: string) => invoke<void>(CHANNELS.engineering.openFolder, absPath)
+  },
+  selector: {
+    buildScheme: (input: SchemeBuildInput) => invoke<SchemeResult>(CHANNELS.selector.buildScheme, input)
+  },
+  orders: {
+    create: (input: OrderCreateInput) => invoke<OrderDetail>(CHANNELS.orders.create, input),
+    list: (query?: OrderListQuery) => invoke<OrderSummary[]>(CHANNELS.orders.list, query),
+    detail: (orderId: string) => invoke<OrderDetail>(CHANNELS.orders.detail, orderId),
+    updateDraft: (input: OrderDraftUpdateInput) => invoke<OrderDetail>(CHANNELS.orders.updateDraft, input),
+    confirm: (orderId: string) => invoke<OrderDetail>(CHANNELS.orders.confirm, orderId),
+    cancel: (orderId: string) => invoke<OrderDetail>(CHANNELS.orders.cancel, orderId),
+    duplicate: (orderId: string) => invoke<OrderDetail>(CHANNELS.orders.duplicate, orderId),
+    exportExcel: (orderId: string) => invoke<string | null>(CHANNELS.orders.exportExcel, orderId)
   },
   inventory: {
     list: (query?: InventoryQuery) => invoke<InventoryItem[]>(CHANNELS.inventory.list, query),

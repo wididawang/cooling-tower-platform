@@ -6,10 +6,11 @@ import type { TowerPageContext } from '../model/useTowerPage'
 
 export default function TowerCard({ card, vm }: { card: MaterialCard; vm: TowerPageContext }): JSX.Element {
   const {
-    cardMenu, collapsed, dragCategory, exportingModel, focusCardId, handleAdded, handleDeleted, handleSaved, inlineAdd,
-    missingCardId, missingOnly, missingScope, moveCategory, overRow, resetCategoryOrder, rowsOf, saveCard, setCardMenu,
-    setCopyFrom, setCopyRow, setCopyTo, setDragCategory, setInlineAdd, setOverRow, setRemoveTarget, setRenameTarget,
-    setRenameTo, setSummaryCard, summaryCard, toggleCardMissing, toggleCollapse, toggleKind, transfer
+    cardMenu, collapsed, dragCategory, dropCardId, exportingModel, focusCardId, handleAdded, handleDeleted, handleSaved,
+    inlineAdd, missingCardId, missingOnly, missingScope, moveCategory, overRow, readDroppedCardFile, resetCategoryOrder,
+    rowsOf, saveCard, setCardMenu, setCopyFrom, setCopyRow, setCopyTo, setDragCategory, setDropCardId, setInlineAdd,
+    setOverRow, setRemoveTarget, setRenameTarget, setRenameTo, setSummaryCard, summaryCard, toggleCardMissing,
+    toggleCollapse, toggleKind, transfer
   } = vm
 
             const rows = sortRows(rowsOf.get(card.towerModel) ?? [], card.categoryOrder)
@@ -67,10 +68,36 @@ export default function TowerCard({ card, vm }: { card: MaterialCard; vm: TowerP
                   }
                   void toggleCollapse(card)
                 }}
+                onDragOver={(event) => {
+                  if (!event.dataTransfer.types.includes('Files')) return
+                  event.preventDefault()
+                  event.dataTransfer.dropEffect = 'copy'
+                  if (dropCardId !== card.id) setDropCardId(card.id)
+                }}
+                onDragLeave={(event) => {
+                  const next = event.relatedTarget as Node | null
+                  if (next && event.currentTarget.contains(next)) return
+                  if (dropCardId === card.id) setDropCardId(null)
+                }}
+                onDrop={(event) => {
+                  if (!event.dataTransfer.types.includes('Files')) return
+                  event.preventDefault()
+                  setDropCardId(null)
+                  void readDroppedCardFile(card, Array.from(event.dataTransfer.files ?? []))
+                }}
                 className={`rounded-card border bg-white p-3 shadow-card transition-shadow hover:shadow-pop ${
-                  focusCardId === card.id ? 'border-brand/60 ring-2 ring-brand/30' : 'border-line'
+                  dropCardId === card.id
+                    ? 'border-brand bg-brand-soft/30 ring-2 ring-brand/40'
+                    : focusCardId === card.id
+                      ? 'border-brand/60 ring-2 ring-brand/30'
+                      : 'border-line'
                 }`}
               >
+                {dropCardId === card.id ? (
+                  <div className="mb-2 rounded border border-dashed border-brand px-2 py-1 text-[11px] text-brand">
+                    松开鼠标，把识别出的用料导入到「{card.towerModel}」
+                  </div>
+                ) : null}
                 <div
                   className="relative mb-2 flex cursor-pointer items-center gap-2"
                   title={

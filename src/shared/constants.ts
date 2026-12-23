@@ -2,7 +2,7 @@ import type { AttachmentCategory, FileKind, LibraryCategory, ProjectStatus } fro
 
 export const APP_NAME = '科尔德冷却设备技术平台'
 
-export const APP_VERSION = '3.0.0'
+export const APP_VERSION = '4.0.0'
 
 /**
  * 本机运行数据的固定落盘位置。

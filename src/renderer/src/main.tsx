@@ -4,9 +4,15 @@ import App from '@renderer/App'
 import { currentPageTarget, reportIssue } from '@renderer/store/issueStore'
 import '@renderer/styles/index.css'
 import '@renderer/styles/v3-industrial.css'
+import '@renderer/styles/v4-premium.css'
+import '@renderer/styles/liquid-glass.css'
+import '@renderer/components/background/background.css'
 import { initAppearance } from '@renderer/utils/theme'
+import { initLiquidAppearance } from '@renderer/store/appearanceStore'
 
 initAppearance()
+// Liquid Glass 主题皮肤与桌面背景（上次保存的选择在首帧渲染前就写到 <html> 上，避免闪一下默认色）
+initLiquidAppearance()
 
 const container = document.getElementById('root')
 if (!container) {

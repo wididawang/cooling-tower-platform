@@ -9,7 +9,7 @@ vi.mock('better-sqlite3', async () => ({
   default: (await import('../../../test/fakeBetterSqlite3')).FakeDatabase
 }))
 vi.mock('@main/db', () => ({ closeDb: () => undefined }))
-vi.mock('@main/db/migrate', () => ({ maxMigrationVersion: async () => 35 }))
+vi.mock('@main/db/migrate', () => ({ maxMigrationVersion: async () => 41 }))
 vi.mock('@main/utils/logger', () => ({ logger: { info: () => {}, warn: () => {}, error: () => {} } }))
 vi.mock('@main/utils/paths', () => ({ getBackupDir: () => '', getDbPath: () => '' }))
 vi.mock('@features/settings/main/settingsService', () => ({ getSettings: () => ({}) }))

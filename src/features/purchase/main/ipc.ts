@@ -6,6 +6,7 @@ import { CHANNELS } from '@shared/channels'
 import type {
   AnalysisCandidate,
   AnalysisProgress,
+  CardMaterialImportResult,
   DraftPreview,
   Material,
   MaterialCard,
@@ -52,6 +53,7 @@ import {
   createOrder,
   copyMaterialCard,
   getOrderDetail,
+  importCardMaterials,
   listMaterialCards,
   listDeletedMaterialCards,
   listMaterials,
@@ -244,6 +246,27 @@ export function registerPurchaseIpc(): void {
   handle(CHANNELS.material.upsert, materialSchema, (input): Material => upsertMaterial(input))
   handle(CHANNELS.material.update, materialUpdateSchema, (input): Material => updateMaterial(input))
   handle(CHANNELS.material.remove, idSchema, (id): void => removeMaterial(id))
+  handle(
+    CHANNELS.material.importCardMaterials,
+    z.object({
+      cardId: idSchema,
+      mode: z.enum(['append', 'replace']),
+      sourceName: z.string().trim().max(80).optional(),
+      rows: z
+        .array(
+          z.object({
+            category: text(30),
+            spec: text(120),
+            unit: text(10),
+            qtyPerTower: z.number().min(0).max(1000000).nullable(),
+            note: z.string().max(300).nullable().optional()
+          })
+        )
+        .min(1, '没有可导入的物料行')
+        .max(500, '一次最多导入 500 行')
+    }),
+    (input): CardMaterialImportResult => importCardMaterials(input)
+  )
   handle(CHANNELS.material.cards, z.undefined(), (): MaterialCard[] => listMaterialCards())
   handle(
     CHANNELS.material.createCard,

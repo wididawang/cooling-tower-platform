@@ -396,6 +396,28 @@ export interface MaterialExportProgress {
   towerModel: string
 }
 
+/** 拖入采购清单 Excel 识别后写入某张用料卡片 */
+export interface CardMaterialImportRow {
+  category: string
+  spec: string
+  unit: string
+  qtyPerTower: number | null
+  note?: string | null
+}
+
+export interface CardMaterialImportInput {
+  cardId: string
+  mode: 'append' | 'replace'
+  sourceName?: string
+  rows: CardMaterialImportRow[]
+}
+
+export interface CardMaterialImportResult {
+  added: number
+  skippedExisting: number
+  removed: number
+}
+
 export interface MaterialApi {
   list: (query?: MaterialQuery) => Promise<Result<Material[]>>
   models: () => Promise<Result<string[]>>
@@ -426,6 +448,8 @@ export interface MaterialApi {
   /** 用户确认后只删这批旧文件，本次刚导出的 keepFiles 不动 */
   cleanupOldExports: (input: { keepFiles: string[]; files: string[] }) => Promise<Result<MaterialCleanupResult>>
   importFiles: () => Promise<Result<MaterialImportResult | null>>
+  /** 拖入采购清单识别后，把物料行批量写进指定卡片（追加或清空覆盖） */
+  importCardMaterials: (input: CardMaterialImportInput) => Promise<Result<CardMaterialImportResult>>
   /** 全部导出进度（主进程逐卡推） */
   onExportProgress: (callback: (progress: MaterialExportProgress) => void) => () => void
 }

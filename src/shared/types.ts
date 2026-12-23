@@ -14,6 +14,9 @@ import type { InventoryApi } from '@features/inventory/types'
 import type { DesignApi } from '@features/design/types'
 import type { WorkcenterApi } from '@features/workcenter/types'
 import type { BusinessApi } from '@features/business/types'
+import type { EngineeringApi } from '@features/engineering/types'
+import type { SelectorApi } from '@features/selector/types'
+import type { OrdersApi } from '@features/orders/types'
 
 export type * from '@features/project/types'
 export type * from '@features/workcenter/types'
@@ -27,6 +30,9 @@ export type * from '@features/settings/types'
 export type * from '@features/purchase/types'
 export type * from '@features/inventory/types'
 export type * from '@features/design/types'
+export type * from '@features/engineering/types'
+export type * from '@features/selector/types'
+export type * from '@features/orders/types'
 export type { Result } from '@shared/result'
 
 export interface Api {
@@ -43,6 +49,9 @@ export interface Api {
   search: SearchApi
   workspace: WorkspaceApi
   material: MaterialApi
+  engineering: EngineeringApi
+  selector: SelectorApi
+  orders: OrdersApi
   purchase: PurchaseApi
   inventory: InventoryApi
   design: DesignApi

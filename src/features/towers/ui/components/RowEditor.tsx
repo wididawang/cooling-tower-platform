@@ -21,6 +21,7 @@ export default function RowEditor({ row, onSaved, onDeleted, drag, onCopy }: Row
   // 正在删这一行：挂起的自动保存不能再把旧值写回去
   const deletingRef = useRef(false)
   const rowIdRef = useRef(row.id)
+  const rootRef = useRef<HTMLDivElement>(null)
 
   const clearTimer = (): void => {
     if (timerRef.current !== null) {
@@ -29,7 +30,7 @@ export default function RowEditor({ row, onSaved, onDeleted, drag, onCopy }: Row
     }
   }
 
-  const flush = async (): Promise<void> => {
+  const flush = async (force = false): Promise<void> => {
     clearTimer()
     if (deletingRef.current) return
     const current = draftRef.current
@@ -38,6 +39,12 @@ export default function RowEditor({ row, onSaved, onDeleted, drag, onCopy }: Row
       return
     }
     const category = current.category.trim()
+    // 光标还在这行里时先不存分类改名，等离开这一行再存，避免保存后行重新归组把焦点弄丢
+    const active = document.activeElement
+    if (!force && category !== savedRef.current.category && active !== null && rootRef.current?.contains(active)) {
+      setStatus((prev) => (prev === 'saving' ? prev : 'dirty'))
+      return
+    }
     const spec = current.spec.trim()
     if (!category || !spec) {
       setStatus('error')
@@ -96,7 +103,7 @@ export default function RowEditor({ row, onSaved, onDeleted, drag, onCopy }: Row
   flushRef.current = flush
 
   useEffect(() => {
-    const fn = (): Promise<void> => flushRef.current()
+    const fn = (): Promise<void> => flushRef.current(true)
     const off = registerRowFlusher(fn)
     return () => {
       off()
@@ -173,6 +180,7 @@ export default function RowEditor({ row, onSaved, onDeleted, drag, onCopy }: Row
 
   return (
     <div
+      ref={rootRef}
       className={`border-t border-slate-100 ${
         drag?.highlight === 'before'
           ? 'shadow-[inset_0_2px_0_0_#1d5db1]'
@@ -183,6 +191,11 @@ export default function RowEditor({ row, onSaved, onDeleted, drag, onCopy }: Row
       onDragOver={drag?.onOver}
       onDragLeave={drag?.onLeave}
       onDrop={drag?.onDrop}
+      onBlur={(event) => {
+        const next = event.relatedTarget as Node | null
+        if (next !== null && event.currentTarget.contains(next)) return
+        void flushRef.current(true)
+      }}
     >
       <div className={`group grid ${ROW_GRID} items-center gap-1 py-0.5 hover:bg-slate-50/70`}>
         <div className="flex min-w-0 items-center gap-0.5">
@@ -208,7 +221,6 @@ export default function RowEditor({ row, onSaved, onDeleted, drag, onCopy }: Row
             placeholder="分类"
             title={draft.category}
             onChange={(event) => categoryChanged(event.target.value)}
-            onBlur={() => void flushRef.current()}
             onKeyDown={(event) => {
               if (!keyGuard(event)) return
               if (event.key === 'Enter') event.currentTarget.blur()

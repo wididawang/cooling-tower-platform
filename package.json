@@ -1,6 +1,6 @@
 {
   "name": "cooling-platform",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "description": "科尔德冷却设备技术平台",
   "main": "./out/main/index.js",
   "author": "kelde",

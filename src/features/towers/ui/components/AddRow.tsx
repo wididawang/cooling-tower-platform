@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { Material } from '@shared/types'
 import { qtyProblem, unitOfCategory } from '@features/purchase/main/categories'
@@ -40,6 +40,15 @@ export default function AddRow({
   const [note, setNote] = useState('')
   const [saving, setSaving] = useState(false)
   const specRef = useRef<HTMLInputElement | null>(null)
+  const categoryRef = useRef<HTMLInputElement | null>(null)
+
+  // 只在首次展开时落一次焦点：分组加行已经带好分类，直接填规格；单独加行先填分类名字
+  useEffect(() => {
+    if (!open) return
+    const target = defaultCategory ? specRef.current : categoryRef.current
+    target?.focus()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
 
   const specKeyValue = searchKey(spec)
   const duplicate = specKeyValue !== '' && existingSpecs.some((item) => searchKey(item) === specKeyValue)
@@ -98,7 +107,6 @@ export default function AddRow({
       setSpec('')
       setQty('1')
       setNote('')
-      window.setTimeout(() => specRef.current?.focus(), 0)
     } finally {
       setSaving(false)
     }
@@ -124,10 +132,12 @@ export default function AddRow({
     <div className={`${compact ? 'mt-1 w-full' : 'mt-1'} rounded border border-line bg-slate-50 p-1.5`}>
       <div className={`grid ${ROW_GRID} items-center gap-1`}>
         <input
+          ref={categoryRef}
           value={category}
           list="tower-category-options"
           className={cellInput}
           placeholder="分类"
+          title={category}
           onChange={(event) => setCategory(event.target.value)}
           onKeyDown={submitOnEnter}
           onBlur={() => {
@@ -137,7 +147,6 @@ export default function AddRow({
         />
         <input
           ref={specRef}
-          autoFocus
           value={spec}
           className={`${cellInput} ${duplicate ? '!border-red-400 !bg-red-50/40' : ''}`}
           placeholder="规格，如 3000*1250*1.8"

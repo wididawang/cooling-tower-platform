@@ -1,7 +1,9 @@
 node_modules/
+node_modules.shared/
 out/
 out-smoke/
 release/
+release-dir/
 dist/
 *.log
 .vscode/

@@ -23,6 +23,9 @@ import { registerDocumentsIpc } from '@features/documents/main/ipc'
 import { registerDashboardIpc } from '@features/dashboard/main/dashboardIpc'
 import { registerWorkcenterIpc } from '@features/workcenter/main/ipc'
 import { registerBusinessIpc } from '@features/business/main/ipc'
+import { registerEngineeringIpc } from '@features/engineering/main/ipc'
+import { registerSelectorIpc } from '@features/selector/main/ipc'
+import { registerOrdersIpc } from '@features/orders/main/ipc'
 
 /**
  * 统一包装：可信来源校验 -> fatal 状态检查 -> zod 校验入参 -> 调业务 -> Result 包装 -> 异常兜底。
@@ -76,5 +79,8 @@ export function registerAllIpc(): void {
   registerDashboardIpc()
   registerWorkcenterIpc()
   registerBusinessIpc()
+  registerEngineeringIpc()
+  registerSelectorIpc()
+  registerOrdersIpc()
   logger.info('IPC 通道注册完成')
 }

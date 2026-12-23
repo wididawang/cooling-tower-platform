@@ -56,7 +56,8 @@ export const CHANNELS = {
     pickMaterialDir: 'settings:pickMaterialDir',
     pickPurchaseDir: 'settings:pickPurchaseDir',
     pickInventoryDir: 'settings:pickInventoryDir',
-    pickCadDir: 'settings:pickCadDir'
+    pickCadDir: 'settings:pickCadDir',
+    pickInventorDir: 'settings:pick-inventor-dir'
   },
   ai: {
     get: 'ai:get',
@@ -161,7 +162,50 @@ export const CHANNELS = {
     exportProgress: 'material:export-progress',
     oldExports: 'material:old-exports',
     cleanupOldExports: 'material:cleanup-old-exports',
-    importFiles: 'material:import-files'
+    importFiles: 'material:import-files',
+    importCardMaterials: 'material:import-card-materials'
+  },
+  /** V4.0 工程资料库：塔型配置、规格参数、按配置的单台用料、配置版本 */
+  engineering: {
+    models: 'engineering:models',
+    createModel: 'engineering:create-model',
+    removeModel: 'engineering:remove-model',
+    configs: 'engineering:configs',
+    configDetail: 'engineering:config-detail',
+    createConfig: 'engineering:create-config',
+    duplicateConfig: 'engineering:duplicate-config',
+    updateConfig: 'engineering:update-config',
+    removeConfig: 'engineering:remove-config',
+    saveSpec: 'engineering:save-spec',
+    removeSpec: 'engineering:remove-spec',
+    addMaterial: 'engineering:add-material',
+    updateMaterial: 'engineering:update-material',
+    removeMaterial: 'engineering:remove-material',
+    parseMaterialImport: 'engineering:parse-material-import',
+    importMaterials: 'engineering:import-materials',
+    confirmBlankQty: 'engineering:confirm-blank-qty',
+    reorderMaterials: 'engineering:reorder-materials',
+    fileSet: 'engineering:file-set',
+    saveFileBinding: 'engineering:save-file-binding',
+    scanFileSet: 'engineering:scan-file-set',
+    checkFileSet: 'engineering:check-file-set',
+    pickDir: 'engineering:pick-dir',
+    pickFile: 'engineering:pick-file',
+    openFile: 'engineering:open-file',
+    openFolder: 'engineering:open-folder'
+  },
+  selector: {
+    buildScheme: 'selector:build-scheme'
+  },
+  orders: {
+    create: 'orders:create',
+    list: 'orders:list',
+    detail: 'orders:detail',
+    updateDraft: 'orders:update-draft',
+    confirm: 'orders:confirm',
+    cancel: 'orders:cancel',
+    duplicate: 'orders:duplicate',
+    exportExcel: 'orders:export-excel'
   },
   purchase: {
     list: 'purchase:list',

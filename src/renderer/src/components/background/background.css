@@ -1,0 +1,521 @@
+/* ==========================================================================
+ * KELDE V4.0 · DYNAMIC QUANTUM INTERFACE
+ * 全局五层动态科技背景：深空渐变 / 动态极光 / Canvas 粒子网络 / 3D 空间网格 / 鼠标交互光球
+ *
+ * - 背景根节点 .dq-backdrop：position: fixed; inset: 0; z-index: 0; pointer-events: none
+ * - 业务外壳 .v4-app 在 liquid-glass.css 里是 position: relative; z-index: 1，始终在背景之上
+ * - 所有覆盖规则限定在 html[data-bg-kind='quantum'] 下，切回其它背景类型时恢复 Liquid Glass 原样
+ * - 本文件在 index.css / v3-industrial.css / v4-premium.css / liquid-glass.css 之后加载
+ * ========================================================================== */
+
+html[data-bg-kind='quantum'] {
+  --app-bg-rgb: 7 17 31;
+  --dq-card-rgb: 13 25 45;
+  --dq-line-rgb: 100 180 255;
+}
+html[data-bg-kind='quantum'] body {
+  background-color: #07111f;
+  background-image: none;
+}
+
+/* ==========================================================================
+ * 第一层：深空基础背景
+ * ========================================================================== */
+.dq-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: #07111f;
+  isolation: isolate;
+}
+.dq-base {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(1100px 760px at 12% 8%, rgb(22 119 255 / 0.22) 0%, transparent 60%),
+    radial-gradient(900px 680px at 88% 18%, rgb(0 217 255 / 0.12) 0%, transparent 58%),
+    radial-gradient(1000px 820px at 52% 108%, rgb(128 91 255 / 0.22) 0%, transparent 62%),
+    linear-gradient(155deg, #07111f 0%, #0a1628 46%, #101a35 100%);
+}
+
+/* ==========================================================================
+ * 第二层：动态极光（4 组不同位置 / 周期 / 缓动曲线的光团）
+ * ========================================================================== */
+.dq-aurora {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.dq-aurora-blob {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  filter: blur(42px);
+  mix-blend-mode: screen;
+  opacity: 0.55;
+  will-change: transform, opacity;
+  transform: translate3d(0, 0, 0);
+}
+.dq-blob-1 {
+  left: -8vw;
+  top: -24vh;
+  width: clamp(420px, 62vw, 880px);
+  height: clamp(420px, 62vw, 880px);
+  background: radial-gradient(circle at 42% 42%, rgb(22 119 255 / 0.58) 0%, rgb(22 119 255 / 0.24) 34%, transparent 70%);
+  animation: dq-aurora-1 18s ease-in-out -5s infinite;
+}
+.dq-blob-2 {
+  right: -12vw;
+  top: -18vh;
+  width: clamp(380px, 54vw, 760px);
+  height: clamp(380px, 54vw, 760px);
+  background: radial-gradient(circle at 50% 46%, rgb(0 217 255 / 0.42) 0%, rgb(22 119 255 / 0.2) 38%, transparent 70%);
+  animation: dq-aurora-2 23s cubic-bezier(0.45, 0.05, 0.55, 0.95) -11s infinite;
+}
+.dq-blob-3 {
+  left: 24vw;
+  bottom: -34vh;
+  width: clamp(460px, 66vw, 940px);
+  height: clamp(460px, 66vw, 940px);
+  background: radial-gradient(circle at 48% 48%, rgb(128 91 255 / 0.5) 0%, rgb(128 91 255 / 0.2) 36%, transparent 70%);
+  animation: dq-aurora-3 19s ease-in-out -2s infinite;
+}
+.dq-blob-4 {
+  left: -18vw;
+  bottom: -12vh;
+  width: clamp(320px, 40vw, 580px);
+  height: clamp(320px, 40vw, 580px);
+  background: radial-gradient(circle at 50% 50%, rgb(0 217 255 / 0.34) 0%, rgb(128 91 255 / 0.16) 42%, transparent 72%);
+  animation: dq-aurora-4 26s ease-in-out -16s infinite;
+}
+
+@keyframes dq-aurora-1 {
+  0% {
+    transform: translate3d(-3%, -2%, 0) scale(1);
+    opacity: 0.5;
+  }
+  38% {
+    transform: translate3d(9%, 7%, 0) scale(1.14);
+    opacity: 0.72;
+  }
+  70% {
+    transform: translate3d(-2%, 11%, 0) scale(0.96);
+    opacity: 0.48;
+  }
+  100% {
+    transform: translate3d(-3%, -2%, 0) scale(1);
+    opacity: 0.5;
+  }
+}
+@keyframes dq-aurora-2 {
+  0% {
+    transform: translate3d(4%, -4%, 0) scale(0.95);
+    opacity: 0.44;
+  }
+  44% {
+    transform: translate3d(-9%, 9%, 0) scale(1.16);
+    opacity: 0.66;
+  }
+  76% {
+    transform: translate3d(3%, 14%, 0) scale(1.02);
+    opacity: 0.5;
+  }
+  100% {
+    transform: translate3d(4%, -4%, 0) scale(0.95);
+    opacity: 0.44;
+  }
+}
+@keyframes dq-aurora-3 {
+  0% {
+    transform: translate3d(0, 4%, 0) scale(0.98);
+    opacity: 0.46;
+  }
+  40% {
+    transform: translate3d(-10%, -8%, 0) scale(1.18);
+    opacity: 0.68;
+  }
+  74% {
+    transform: translate3d(7%, -2%, 0) scale(1.04);
+    opacity: 0.5;
+  }
+  100% {
+    transform: translate3d(0, 4%, 0) scale(0.98);
+    opacity: 0.46;
+  }
+}
+@keyframes dq-aurora-4 {
+  0% {
+    transform: translate3d(-4%, 6%, 0) scale(1);
+    opacity: 0.34;
+  }
+  50% {
+    transform: translate3d(14%, -10%, 0) scale(1.2);
+    opacity: 0.56;
+  }
+  100% {
+    transform: translate3d(-4%, 6%, 0) scale(1);
+    opacity: 0.34;
+  }
+}
+
+/* ==========================================================================
+ * 第四层：3D 空间网格（底部远景）
+ * ========================================================================== */
+.dq-grid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 46vh;
+  min-height: 300px;
+  overflow: hidden;
+  opacity: 0.78;
+  -webkit-mask-image: linear-gradient(to top, rgb(0 0 0 / 0.92) 0%, rgb(0 0 0 / 0.6) 44%, transparent 96%);
+  mask-image: linear-gradient(to top, rgb(0 0 0 / 0.92) 0%, rgb(0 0 0 / 0.6) 44%, transparent 96%);
+}
+.dq-grid-horizon {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: 14%;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(0 217 255 / 0.28) 28%,
+    rgb(140 200 255 / 0.5) 50%,
+    rgb(0 217 255 / 0.28) 72%,
+    transparent 100%
+  );
+  box-shadow: 0 0 20px rgb(0 217 255 / 0.2);
+  opacity: 0.62;
+}
+.dq-grid-horizon::after {
+  content: '';
+  position: absolute;
+  left: 18%;
+  right: 18%;
+  top: -36px;
+  height: 72px;
+  background: radial-gradient(ellipse at 50% 100%, rgb(0 217 255 / 0.14), transparent 72%);
+}
+.dq-grid-stage {
+  position: absolute;
+  inset: 14% 0 0 0;
+  perspective: 430px;
+  perspective-origin: 50% 0%;
+  overflow: hidden;
+}
+.dq-grid-plane {
+  position: absolute;
+  left: -55%;
+  right: -55%;
+  top: 0;
+  height: 280%;
+  transform-origin: 50% 0%;
+  transform: rotateX(64deg);
+  background-image: linear-gradient(rgb(72 156 255 / 0.22) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(72 156 255 / 0.18) 1px, transparent 1px);
+  background-size: 58px 58px;
+  animation: dq-grid-flow 20s linear infinite;
+  opacity: 0.9;
+  backface-visibility: hidden;
+}
+@keyframes dq-grid-flow {
+  from {
+    background-position: 0 0, 0 0;
+  }
+  to {
+    background-position: 0 58px, 0 0;
+  }
+}
+.dq-grid-sweep {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 46%;
+  pointer-events: none;
+  background: linear-gradient(
+    104deg,
+    transparent 0%,
+    rgb(0 217 255 / 0.05) 34%,
+    rgb(120 190 255 / 0.14) 50%,
+    rgb(0 217 255 / 0.05) 66%,
+    transparent 100%
+  );
+  filter: blur(2px);
+  mix-blend-mode: screen;
+  transform: translateX(-140%) skewX(-18deg);
+  animation: dq-grid-sweep 15s ease-in-out -4s infinite;
+}
+@keyframes dq-grid-sweep {
+  0% {
+    transform: translateX(-140%) skewX(-18deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  58% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translateX(330%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+/* ==========================================================================
+ * 第三层：Canvas 粒子网络
+ * ========================================================================== */
+.dq-particles {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ==========================================================================
+ * 第五层：鼠标交互光球
+ * ========================================================================== */
+.dq-glow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 540px;
+  height: 540px;
+  margin-left: -270px;
+  margin-top: -270px;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  transform: translate3d(-9999px, -9999px, 0);
+}
+.dq-glow::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgb(0 217 255 / 0.16) 0%,
+    rgb(22 119 255 / 0.12) 26%,
+    rgb(128 91 255 / 0.08) 48%,
+    transparent 70%
+  );
+  filter: blur(8px);
+}
+.dq-glow::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 96px;
+  height: 96px;
+  margin: -48px 0 0 -48px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgb(186 236 255 / 0.38) 0%,
+    rgb(0 217 255 / 0.22) 38%,
+    rgb(22 119 255 / 0.1) 64%,
+    transparent 76%
+  );
+  filter: blur(4px);
+}
+
+/* ==========================================================================
+ * 可读性暗角：压住四周亮度，保证文字与表格信息识别
+ * ========================================================================== */
+.dq-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 100% at 50% 42%, transparent 44%, rgb(3 8 18 / 0.46) 100%),
+    linear-gradient(180deg, rgb(3 8 18 / 0.26) 0%, transparent 16%, transparent 80%, rgb(3 8 18 / 0.3) 100%);
+}
+
+/* ==========================================================================
+ * 暂停 / 节能 / 减少动效
+ * ========================================================================== */
+.dq-paused .dq-aurora-blob,
+.dq-paused .dq-grid-plane,
+.dq-paused .dq-grid-sweep {
+  animation-play-state: paused !important;
+}
+.dq-quality-eco .dq-aurora-blob,
+.dq-quality-eco .dq-grid-plane,
+.dq-quality-eco .dq-grid-sweep {
+  animation: none !important;
+}
+.dq-quality-eco .dq-aurora-blob {
+  opacity: 0.44;
+}
+.dq-quality-eco .dq-grid-sweep {
+  opacity: 0;
+}
+html[data-motion='off'] .dq-aurora-blob,
+html[data-motion='off'] .dq-grid-plane,
+html[data-motion='off'] .dq-grid-sweep {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dq-aurora-blob,
+  .dq-grid-plane,
+  .dq-grid-sweep {
+    animation: none !important;
+  }
+  .dq-grid-sweep {
+    opacity: 0;
+  }
+}
+
+/* ==========================================================================
+ * 业务卡片与表单：深色玻璃质感（只在动态科技背景启用时覆盖）
+ * ========================================================================== */
+html[data-bg-kind='quantum'] .v4-card,
+html[data-bg-kind='quantum'] .v4-steps {
+  background: rgb(var(--dq-card-rgb) / 0.72);
+  border: 1px solid rgb(var(--dq-line-rgb) / 0.12);
+  box-shadow: 0 12px 34px rgb(0 6 18 / 0.34), inset 0 1px 0 rgb(255 255 255 / 0.05);
+  -webkit-backdrop-filter: blur(12px) saturate(145%);
+  backdrop-filter: blur(12px) saturate(145%);
+  transition: transform 220ms var(--ease-ui), border-color 220ms var(--ease-ui), box-shadow 220ms var(--ease-ui),
+    background-color 220ms var(--ease-ui);
+}
+html[data-bg-kind='quantum'] .v4-card:hover {
+  transform: translateY(-2px);
+  border-color: rgb(var(--dq-line-rgb) / 0.26);
+  box-shadow: 0 16px 42px rgb(0 6 18 / 0.4), 0 0 26px rgb(22 119 255 / 0.14),
+    inset 0 1px 0 rgb(255 255 255 / 0.08);
+}
+
+html[data-bg-kind='quantum'] .v4-sidebar,
+html[data-bg-kind='quantum'] .v4-header,
+html[data-bg-kind='quantum'] .v4-actionbar {
+  background: rgb(10 21 40 / 0.66);
+  border-color: rgb(var(--dq-line-rgb) / 0.14);
+  box-shadow: 0 14px 40px rgb(0 6 18 / 0.36), inset 0 1px 0 rgb(255 255 255 / 0.06);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+}
+html[data-bg-kind='quantum'] .v4-header {
+  background: rgb(10 21 40 / 0.6);
+}
+html[data-bg-kind='quantum'] .v4-nav-item.v4-nav-item-active,
+html[data-bg-kind='quantum'] .v4-nav-item.v4-nav-item-active:hover {
+  background: linear-gradient(180deg, rgb(0 217 255 / 0.16), rgb(22 119 255 / 0.1));
+  color: rgb(196 235 255);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 0 18px rgb(22 119 255 / 0.12);
+}
+
+html[data-bg-kind='quantum'] .v4-input,
+html[data-bg-kind='quantum'] .v4-textarea,
+html[data-bg-kind='quantum'] .v4-select {
+  background-color: rgb(8 19 36 / 0.78);
+  border-color: rgb(var(--dq-line-rgb) / 0.18);
+  color: rgb(var(--text-rgb));
+}
+html[data-bg-kind='quantum'] .v4-input:hover:not(:disabled),
+html[data-bg-kind='quantum'] .v4-textarea:hover:not(:disabled),
+html[data-bg-kind='quantum'] .v4-select:hover:not(:disabled) {
+  border-color: rgb(var(--dq-line-rgb) / 0.34);
+}
+html[data-bg-kind='quantum'] .v4-input:focus,
+html[data-bg-kind='quantum'] .v4-textarea:focus,
+html[data-bg-kind='quantum'] .v4-select:focus {
+  border-color: rgb(0 217 255 / 0.72);
+  box-shadow: 0 0 0 3px rgb(0 217 255 / 0.14), 0 0 18px rgb(22 119 255 / 0.14);
+}
+html[data-bg-kind='quantum'] .v4-search {
+  background: rgb(8 19 36 / 0.74);
+  border-color: rgb(var(--dq-line-rgb) / 0.18);
+}
+html[data-bg-kind='quantum'] .v4-search:hover {
+  border-color: rgb(var(--dq-line-rgb) / 0.34);
+}
+html[data-bg-kind='quantum'] .v4-search:focus-within {
+  border-color: rgb(0 217 255 / 0.72);
+  background: rgb(8 19 36 / 0.88);
+  box-shadow: 0 0 0 3px rgb(0 217 255 / 0.14), 0 0 18px rgb(22 119 255 / 0.14);
+}
+html[data-bg-kind='quantum'] .v4-btn-secondary {
+  background: rgb(15 31 56 / 0.72);
+  border-color: rgb(var(--dq-line-rgb) / 0.2);
+  color: rgb(var(--text-rgb));
+}
+html[data-bg-kind='quantum'] .v4-btn-secondary:hover:not(:disabled) {
+  background: rgb(28 54 90 / 0.8);
+  border-color: rgb(var(--dq-line-rgb) / 0.4);
+}
+
+html[data-bg-kind='quantum'] .v4-table thead th {
+  background: rgb(13 29 52 / 0.92);
+  border-bottom-color: rgb(var(--dq-line-rgb) / 0.16);
+  color: rgb(168 190 220);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+html[data-bg-kind='quantum'] .v4-table tbody td {
+  border-bottom-color: rgb(var(--dq-line-rgb) / 0.08);
+}
+html[data-bg-kind='quantum'] .v4-table tbody tr:hover > td {
+  background: rgb(22 119 255 / 0.09);
+}
+html[data-bg-kind='quantum'] .v4-table tbody tr[data-selected='true'] > td,
+html[data-bg-kind='quantum'] .v4-table tbody tr[data-dragover='true'] > td {
+  background: rgb(0 217 255 / 0.1);
+}
+html[data-bg-kind='quantum'] .v4-table-foot {
+  background: rgb(10 22 42 / 0.72);
+  border-top-color: rgb(var(--dq-line-rgb) / 0.12);
+}
+
+html[data-bg-kind='quantum'] .v4-modal,
+html[data-bg-kind='quantum'] .modal-panel,
+html[data-bg-kind='quantum'] .lg-dropdown,
+html[data-bg-kind='quantum'] .lg-menu {
+  background: rgb(11 24 45 / 0.92);
+  border-color: rgb(var(--dq-line-rgb) / 0.2);
+  box-shadow: 0 22px 58px rgb(0 6 18 / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.07);
+}
+html[data-bg-kind='quantum'] .v4-actionbar {
+  background: rgb(10 21 40 / 0.74);
+}
+
+/* 外观设置里的动态背景预览 */
+.lg-bg-preview[data-quantum='true'] .dq-preview-aurora {
+  position: absolute;
+  inset: -24px;
+  background:
+    radial-gradient(260px 180px at 18% 24%, rgb(22 119 255 / 0.5), transparent 68%),
+    radial-gradient(240px 170px at 82% 22%, rgb(0 217 255 / 0.34), transparent 68%),
+    radial-gradient(280px 200px at 58% 108%, rgb(128 91 255 / 0.46), transparent 70%);
+  filter: blur(14px);
+  animation: dq-preview-drift 12s ease-in-out infinite alternate;
+}
+@keyframes dq-preview-drift {
+  from {
+    transform: translate3d(-3%, -2%, 0) scale(1);
+    opacity: 0.82;
+  }
+  to {
+    transform: translate3d(4%, 4%, 0) scale(1.08);
+    opacity: 1;
+  }
+}
+
+/* ==========================================================================
+ * 降级与打印
+ * ========================================================================== */
+@media print {
+  .dq-backdrop {
+    display: none !important;
+  }
+}

@@ -17,6 +17,7 @@ const setSchema = z.object({
     purchaseExportDir: z.string().trim().min(1, '采购清单保存目录不能为空').max(260).optional(),
     inventoryExportDir: z.string().trim().min(1, '库存材料保存目录不能为空').max(260).optional(),
     cadLibraryDir: z.string().trim().min(1, 'CAD 图纸保存目录不能为空').max(260).optional(),
+    inventorDir: z.string().trim().max(260).optional(),
     backupKeep: z.number().int().min(1).max(365).optional()
   })
 })
@@ -60,5 +61,9 @@ export function registerSettingsIpc(): void {
 
   handle(CHANNELS.settings.pickCadDir, emptySchema, (): Promise<string | null> =>
     pickDirectory('选择 CAD 图纸库保存目录（拖入的 dwg/dxf 会复制到这里）', getSettings().cadLibraryDir)
+  )
+
+  handle(CHANNELS.settings.pickInventorDir, emptySchema, (): Promise<string | null> =>
+    pickDirectory('选择 Inventor 模型目录（只读引用，不复制文件）', getSettings().inventorDir)
   )
 }

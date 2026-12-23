@@ -101,6 +101,8 @@ export interface Settings {
   inventoryExportDir: string
   /** CAD 图纸库：拖入/添加的 dwg/dxf 复制到这里，卡片登记副本，默认 G:\LC\AI产出\CAD图纸库 */
   cadLibraryDir: string
+  /** Inventor 模型目录（V4.0 全局默认，新建绑定时作为默认路径；为空表示未设置） */
+  inventorDir: string
 }
 
 export type SettingsPatch = Partial<Settings>
@@ -180,4 +182,5 @@ export interface SettingsApi {
   pickPurchaseDir: () => Promise<Result<string | null>>
   pickInventoryDir: () => Promise<Result<string | null>>
   pickCadDir: () => Promise<Result<string | null>>
+  pickInventorDir: () => Promise<Result<string | null>>
 }

@@ -2,8 +2,11 @@ import { createHashRouter } from 'react-router-dom'
 import AppLayout from '@renderer/components/AppLayout'
 import AssemblyPage from '@features/assembly/ui/page'
 import CuttingPage from '@features/cutting/ui/page'
-import DashboardPage from '@features/dashboard/ui/page'
 import DesignPage from '@features/design/ui/page'
+import EngineeringPage from '@features/engineering/ui/page'
+import SelectorPage from '@features/selector/ui/page'
+import SchemePage from '@features/scheme/ui/page'
+import OrdersPage from '@features/orders/ui/page'
 import HelpPage from '@features/help/ui/HelpPage'
 import InventoryPage from '@features/inventory/ui/page'
 import LibraryPage from '@features/library/ui/page'
@@ -36,7 +39,8 @@ export const router = createHashRouter([
     path: '/',
     element: <AppLayout />,
     children: [
-      { index: true, element: <DashboardPage /> },
+      // V4.0 P5：默认首页改为智能选型；其余旧路由保留但不出现在左侧菜单
+      { index: true, element: <SelectorPage /> },
       { path: 'tasks', element: <TaskCenterPage /> },
       { path: 'calendar', element: <CalendarPage /> },
       { path: 'inbox', element: <InboxPage /> },
@@ -54,6 +58,10 @@ export const router = createHashRouter([
       { path: 'projects', element: <Projects /> },
       { path: 'projects/:id', element: <ProjectDetail /> },
       { path: 'library', element: <LibraryPage /> },
+      { path: 'engineering', element: <EngineeringPage /> },
+      { path: 'selector', element: <SelectorPage /> },
+      { path: 'scheme', element: <SchemePage /> },
+      { path: 'orders', element: <OrdersPage /> },
       { path: 'products', element: <ProductsPage /> },
       { path: 'workspace', element: <WorkspacePage /> },
       { path: 'design', element: <DesignPage /> },

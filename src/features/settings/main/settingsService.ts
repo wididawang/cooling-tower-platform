@@ -23,6 +23,7 @@ const KEY_MATERIAL_DIR = 'materialExportDir'
 const KEY_PURCHASE_DIR = 'purchaseExportDir'
 const KEY_INVENTORY_DIR = 'inventoryExportDir'
 const KEY_CAD_DIR = 'cadLibraryDir'
+const KEY_INVENTOR_DIR = 'inventorDir'
 
 /** 旧版本只存了一个 libraryRoot，读的时候自动当成“一个来源目录” */
 function parseRoots(storedRoots: string | undefined, fallback: string): string[] {
@@ -71,6 +72,7 @@ export function getSettings(): Settings {
     storedInventoryDir && storedInventoryDir.length > 0 ? storedInventoryDir : getDefaultInventoryDir()
   const storedCadDir = stored[KEY_CAD_DIR]?.trim()
   const cadLibraryDir = storedCadDir && storedCadDir.length > 0 ? storedCadDir : getDefaultCadDir()
+  const inventorDir = stored[KEY_INVENTOR_DIR]?.trim() ?? ''
   return {
     rootDir,
     libraryRoot: libraryRoots[0] ?? '',
@@ -79,7 +81,8 @@ export function getSettings(): Settings {
     materialExportDir,
     purchaseExportDir,
     inventoryExportDir,
-    cadLibraryDir
+    cadLibraryDir,
+    inventorDir
   }
 }
 
@@ -208,6 +211,18 @@ export async function updateSettings(patch: SettingsPatch): Promise<Settings> {
     const usable = await isDirUsable(cadLibraryDir)
     if (!usable) throw new AppError('该目录不可创建或不可写，请换一个目录')
     setSetting(KEY_CAD_DIR, cadLibraryDir)
+  }
+  if (patch.inventorDir !== undefined) {
+    const inventorDir = patch.inventorDir.trim()
+    if (!inventorDir) {
+      setSetting(KEY_INVENTOR_DIR, '')
+    } else {
+      if (!path.isAbsolute(inventorDir)) {
+        throw new AppError('Inventor 模型目录必须是绝对路径，例如 G:\\LC\\AI产出\\冷却塔零件装配库')
+      }
+      if (!existsSync(inventorDir)) throw new AppError('Inventor 模型目录不存在，请选择一个已存在的文件夹')
+      setSetting(KEY_INVENTOR_DIR, inventorDir)
+    }
   }
   return getSettings()
 }

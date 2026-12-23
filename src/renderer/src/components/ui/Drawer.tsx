@@ -12,12 +12,16 @@ export interface DrawerProps {
   footer?: ReactNode
 }
 
-const FOCUSABLE = 'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
+const FORM_CONTROL = 'input:not([disabled]), select:not([disabled]), textarea:not([disabled])'
+const FOCUSABLE = `${FORM_CONTROL}, button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])`
 
 /** 统一右侧抽屉：与 Dialog 共用 Esc、焦点陷阱与焦点归还规则，宽度自适应小屏 */
 export function Drawer({ open, title, width = 480, onClose, children, footer }: DrawerProps): JSX.Element | null {
   const titleId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
+  // 同 Dialog：onClose 放 ref，避免输入重渲染时重复执行焦点迁移
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
 
   useEffect(() => {
     if (!open) return
@@ -27,7 +31,7 @@ export function Drawer({ open, title, width = 480, onClose, children, footer }: 
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
         event.stopPropagation()
-        onClose()
+        onCloseRef.current()
         return
       }
       if (event.key !== 'Tab') return
@@ -47,8 +51,10 @@ export function Drawer({ open, title, width = 480, onClose, children, footer }: 
     }
     window.addEventListener('keydown', onKey)
     const timer = window.setTimeout(() => {
-      const first = panelRef.current?.querySelector<HTMLElement>(FOCUSABLE)
-      first?.focus()
+      const target =
+        panelRef.current?.querySelector<HTMLElement>(FORM_CONTROL) ??
+        panelRef.current?.querySelector<HTMLElement>(FOCUSABLE)
+      target?.focus()
     }, 0)
     return () => {
       window.clearTimeout(timer)
@@ -56,7 +62,7 @@ export function Drawer({ open, title, width = 480, onClose, children, footer }: 
       document.body.style.overflow = bodyOverflow
       previous?.focus?.()
     }
-  }, [open, onClose])
+  }, [open])
 
   if (!open) return null
 

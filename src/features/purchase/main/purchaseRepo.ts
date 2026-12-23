@@ -2,6 +2,8 @@ import { randomUUID } from 'crypto'
 import { getDb } from '@main/db'
 import { AppError } from '@main/utils/result'
 import type {
+  CardMaterialImportInput,
+  CardMaterialImportResult,
   ItemSource,
   Material,
   MaterialCard,
@@ -43,6 +45,13 @@ export { compareTowerModel, guessCardKind }
 
 /** 回收站里塔型名的后缀：加在卡名后面，把原名的唯一索引让出来 */
 const TRASH_MARK = '#删除'
+
+/**
+ * V4.0 起一个塔型可以挂多个配置，每个配置一张用料卡。
+ * 旧「单台用料」页只认 V3.0 旧卡（没挂配置的卡 + 回填的默认配置卡）；新配置卡在「工程资料库」里维护。
+ */
+const LEGACY_CARD_SCOPE =
+  '(c.configuration_id IS NULL OR EXISTS (SELECT 1 FROM tower_configurations tc WHERE tc.id = c.configuration_id AND tc.is_legacy_default = 1))'
 
 /** 同一张卡里「分类 + 规格」是主键，写入前先查有没有撞上别的行 */
 function assertMaterialKeyFree(
@@ -204,7 +213,8 @@ export function listMaterials(query: MaterialQuery = {}): Material[] {
   const where: string[] = []
   const params: Record<string, unknown> = {}
   // 物料挂在 card_id 上：卡片进回收站后，它的物料自动不算数；没挂卡的老数据照旧显示
-  where.push('(c.id IS NULL OR c.deleted_at IS NULL)')
+  // V4.0：只看旧卡（默认配置）的物料，新配置的物料在「工程资料库」里维护
+  where.push(`(c.id IS NULL OR (c.deleted_at IS NULL AND ${LEGACY_CARD_SCOPE}))`)
   if (query.cardId) {
     where.push('m.card_id = @cardId')
     params.cardId = query.cardId
@@ -232,7 +242,7 @@ export function listMaterialModels(): string[] {
     .prepare(
       `SELECT DISTINCT m.tower_model AS model FROM materials m
        LEFT JOIN material_cards c ON c.id = m.card_id
-       WHERE (c.id IS NULL OR c.deleted_at IS NULL) AND m.tower_model <> ''
+       WHERE (c.id IS NULL OR (c.deleted_at IS NULL AND ${LEGACY_CARD_SCOPE})) AND m.tower_model <> ''
        ORDER BY m.tower_model`
     )
     .all() as {
@@ -245,8 +255,14 @@ export function upsertMaterial(input: MaterialUpsertInput): Material {
   const db = getDb()
   const now = new Date().toISOString()
   const name = input.name?.trim() || `${input.category} ${input.spec}`.trim()
+  // 只在旧卡（默认配置）里按 分类+塔型+规格 找；新配置的物料不归旧页面改
   const existing = db
-    .prepare('SELECT * FROM materials WHERE category = ? AND tower_model = ? AND spec = ?')
+    .prepare(
+      `SELECT m.* FROM materials m LEFT JOIN material_cards c ON c.id = m.card_id
+       WHERE m.category = ? AND m.tower_model = ? AND m.spec = ?
+         AND (m.card_id IS NULL OR (c.deleted_at IS NULL AND ${LEGACY_CARD_SCOPE}))
+       LIMIT 1`
+    )
     .get(input.category, input.towerModel, input.spec) as MaterialRow | undefined
   if (existing) {
     // 手动新增行撞了已有分类+规格就报错，免得把那行的数量悄悄改掉；导入时仍按覆盖处理
@@ -273,7 +289,7 @@ export function upsertMaterial(input: MaterialUpsertInput): Material {
   db.prepare(
     `INSERT INTO materials (id, category, tower_model, card_id, name, spec, unit, qty_per_tower, note, source, created_at, updated_at)
      VALUES (@id, @category, @model,
-       (SELECT id FROM material_cards WHERE tower_model = @model AND deleted_at IS NULL LIMIT 1),
+       (SELECT c.id FROM material_cards c WHERE c.tower_model = @model AND c.deleted_at IS NULL AND ${LEGACY_CARD_SCOPE} LIMIT 1),
        @name, @spec, @unit, @qty, @note, @source, @now, @now)`
   ).run({
     id,
@@ -288,6 +304,82 @@ export function upsertMaterial(input: MaterialUpsertInput): Material {
     now
   })
   return mapMaterial(db.prepare('SELECT * FROM materials WHERE id = ?').get(id) as MaterialRow)
+}
+
+/**
+ * 拖入采购清单识别后批量写入一张旧用料卡片（单台用料页）。
+ * 整批一个事务；覆盖模式先清掉这张卡原有的物料（含没挂卡的同塔型老行）。
+ */
+export function importCardMaterials(input: CardMaterialImportInput): CardMaterialImportResult {
+  const db = getDb()
+  if (input.rows.length === 0) throw new AppError('没有可导入的物料行')
+  const cleaned = input.rows.map((row, index) => {
+    const category = (row.category ?? '').trim().slice(0, 30)
+    const spec = (row.spec ?? '').trim().slice(0, 120)
+    if (!category) throw new AppError(`要导入的第 ${index + 1} 行：分类不能为空`)
+    if (!spec) throw new AppError(`要导入的第 ${index + 1} 行：规格不能为空`)
+    const unit = (row.unit ?? '').trim().slice(0, 10) || unitOfCategory(category) || '件'
+    const qty = row.qtyPerTower ?? null
+    if (qty !== null && (!Number.isFinite(qty) || qty < 0 || qty > 1000000)) {
+      throw new AppError(`要导入的第 ${index + 1} 行（${category} ${spec}）：单台数量要填 0 以上的数字，不清楚可以留空`)
+    }
+    const qtyIssue = qtyProblem(unit, qty)
+    if (qtyIssue) throw new AppError(`要导入的第 ${index + 1} 行（${category} ${spec}）：${qtyIssue}`)
+    const note = (row.note ?? '').trim().slice(0, 300)
+    return { category, spec, unit, qty: qty === null ? null : Math.round(qty * 1000) / 1000, note: note || null }
+  })
+  const seenInFile = new Map<string, number>()
+  cleaned.forEach((row, index) => {
+    const key = `${row.category}\u0001${row.spec}`
+    const first = seenInFile.get(key)
+    if (first !== undefined) {
+      throw new AppError(`要导入的第 ${index + 1} 行和文件第 ${first} 行重复：${row.category} ${row.spec}`)
+    }
+    seenInFile.set(key, index + 1)
+  })
+
+  const run = db.transaction((): CardMaterialImportResult => {
+    const card = db
+      .prepare(`SELECT c.id, c.tower_model FROM material_cards c WHERE c.id = ? AND c.deleted_at IS NULL AND ${LEGACY_CARD_SCOPE}`)
+      .get(input.cardId) as { id: string; tower_model: string } | undefined
+    if (!card) throw new AppError('这张用料卡片不存在或已进回收站，刷新页面再看看')
+    const now = new Date().toISOString()
+    let removed = 0
+    if (input.mode === 'replace') {
+      removed = Number(
+        db
+          .prepare('DELETE FROM materials WHERE card_id = ? OR (card_id IS NULL AND tower_model = ?)')
+          .run(card.id, card.tower_model).changes ?? 0
+      )
+    }
+    const existingRows = db
+      .prepare(
+        `SELECT category, spec FROM materials WHERE card_id = ? OR (card_id IS NULL AND tower_model = ?)`
+      )
+      .all(card.id, card.tower_model) as { category: string; spec: string }[]
+    const existingKeys = new Set(existingRows.map((row) => `${row.category}\u0001${row.spec}`))
+    const insert = db.prepare(
+      `INSERT INTO materials (id, category, tower_model, card_id, name, spec, unit, qty_per_tower, note, source, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Excel导入', ?, ?)`
+    )
+    let added = 0
+    let skippedExisting = 0
+    for (const row of cleaned) {
+      const key = `${row.category}\u0001${row.spec}`
+      if (existingKeys.has(key)) {
+        skippedExisting += 1
+        continue
+      }
+      existingKeys.add(key)
+      insert.run(randomUUID(), row.category, card.tower_model, card.id, `${row.category} ${row.spec}`.trim(), row.spec, row.unit, row.qty, row.note, now, now)
+      added += 1
+    }
+    if (added > 0 || removed > 0) {
+      db.prepare('UPDATE material_cards SET updated_at = ? WHERE id = ?').run(now, card.id)
+    }
+    return { added, skippedExisting, removed }
+  })
+  return run()
 }
 
 /**
@@ -382,7 +474,7 @@ function ensureMaterialCards(): void {
   const bind = db.prepare(
     `UPDATE materials SET card_id = (
        SELECT c.id FROM material_cards c
-       WHERE c.tower_model = materials.tower_model AND c.deleted_at IS NULL LIMIT 1
+       WHERE c.tower_model = materials.tower_model AND c.deleted_at IS NULL AND ${LEGACY_CARD_SCOPE} LIMIT 1
      )
      WHERE card_id IS NULL AND tower_model <> ''`
   )
@@ -421,7 +513,7 @@ export function listMaterialCards(): MaterialCard[] {
   const rows = db
     .prepare(
       `SELECT c.*, ${CARD_ITEM_COUNT_SQL} AS item_count, ${CARD_TOTAL_QTY_SQL} AS total_qty
-       FROM material_cards c WHERE c.deleted_at IS NULL`
+       FROM material_cards c WHERE c.deleted_at IS NULL AND ${LEGACY_CARD_SCOPE}`
     )
     .all() as MaterialCardRow[]
   // 字符串排序会把 KBL-1000T 排到 KBL-100T 前面，这里按数字自然序

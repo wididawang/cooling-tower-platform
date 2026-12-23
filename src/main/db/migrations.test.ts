@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { applyMigrations } from '../../test/migrateForTest'
 import { ShimDb } from '../../test/sqliteShim'
 
-const EXPECTED_MIGRATIONS = 35
+const EXPECTED_MIGRATIONS = 41
 // 24 个迁移文件里的 CREATE [UNIQUE] INDEX 总数：45
 // 0025 数据安全与索引性能：新增 7 个索引（library_scan_generations 状态 1、library_files generation+path 唯一 1、
 // generation+modified 1、generation+category 1、technical_documents deleted_at 1、file_path_key 1、status+updated 1；
@@ -13,7 +13,9 @@ const EXPECTED_MIGRATIONS = 35
 // 0026 日常工作中心：tasks 4 个索引、task_events 1 个、inbox_items 1 个，共新增 6 个
 // 0027 业务闭环 MVP：通知 2、收件箱附件 1、收藏 1、最近 1、里程碑 1、交付 1、供应商 1、报价 1、
 // 采购跟踪 1、预留 2、盘点 1、需求 1、质量检验 1、质量事件 1、售后设备 1、售后工单 1、售后事件 1、助手草稿 1，共新增 20 个
-const EXPECTED_INDEXES = 124
+// 0036 V4.0 工程资料库：新增 8 个索引（tower_configurations 2、configuration_specs 1、configuration_revisions 1、
+// material_cards 2、materials 2），替换掉旧 2 个（idx_material_cards_model、idx_materials_key），净增 6 个
+const EXPECTED_INDEXES = 138
 
 let dir: string
 let db: ShimDb
@@ -29,11 +31,11 @@ afterEach(() => {
 })
 
 describe('数据库迁移', () => {
-  it('空库执行一次：35 个迁移全部执行，版本 1..35 连续', () => {
+  it('空库执行一次：41 个迁移全部执行，版本 1..41 连续', () => {
     const applied = applyMigrations(db)
     expect(applied).toHaveLength(EXPECTED_MIGRATIONS)
     expect(applied[0]).toBe('0001_init.sql')
-    expect(applied[applied.length - 1]).toBe('0035_document_lifecycle.sql')
+    expect(applied[applied.length - 1]).toBe('0041_material_sort_order.sql')
 
     const rows = db.prepare('SELECT version, name FROM schema_migrations ORDER BY version').all() as unknown as {
       version: number
@@ -90,6 +92,8 @@ describe('数据库迁移', () => {
 
     expect(columnsOf('library_files')).toContain('modified_at')
     expect(columnsOf('material_cards')).toContain('deleted_at')
+    expect(columnsOf('materials')).toContain('qty_blank_confirmed')
+    expect(columnsOf('materials')).toContain('sort_order')
     expect(columnsOf('purchase_items')).toContain('order_id')
     expect(columnsOf('inventory_movements')).toContain('item_id')
     expect(columnsOf('projects')).toContain('tower_groups')

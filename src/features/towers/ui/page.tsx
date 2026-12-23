@@ -1,3 +1,4 @@
+import MaterialImportModal from '@features/engineering/ui/MaterialImportModal'
 import CleanupModal from './components/CleanupModal'
 import CopyCardModal from './components/CopyCardModal'
 import CreateCardModal from './components/CreateCardModal'
@@ -20,8 +21,8 @@ export default function TowerCards(): JSX.Element {
     <PageTemplate
       variant="list"
       eyebrow="UNIT MATERIALS"
-      title="单台用料"
-      description="一个塔型一张卡，只填这套塔单台要用的量；生成采购清单时按台数自动乘"
+      title="用料卡片"
+      description="一个塔型一张卡，只填这套塔单台要用的量；生成采购清单时按台数自动乘。采购清单 Excel 直接拖到卡片上，自动识别成这张卡的单台用料"
     >
       <TowerToolbar vm={vm} />
       <TowerFailedBanner vm={vm} />
@@ -41,6 +42,15 @@ export default function TowerCards(): JSX.Element {
         existingSpecs={vm.copyRow ? (vm.rowsOf.get(vm.copyRow.towerModel) ?? []).map((row) => row.spec) : []}
         onClose={() => vm.setCopyRow(null)}
         onAdded={vm.handleAdded}
+      />
+
+      <MaterialImportModal
+        preview={vm.importPreview?.preview ?? null}
+        currentModelCode={vm.importPreview?.card.towerModel ?? ''}
+        existingCount={vm.importPreview ? (vm.rowsOf.get(vm.importPreview.card.towerModel) ?? []).length : 0}
+        busy={vm.importBusy}
+        onCancel={() => vm.setImportPreview(null)}
+        onConfirm={(rows, mode) => void vm.confirmCardImport(rows, mode)}
       />
     </PageTemplate>
   )

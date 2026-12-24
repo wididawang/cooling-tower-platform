@@ -412,7 +412,7 @@
     <div class="sheet-body">
       <div class="dropzone" id="xlsx-drop" role="button" tabindex="0">
         <p class="dz-title">把「单台用料」Excel 拖到这里，或点击选择文件</p>
-        <p class="dz-sub">支持 .xlsx / .xls；第 1 行标题（型号 单台用料），第 2 行表头：分类 / 规格 / 单台数量 / 单位 / 备注</p>
+        <p class="dz-sub">支持 .xlsx / .xls；两套表都能读：① 单台用料（分类 / 规格 / 单台数量 / 单位 / 备注）② 采购清单 / 订单配置表（组件名称 / 型号规格 / 采购数量 / 单位 / 备注）</p>
         <input id="xlsx-file" type="file" accept=".xlsx,.xls" hidden />
       </div>
       <div id="xlsx-result" hidden></div>
@@ -905,6 +905,7 @@
     try {
       const sheet = importCtx.workbook.Sheets[sheetName];
       const aoa = window.XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: '' });
+      window.CoolingTowerExcel.fillMerges(aoa, sheet['!merges'] || []);
       const parsed = window.CoolingTowerExcel.parseSheetRows(aoa, {
         categoryLabels: state.materialTemplates.map((t) => t.label),
         fileName: importCtx.fileName
@@ -956,6 +957,11 @@
     if (badRows.length) {
       html += `<div class="xlsx-details"><span class="xlsx-problem">以下 ${badRows.length} 行有问题，不会导入（回 Excel 改好再拖）：</span><ul class="xlsx-list xlsx-problem">` +
         badRows.map((r) => `<li>第 ${r.excelRow} 行「${esc(r.categoryLabel)}」：${esc(r.problems.join('；'))}</li>`).join('') + `</ul></div>`;
+    }
+    const warnRows = parsed.rows.filter((r) => r.warnings && r.warnings.length);
+    if (warnRows.length) {
+      html += `<div class="xlsx-details"><span>提示（不拦截导入）${warnRows.length} 行：</span><ul class="xlsx-list">` +
+        warnRows.map((r) => `<li>第 ${r.excelRow} 行「${esc(r.categoryLabel)}」：${esc(r.warnings.join('；'))}</li>`).join('') + `</ul></div>`;
     }
     if (unknownLabels.length) {
       html += `<p class="xlsx-summary"><b>分类不认识的行</b>：模板里没有这些分类名，选一下怎么处理：</p>`;

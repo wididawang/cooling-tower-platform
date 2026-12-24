@@ -70,11 +70,11 @@ function readDraft(): SelectorDraft | null {
   }
 }
 
-/** 项目名称 / 联系人在订单表里没有独立字段，按确认口径并入备注（随订单快照一起保存） */
+/** 项目名称 / 日期在订单表里没有独立字段，按确认口径并入备注（随订单快照一起保存） */
 function composeNote(projectName: string, contactName: string, note: string): string | undefined {
   const parts: string[] = []
   if (projectName.trim()) parts.push(`项目：${projectName.trim()}`)
-  if (contactName.trim()) parts.push(`联系人：${contactName.trim()}`)
+  if (contactName.trim()) parts.push(`日期：${contactName.trim()}`)
   if (note.trim()) parts.push(note.trim())
   if (parts.length === 0) return undefined
   return parts.join('；').slice(0, 300)
@@ -478,13 +478,13 @@ export default function SelectorPage(): JSX.Element {
               </div>
               <div>
                 <label className="v4-label" htmlFor="sel-contact">
-                  联系人
+                  日期
                 </label>
                 <input
                   id="sel-contact"
                   className="v4-input"
                   value={contactName}
-                  placeholder="姓名 / 电话"
+                  placeholder="如 2026-12-24"
                   onChange={(event) => setContactName(event.target.value)}
                 />
               </div>
@@ -501,7 +501,7 @@ export default function SelectorPage(): JSX.Element {
                 />
               </div>
             </div>
-            <div className="v4-hint">项目名称与联系人会并入订单备注一起保存，不单独占数据库字段。</div>
+            <div className="v4-hint">项目名称与日期会并入订单备注一起保存，不单独占数据库字段。</div>
           </InfoCard>
 
           {/* STEP 02 产品选择 */}

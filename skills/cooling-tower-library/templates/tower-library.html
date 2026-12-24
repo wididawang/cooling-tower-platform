@@ -198,7 +198,7 @@
   .mat-head h3{margin:0;font-family:var(--hand);font-size:21px;letter-spacing:1px}
   .mat-tools{display:flex;gap:8px}
   .table-scroll{overflow:auto;border:2px solid var(--ink);border-radius:12px;background:#fff}
-  table.mat-table{border-collapse:collapse;width:100%;min-width:920px;font-size:13.5px}
+  table.mat-table{border-collapse:collapse;width:100%;min-width:920px;font-size:13.5px;table-layout:fixed}
   .mat-table thead th{
     background:#f3eee0;text-align:left;padding:9px 10px;border-bottom:2px solid var(--ink);
     white-space:nowrap;font-weight:600;font-size:12.5px;color:var(--ink);
@@ -211,9 +211,10 @@
   }
   .cell:hover{border-color:#e2dbc9}
   .cell:focus{border-color:var(--blue);background:#fff;box-shadow:0 0 0 3px rgba(47,127,209,.16)}
-  .cell-cat{min-width:132px}
-  .cell-unit{width:66px;text-align:center}
-  .cell-qty{width:92px;text-align:right}
+  .cell-cat{width:100%}
+  .cell-unit{text-align:center}
+  .cell-qty{text-align:right}
+  .cell-wrap{display:block;min-height:32px;resize:none;overflow:hidden;line-height:1.45;white-space:pre-wrap;word-break:break-word}
   .cell.err{border-color:var(--rose);background:#fff5f7}
   .row-del{
     border:0;background:transparent;color:var(--rose);font-size:15px;cursor:pointer;
@@ -353,6 +354,9 @@
 
       <div class="table-scroll">
         <table class="mat-table">
+          <colgroup>
+            <col style="width:3%" /><col style="width:15%" /><col style="width:9%" /><col style="width:19.5%" /><col style="width:5.5%" /><col style="width:7%" /><col style="width:36%" /><col style="width:5%" />
+          </colgroup>
           <thead>
             <tr>
               <th class="th-drag" aria-label="调整顺序"></th><th>分类</th><th>名称</th><th>规格</th><th>单位</th><th>单台数量</th><th>备注</th><th></th>
@@ -591,10 +595,10 @@
         <td class="td-drag"><span class="drag-handle" draggable="true" title="拖动调整顺序">⋮⋮</span></td>
         <td>${categorySelect(m.categoryKey)}</td>
         <td><input class="cell" data-f="name" value="${esc(m.name)}" placeholder="选填" /></td>
-        <td><input class="cell" data-f="spec" value="${esc(m.spec)}" placeholder="规格 / 管径" /></td>
+        <td><textarea class="cell cell-wrap" data-f="spec" rows="1" placeholder="规格 / 管径">${esc(m.spec)}</textarea></td>
         <td><input class="cell cell-unit" data-f="unit" value="${esc(m.unit)}" placeholder="件" /></td>
         <td><input class="cell cell-qty" data-f="qtyPerTower" type="number" min="0" step="any" value="${m.qtyPerTower ?? ''}" /></td>
-        <td><input class="cell" data-f="note" value="${esc(m.note)}" placeholder="选填" /></td>
+        <td><textarea class="cell cell-wrap" data-f="note" rows="1" placeholder="选填">${esc(m.note)}</textarea></td>
         <td><button class="row-del" data-act="del-row" data-idx="${idx}" aria-label="删除这一行">✕</button></td>
       </tr>`).join('');
     draft.materials.forEach((m, idx) => {
@@ -603,7 +607,15 @@
       const problem = qtyProblem(m.unit, m.qtyPerTower);
       if (qtyEl && problem) { qtyEl.classList.add('err'); qtyEl.title = problem; }
     });
+    autoGrowCells();
     updateHint();
+  }
+
+  function autoGrowCells(){
+    document.querySelectorAll('#mat-body textarea.cell-wrap').forEach((el) => {
+      el.style.height = 'auto';
+      el.style.height = (el.scrollHeight + 2) + 'px';
+    });
   }
 
   function sortByCategoryName(){
@@ -650,6 +662,7 @@
     $('f-note').value = draft.note || '';
     renderMatRows();
     $('editor').hidden = false;
+    autoGrowCells();
     $('f-model').focus();
   }
 
@@ -1137,6 +1150,10 @@
       m.qtyPerTower = el.value === '' ? null : Number(el.value);
     } else {
       m[f] = el.value;
+      if (el.tagName === 'TEXTAREA') {
+        el.style.height = 'auto';
+        el.style.height = (el.scrollHeight + 2) + 'px';
+      }
     }
 
     if (f === 'qtyPerTower' || f === 'unit' || f === 'categoryKey') {

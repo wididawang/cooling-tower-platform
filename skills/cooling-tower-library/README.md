@@ -16,6 +16,9 @@ cooling-tower-library/
     towers.json         数据本体（schemaVersion 1；示例已移除，真实塔型从空库录入）
   templates/
     tower-library.html  离线卡片界面，浏览器双击直接打开
+    excel-import.js     单台用料 Excel 解析（纯函数，界面和回归测试共用）
+    vendor/
+      xlsx.full.min.js  SheetJS 0.20.3 离线解析库
 ```
 
 ## 安装到 LimeA
@@ -48,6 +51,19 @@ node -e "const d=require('./data/towers.json');const keys=new Set(d.materialTemp
 
 双击 `templates/tower-library.html` 在浏览器打开；点「导入 JSON」选择 `data/towers.json` 即可看到卡片。页面「导出 JSON」得到的文件与 `data/towers.json` 字段完全一致，可直接写回。
 
+注意：页面数据存在浏览器 localStorage 里，AI 改了磁盘上的 `data/towers.json` 不会自动出现在页面，要点「导入 JSON」重新选一遍文件。
+
+## 导入 Excel（单台用料表）
+
+点工具栏「导入 Excel」，把单台用料 Excel 拖进弹窗（或直接拖到页面上）：
+
+- 支持格式：单 sheet「单台用料」；第 1 行标题 `型号 单台用料`（结尾括号里的内容当配置名，如 `KBL-500T（6组冷却器）` → 型号 `KBL-500T`、配置名 `6组冷却器`）；第 2 行表头 `分类 / 规格 / 单台数量 / 单位 / 备注`（有「名称」列也会读）。
+- 自动跳过「单台合计 / 小计 / 总计」行和空行，跳过的行会列出来。
+- 分类名要在 `materialTemplates` 里；不认识的会列出来让你选：跳过 / 归到已有分类 / 新建自定义分类。
+- 数量只收纯数字；空数量、带文字、负数、整件单位给小数，都标成问题行不导入。
+- 解析完先出摘要，确认后填进「新建塔型」面板，你在面板里核对修改、点「保存塔型」才落数据。
+- `tower-library.html`、`excel-import.js`、`vendor/xlsx.full.min.js` 三个文件要一起拷走，缺了解析脚本会提示。
+
 ## 更新数据的工作流（本机）
 
 1. 双击 `templates/tower-library.html`，在页面里新建塔型、录单台材料（首次打开是空库）。
@@ -62,4 +78,5 @@ node -e "const d=require('./data/towers.json');const keys=new Set(d.materialTemp
 
 ## 版本
 
+- v1.2.0（2026-12-24）：新增「导入 Excel」，单台用料表拖入后自动识别型号、配置名和材料行，核对后填入新建塔型面板；附 SheetJS 离线解析库与回归测试。
 - v1.1.0（2026-12-24）：移除示例塔型，数据以 GitHub main 为真源，接入「网页录入 → 发布 → 各副本拉取」工作流。

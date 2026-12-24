@@ -164,6 +164,26 @@
     border-top:2px dashed var(--line);background:#fbf7ec;
   }
 
+  /* ---------- Excel 导入 ---------- */
+  .sheet-md{width:min(760px,100%)}
+  .dropzone{
+    border:2px dashed #c9c1ad;border-radius:14px;padding:30px 20px;text-align:center;cursor:pointer;
+    background:rgba(255,253,246,.6);transition:border-color .12s ease,background .12s ease;
+  }
+  .dropzone:hover{border-color:var(--ink-soft)}
+  .dropzone.dragover{border-color:var(--blue);background:#eef6ff}
+  .dz-title{margin:0 0 6px;font-size:15px;color:var(--ink)}
+  .dz-sub{margin:0;font-size:12.5px;color:var(--ink-soft)}
+  .xlsx-fields{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:16px 0 0}
+  .xlsx-summary{margin:12px 0 0;font-size:13.5px;line-height:1.6}
+  .xlsx-list{margin:8px 0 0;padding:9px 14px 9px 30px;border:2px solid var(--ink);border-radius:12px;background:#fff;font-size:12.5px;max-height:170px;overflow:auto}
+  .xlsx-list li{margin:2px 0;line-height:1.5}
+  .xlsx-problem{color:var(--rose)}
+  .xlsx-map{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0;font-size:13.5px}
+  .xlsx-map select{border:2px solid var(--ink);border-radius:8px;padding:5px 8px;font:inherit;font-size:13px;background:#fff;color:var(--ink)}
+  .xlsx-details{margin-top:10px;font-size:12.5px;color:var(--ink-soft)}
+  .xlsx-details summary{cursor:pointer}
+
   .fields{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:22px}
   .fields-2{grid-template-columns:repeat(2,1fr)}
   .field{display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:var(--ink-soft)}
@@ -284,6 +304,7 @@
       </svg>
       <input id="q" type="search" placeholder="搜型号 / 配置名" aria-label="搜索塔型" />
     </label>
+    <button class="btn" id="btn-import-xlsx">导入 Excel</button>
     <button class="btn" id="btn-import">导入 JSON</button>
     <button class="btn" id="btn-export">导出 JSON</button>
     <input id="file" type="file" accept=".json,application/json" hidden />
@@ -293,7 +314,7 @@
 
   <div class="empty" id="empty" hidden>
     <h2>还没有塔型</h2>
-    <p>点右上角「新建塔型」，填型号，再把单台材料一行行补上。</p>
+    <p>点左上角「新建塔型」填型号和材料，或把「单台用料」Excel 拖进页面。AI 更新过 data/towers.json 的话，点「导入 JSON」选它载入。</p>
   </div>
 
   <p class="foot">数据保存在浏览器 localStorage；录完点「导出 JSON」，把 towers.json 交给 AI 覆盖 <code>data/towers.json</code> 并发布到仓库，已装出去的副本就会拿到最新参数。</p>
@@ -377,6 +398,30 @@
 
 <div class="toast" id="toast" hidden></div>
 
+<!-- Excel 导入 -->
+<div class="overlay" id="xlsx-import" hidden>
+  <div class="sheet sheet-md" role="dialog" aria-modal="true" aria-labelledby="xlsx-title">
+    <div class="sheet-head">
+      <h2 id="xlsx-title">导入 Excel · 单台用料</h2>
+      <button class="icon-btn" id="btn-close-xlsx" aria-label="关闭">✕</button>
+    </div>
+    <div class="sheet-body">
+      <div class="dropzone" id="xlsx-drop" role="button" tabindex="0">
+        <p class="dz-title">把「单台用料」Excel 拖到这里，或点击选择文件</p>
+        <p class="dz-sub">支持 .xlsx / .xls；第 1 行标题（型号 单台用料），第 2 行表头：分类 / 规格 / 单台数量 / 单位 / 备注</p>
+        <input id="xlsx-file" type="file" accept=".xlsx,.xls" hidden />
+      </div>
+      <div id="xlsx-result" hidden></div>
+    </div>
+    <div class="sheet-foot">
+      <button class="btn" id="btn-xlsx-cancel">取消</button>
+      <button class="btn btn-primary" id="btn-xlsx-confirm" hidden>填入新建塔型</button>
+    </div>
+  </div>
+</div>
+
+<script src="vendor/xlsx.full.min.js"></script>
+<script src="excel-import.js"></script>
 <script>
 (() => {
   'use strict';
@@ -438,6 +483,7 @@
 
   let state = loadState();
   let draft = null;
+  let importCtx = null;
   let keyword = '';
   let toastTimer = 0;
 
@@ -583,16 +629,16 @@
     $('editor-hint').textContent = `${rows} 行材料，数量都按单台算；当前台数 ${qty}，总用量 = 单台数量 × ${qty}。行首 ⋮⋮ 可拖动调序，「自动排序」一键按分类聚拢。`;
   }
 
-  function openEditor(id){
+  function openEditor(id, prefill){
     const src = id ? state.towers.find((t) => t.id === id) : null;
     draft = src ? JSON.parse(JSON.stringify(src)) : {
       id: nextId('tw_'),
-      modelCode: '',
-      configurationName: '',
+      modelCode: (prefill && prefill.modelCode) || '',
+      configurationName: (prefill && prefill.configurationName) || '',
       towerQty: 1,
       status: 'draft',
       note: '',
-      materials: [],
+      materials: (prefill && prefill.materials) || [],
       createdAt: localISO(),
       updatedAt: localISO()
     };
@@ -791,6 +837,192 @@
     reader.readAsText(file, 'utf-8');
   }
 
+  /* ---------- Excel 导入 ---------- */
+  function openImport(){
+    importCtx = null;
+    $('xlsx-result').hidden = true;
+    $('xlsx-result').innerHTML = '';
+    $('btn-xlsx-confirm').hidden = true;
+    $('xlsx-file').value = '';
+    $('xlsx-drop').classList.remove('dragover');
+    $('xlsx-import').hidden = false;
+  }
+
+  function closeImport(){
+    $('xlsx-import').hidden = true;
+    importCtx = null;
+    $('xlsx-result').hidden = true;
+    $('xlsx-result').innerHTML = '';
+    $('btn-xlsx-confirm').hidden = true;
+    $('xlsx-drop').classList.remove('dragover');
+    $('xlsx-file').value = '';
+  }
+
+  function clearImportResult(){
+    $('xlsx-result').hidden = true;
+    $('xlsx-result').innerHTML = '';
+    $('btn-xlsx-confirm').hidden = true;
+  }
+
+  function readExcelFile(file){
+    if (!file) return;
+    if (!/\.(xlsx|xls)$/i.test(file.name)) { toast('只支持 .xlsx / .xls 文件'); return; }
+    const reader = new FileReader();
+    reader.onload = () => loadExcelBuffer(reader.result, file.name);
+    reader.onerror = () => toast('文件读取失败');
+    reader.readAsArrayBuffer(file);
+  }
+
+  function loadExcelBuffer(buffer, fileName){
+    try {
+      if (!window.XLSX || !window.CoolingTowerExcel) throw new Error('解析脚本没加载到（templates/vendor/xlsx.full.min.js 或 templates/excel-import.js 缺失）');
+      const workbook = window.XLSX.read(buffer, { type: 'array' });
+      if (!workbook.SheetNames || !workbook.SheetNames.length) throw new Error('没有工作表');
+      importCtx = { buffer: buffer, fileName: fileName, workbook: workbook, sheetName: '', parsed: null };
+      const first = workbook.SheetNames.find((n) => String(n).trim() === '单台用料') || workbook.SheetNames[0];
+      parseImportSheet(first);
+    } catch (err) {
+      importCtx = null;
+      clearImportResult();
+      toast('这个 Excel 读不了：' + (err && err.message ? err.message : err));
+    }
+  }
+
+  function parseImportSheet(sheetName){
+    try {
+      const sheet = importCtx.workbook.Sheets[sheetName];
+      const aoa = window.XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: '' });
+      const parsed = window.CoolingTowerExcel.parseSheetRows(aoa, {
+        categoryLabels: state.materialTemplates.map((t) => t.label),
+        fileName: importCtx.fileName
+      });
+      importCtx.sheetName = sheetName;
+      importCtx.parsed = parsed;
+      renderImportResult();
+    } catch (err) {
+      if (importCtx) importCtx.parsed = null;
+      clearImportResult();
+      toast(err && err.message ? err.message : String(err));
+    }
+  }
+
+  function renderImportResult(){
+    if (!importCtx || !importCtx.parsed) return;
+    const parsed = importCtx.parsed;
+    const okRows = parsed.rows.filter((r) => r.ok);
+    const unknownOnly = parsed.rows.filter((r) => !r.knownCategory && r.problems.length === 1);
+    const badRows = parsed.rows.filter((r) => !r.ok && !(!r.knownCategory && r.problems.length === 1));
+    const unknownLabels = [...new Set(unknownOnly.map((r) => r.categoryLabel))];
+    const dup = state.towers.find((t) => t.modelCode.trim().toLowerCase() === parsed.modelCode.trim().toLowerCase());
+
+    let html = '';
+    if (importCtx.workbook.SheetNames.length > 1) {
+      html += `<label class="field" style="max-width:320px"><span>工作表</span><select id="xlsx-sheet">` +
+        importCtx.workbook.SheetNames.map((n) => `<option value="${esc(n)}"${n === importCtx.sheetName ? ' selected' : ''}>${esc(n)}</option>`).join('') +
+        `</select></label>`;
+    }
+    html += `<div class="xlsx-fields">
+      <label class="field"><span>塔型型号 *</span><input id="x-model" value="${esc(parsed.modelCode)}" autocomplete="off" /></label>
+      <label class="field"><span>配置名</span><input id="x-config" value="${esc(parsed.configurationName)}" autocomplete="off" /></label>
+    </div>`;
+
+    if (dup) {
+      html += `<p class="xlsx-summary xlsx-problem">资料库里已经有型号「${esc(dup.modelCode)}」，直接保存会被拦住；在这里改型号，或先删掉旧的那个。</p>`;
+    }
+    parsed.warnings.forEach((w) => { html += `<p class="xlsx-summary xlsx-problem">${esc(w)}</p>`; });
+
+    html += `<p class="xlsx-summary">文件「${esc(importCtx.fileName)}」工作表「${esc(importCtx.sheetName)}」：识别到 <b>${okRows.length}</b> 行材料` +
+      (unknownOnly.length ? `，另有 <b>${unknownOnly.length}</b> 行分类不认识待处理` : '') +
+      (parsed.skipped.length ? `，跳过 <b>${parsed.skipped.length}</b> 行` : '') +
+      (badRows.length ? `，<b class="xlsx-problem">${badRows.length}</b> 行有问题不导入` : '') + `。</p>`;
+
+    if (parsed.skipped.length) {
+      html += `<details class="xlsx-details"><summary>看跳过的 ${parsed.skipped.length} 行</summary><ul class="xlsx-list">` +
+        parsed.skipped.map((s) => `<li>第 ${s.excelRow} 行（${esc(s.reason)}）：${esc(s.preview || '（空）')}</li>`).join('') + `</ul></details>`;
+    }
+    if (badRows.length) {
+      html += `<div class="xlsx-details"><span class="xlsx-problem">以下 ${badRows.length} 行有问题，不会导入（回 Excel 改好再拖）：</span><ul class="xlsx-list xlsx-problem">` +
+        badRows.map((r) => `<li>第 ${r.excelRow} 行「${esc(r.categoryLabel)}」：${esc(r.problems.join('；'))}</li>`).join('') + `</ul></div>`;
+    }
+    if (unknownLabels.length) {
+      html += `<p class="xlsx-summary"><b>分类不认识的行</b>：模板里没有这些分类名，选一下怎么处理：</p>`;
+      unknownLabels.forEach((label) => {
+        const count = unknownOnly.filter((r) => r.categoryLabel === label).length;
+        const opts = [`<option value="skip">跳过这 ${count} 行</option>`, `<option value="new">新建自定义分类「${esc(label)}」</option>`]
+          .concat(state.materialTemplates.map((t) => `<option value="map:${esc(t.key)}">归到「${esc(t.label)}」</option>`)).join('');
+        html += `<div class="xlsx-map"><span>「${esc(label)}」× ${count} 行 →</span><select data-unknown="${esc(label)}">${opts}</select></div>`;
+      });
+    }
+
+    $('xlsx-result').innerHTML = html;
+    $('xlsx-result').hidden = false;
+    $('btn-xlsx-confirm').hidden = false;
+  }
+
+  function rowToMaterial(r, tpl){
+    return {
+      id: nextId('m_'),
+      categoryKey: tpl.key,
+      category: tpl.label,
+      name: r.name || '',
+      spec: r.spec || '',
+      unit: r.unit || tpl.defaultUnit,
+      qtyPerTower: r.qtyPerTower,
+      note: r.note || ''
+    };
+  }
+
+  function confirmXlsxImport(){
+    if (!importCtx || !importCtx.parsed) return;
+    const parsed = importCtx.parsed;
+    const modelCode = $('x-model').value.trim();
+    if (!modelCode) { toast('型号不能空'); $('x-model').focus(); return; }
+    const configurationName = $('x-config').value.trim();
+
+    const choices = {};
+    document.querySelectorAll('#xlsx-result select[data-unknown]').forEach((sel) => { choices[sel.dataset.unknown] = sel.value; });
+
+    const materials = [];
+    parsed.rows.filter((r) => r.ok).forEach((r) => {
+      const tpl = state.materialTemplates.find((t) => t.label === r.categoryLabel);
+      if (tpl) materials.push(rowToMaterial(r, tpl));
+    });
+
+    Object.keys(choices).forEach((label) => {
+      const choice = choices[label];
+      if (choice === 'skip') return;
+      const rows = parsed.rows.filter((r) => !r.knownCategory && r.problems.length === 1 && r.categoryLabel === label);
+      let tpl = null;
+      if (choice === 'new') {
+        tpl = state.materialTemplates.find((t) => t.label === label);
+        if (!tpl) {
+          const firstUnit = (rows.find((r) => r.unit) || {}).unit || '件';
+          tpl = {
+            key: 'custom-' + Date.now().toString(36) + Math.floor(Math.random() * 90 + 10),
+            label: label,
+            group: '自定义',
+            defaultUnit: firstUnit,
+            defaultQtyPerTower: 1,
+            builtin: false,
+            note: ''
+          };
+          state.materialTemplates.push(tpl);
+        }
+      } else if (choice.indexOf('map:') === 0) {
+        tpl = state.materialTemplates.find((t) => t.key === choice.slice(4));
+      }
+      if (!tpl) return;
+      rows.forEach((r) => materials.push(rowToMaterial(r, tpl)));
+    });
+
+    if (!materials.length) { toast('没有可导入的材料行'); return; }
+    persist();
+    render();
+    closeImport();
+    openEditor(null, { modelCode: modelCode, configurationName: configurationName, materials: materials });
+    toast(`读入 ${materials.length} 行，核对后点「保存塔型」`);
+  }
+
   /* ---------- 提示 ---------- */
   function toast(msg){
     const el = $('toast');
@@ -811,12 +1043,59 @@
   });
 
   $('btn-new').addEventListener('click', () => openEditor(null));
+  $('btn-import-xlsx').addEventListener('click', openImport);
   $('btn-import').addEventListener('click', () => $('file').click());
   $('btn-export').addEventListener('click', exportJSON);
   $('file').addEventListener('change', (e) => {
     const file = e.target.files && e.target.files[0];
     if (file) importJSON(file);
     e.target.value = '';
+  });
+
+  $('btn-close-xlsx').addEventListener('click', closeImport);
+  $('btn-xlsx-cancel').addEventListener('click', closeImport);
+  $('btn-xlsx-confirm').addEventListener('click', confirmXlsxImport);
+  $('xlsx-drop').addEventListener('click', () => $('xlsx-file').click());
+  $('xlsx-file').addEventListener('click', (e) => e.stopPropagation());
+  $('xlsx-drop').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('xlsx-file').click(); }
+  });
+  $('xlsx-drop').addEventListener('dragover', (e) => {
+    e.preventDefault();
+    $('xlsx-drop').classList.add('dragover');
+  });
+  $('xlsx-drop').addEventListener('dragleave', () => $('xlsx-drop').classList.remove('dragover'));
+  $('xlsx-drop').addEventListener('drop', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    $('xlsx-drop').classList.remove('dragover');
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (file) readExcelFile(file);
+  });
+  $('xlsx-file').addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (file) readExcelFile(file);
+    e.target.value = '';
+  });
+  $('xlsx-result').addEventListener('change', (e) => {
+    if (e.target && e.target.id === 'xlsx-sheet' && importCtx && importCtx.workbook) parseImportSheet(e.target.value);
+  });
+
+  function dragHasFiles(e){
+    const dt = e.dataTransfer;
+    return !!(dt && dt.types && Array.prototype.indexOf.call(dt.types, 'Files') >= 0);
+  }
+  document.addEventListener('dragover', (e) => {
+    if (dragHasFiles(e)) e.preventDefault();
+  });
+  document.addEventListener('drop', (e) => {
+    if (!dragHasFiles(e)) return;
+    e.preventDefault();
+    if (!$('editor').hidden || !$('cats').hidden) { toast('先关掉当前面板，再把 Excel 拖进来'); return; }
+    const file = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (!file) return;
+    if ($('xlsx-import').hidden) openImport();
+    readExcelFile(file);
   });
   $('q').addEventListener('input', (e) => { keyword = e.target.value; render(); });
 
@@ -937,6 +1216,7 @@
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    if (!$('xlsx-import').hidden) closeImport();
     if (!$('editor').hidden) closeEditor();
     if (!$('cats').hidden) $('cats').hidden = true;
   });

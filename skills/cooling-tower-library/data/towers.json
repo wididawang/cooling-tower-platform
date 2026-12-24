@@ -1,26 +1,411 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-24T10:25:00+08:00",
+  "updatedAt": "2026-12-24T10:53:00+08:00",
   "materialTemplates": [
-    { "key": "panel", "label": "板件", "group": "塔体结构", "defaultUnit": "件", "defaultQtyPerTower": 1, "builtin": true, "note": "" },
-    { "key": "fan", "label": "风机", "group": "风与水", "defaultUnit": "台", "defaultQtyPerTower": 1, "builtin": true, "note": "" },
-    { "key": "fill", "label": "填料", "group": "风与水", "defaultUnit": "件", "defaultQtyPerTower": 1, "builtin": true, "note": "" },
-    { "key": "cooler", "label": "冷却器", "group": "换热与管路", "defaultUnit": "台", "defaultQtyPerTower": 1, "builtin": true, "note": "" },
-    { "key": "elbow", "label": "弯头", "group": "换热与管路", "defaultUnit": "件", "defaultQtyPerTower": 1, "builtin": true, "note": "" },
-    { "key": "spray-pump", "label": "喷淋水泵", "group": "风与水", "defaultUnit": "台", "defaultQtyPerTower": 1, "builtin": true, "note": "" },
-    { "key": "circ-pump", "label": "循环水泵", "group": "风与水", "defaultUnit": "台", "defaultQtyPerTower": 1, "builtin": true, "note": "" },
-    { "key": "pvc-board", "label": "PVC板", "group": "塔体结构", "defaultUnit": "张", "defaultQtyPerTower": 1, "builtin": true, "note": "" },
-    { "key": "cooler-main-pipe", "label": "冷却器进出总管径", "group": "换热与管路", "defaultUnit": "米", "defaultQtyPerTower": 1, "builtin": true, "note": "" },
-    { "key": "cooler-header-pipe", "label": "冷却器分汇水管", "group": "换热与管路", "defaultUnit": "米", "defaultQtyPerTower": 1, "builtin": true, "note": "" },
-    { "key": "spray-conn-main", "label": "喷淋连接总管", "group": "换热与管路", "defaultUnit": "米", "defaultQtyPerTower": 1, "builtin": true, "note": "" },
-    { "key": "spray-conn-branch", "label": "喷淋连接分管", "group": "换热与管路", "defaultUnit": "米", "defaultQtyPerTower": 1, "builtin": true, "note": "" },
-    { "key": "spray-main", "label": "喷淋总管", "group": "换热与管路", "defaultUnit": "米", "defaultQtyPerTower": 1, "builtin": true, "note": "" },
-    { "key": "spray-branch", "label": "喷淋分管", "group": "换热与管路", "defaultUnit": "米", "defaultQtyPerTower": 1, "builtin": true, "note": "" },
-    { "key": "spray-nozzle", "label": "喷淋头", "group": "风与水", "defaultUnit": "个", "defaultQtyPerTower": 1, "builtin": true, "note": "" },
-    { "key": "channel-steel", "label": "底部槽钢", "group": "塔体结构", "defaultUnit": "米", "defaultQtyPerTower": 1, "builtin": true, "note": "" },
-    { "key": "control-cabinet", "label": "电控柜", "group": "电气与配套", "defaultUnit": "台", "defaultQtyPerTower": 1, "builtin": true, "note": "" },
-    { "key": "water-tank", "label": "水箱", "group": "电气与配套", "defaultUnit": "个", "defaultQtyPerTower": 1, "builtin": true, "note": "" },
-    { "key": "aux", "label": "辅机", "group": "电气与配套", "defaultUnit": "套", "defaultQtyPerTower": 1, "builtin": true, "note": "" }
+    {
+      "key": "panel",
+      "label": "板件",
+      "group": "塔体结构",
+      "defaultUnit": "件",
+      "defaultQtyPerTower": 1,
+      "builtin": true,
+      "note": ""
+    },
+    {
+      "key": "fan",
+      "label": "风机",
+      "group": "风与水",
+      "defaultUnit": "台",
+      "defaultQtyPerTower": 1,
+      "builtin": true,
+      "note": ""
+    },
+    {
+      "key": "fill",
+      "label": "填料",
+      "group": "风与水",
+      "defaultUnit": "件",
+      "defaultQtyPerTower": 1,
+      "builtin": true,
+      "note": ""
+    },
+    {
+      "key": "cooler",
+      "label": "冷却器",
+      "group": "换热与管路",
+      "defaultUnit": "台",
+      "defaultQtyPerTower": 1,
+      "builtin": true,
+      "note": ""
+    },
+    {
+      "key": "elbow",
+      "label": "弯头",
+      "group": "换热与管路",
+      "defaultUnit": "件",
+      "defaultQtyPerTower": 1,
+      "builtin": true,
+      "note": ""
+    },
+    {
+      "key": "spray-pump",
+      "label": "喷淋水泵",
+      "group": "风与水",
+      "defaultUnit": "台",
+      "defaultQtyPerTower": 1,
+      "builtin": true,
+      "note": ""
+    },
+    {
+      "key": "circ-pump",
+      "label": "循环水泵",
+      "group": "风与水",
+      "defaultUnit": "台",
+      "defaultQtyPerTower": 1,
+      "builtin": true,
+      "note": ""
+    },
+    {
+      "key": "pvc-board",
+      "label": "PVC板",
+      "group": "塔体结构",
+      "defaultUnit": "张",
+      "defaultQtyPerTower": 1,
+      "builtin": true,
+      "note": ""
+    },
+    {
+      "key": "cooler-main-pipe",
+      "label": "冷却器进出总管径",
+      "group": "换热与管路",
+      "defaultUnit": "米",
+      "defaultQtyPerTower": 1,
+      "builtin": true,
+      "note": ""
+    },
+    {
+      "key": "cooler-header-pipe",
+      "label": "冷却器分汇水管",
+      "group": "换热与管路",
+      "defaultUnit": "米",
+      "defaultQtyPerTower": 1,
+      "builtin": true,
+      "note": ""
+    },
+    {
+      "key": "spray-conn-main",
+      "label": "喷淋连接总管",
+      "group": "换热与管路",
+      "defaultUnit": "米",
+      "defaultQtyPerTower": 1,
+      "builtin": true,
+      "note": ""
+    },
+    {
+      "key": "spray-conn-branch",
+      "label": "喷淋连接分管",
+      "group": "换热与管路",
+      "defaultUnit": "米",
+      "defaultQtyPerTower": 1,
+      "builtin": true,
+      "note": ""
+    },
+    {
+      "key": "spray-main",
+      "label": "喷淋总管",
+      "group": "换热与管路",
+      "defaultUnit": "米",
+      "defaultQtyPerTower": 1,
+      "builtin": true,
+      "note": ""
+    },
+    {
+      "key": "spray-branch",
+      "label": "喷淋分管",
+      "group": "换热与管路",
+      "defaultUnit": "米",
+      "defaultQtyPerTower": 1,
+      "builtin": true,
+      "note": ""
+    },
+    {
+      "key": "spray-nozzle",
+      "label": "喷淋头",
+      "group": "风与水",
+      "defaultUnit": "个",
+      "defaultQtyPerTower": 1,
+      "builtin": true,
+      "note": ""
+    },
+    {
+      "key": "channel-steel",
+      "label": "底部槽钢",
+      "group": "塔体结构",
+      "defaultUnit": "米",
+      "defaultQtyPerTower": 1,
+      "builtin": true,
+      "note": ""
+    },
+    {
+      "key": "control-cabinet",
+      "label": "电控柜",
+      "group": "电气与配套",
+      "defaultUnit": "台",
+      "defaultQtyPerTower": 1,
+      "builtin": true,
+      "note": ""
+    },
+    {
+      "key": "water-tank",
+      "label": "水箱",
+      "group": "电气与配套",
+      "defaultUnit": "个",
+      "defaultQtyPerTower": 1,
+      "builtin": true,
+      "note": ""
+    },
+    {
+      "key": "aux",
+      "label": "辅机",
+      "group": "电气与配套",
+      "defaultUnit": "套",
+      "defaultQtyPerTower": 1,
+      "builtin": true,
+      "note": ""
+    }
   ],
-  "towers": []
+  "towers": [
+    {
+      "id": "tw_1798080750000",
+      "modelCode": "KBL-250T",
+      "configurationName": "",
+      "towerQty": 1,
+      "status": "draft",
+      "note": "",
+      "materials": [
+        {
+          "id": "m_179808075001",
+          "categoryKey": "panel",
+          "category": "板件",
+          "name": "",
+          "spec": "2400*1250*1.8",
+          "unit": "张",
+          "qtyPerTower": 37,
+          "note": "镀铝锌板"
+        },
+        {
+          "id": "m_179808075002",
+          "categoryKey": "panel",
+          "category": "板件",
+          "name": "",
+          "spec": "2800*1250*1",
+          "unit": "张",
+          "qtyPerTower": 3,
+          "note": ""
+        },
+        {
+          "id": "m_179808075003",
+          "categoryKey": "fan",
+          "category": "风机",
+          "name": "",
+          "spec": "11# 3kw",
+          "unit": "台",
+          "qtyPerTower": 3,
+          "note": "三防铝合金风机"
+        },
+        {
+          "id": "m_179808075004",
+          "categoryKey": "fill",
+          "category": "填料",
+          "name": "",
+          "spec": "915*1442",
+          "unit": "张",
+          "qtyPerTower": 230,
+          "note": "A/B面各115张。"
+        },
+        {
+          "id": "m_179808075005",
+          "categoryKey": "cooler",
+          "category": "冷却器",
+          "name": "单排24根",
+          "spec": "Φ22*3950*0.6",
+          "unit": "支",
+          "qtyPerTower": 144,
+          "note": "304"
+        },
+        {
+          "id": "m_179808075006",
+          "categoryKey": "cooler",
+          "category": "冷却器",
+          "name": "单排24根",
+          "spec": "Φ22*4050*0.6",
+          "unit": "支",
+          "qtyPerTower": 144,
+          "note": ""
+        },
+        {
+          "id": "m_179808075007",
+          "categoryKey": "elbow",
+          "category": "弯头",
+          "name": "",
+          "spec": "Φ22*60*0.6",
+          "unit": "个",
+          "qtyPerTower": 216,
+          "note": "304"
+        },
+        {
+          "id": "m_179808075008",
+          "categoryKey": "spray-pump",
+          "category": "喷淋水泵",
+          "name": "",
+          "spec": "P=5.5kw,Q=100m³/h,H=12.5m",
+          "unit": "台",
+          "qtyPerTower": 1,
+          "note": ""
+        },
+        {
+          "id": "m_179808075009",
+          "categoryKey": "circ-pump",
+          "category": "循环水泵",
+          "name": "",
+          "spec": "P=22kw,Q=138m³/h,H=37m",
+          "unit": "台",
+          "qtyPerTower": 3,
+          "note": ""
+        },
+        {
+          "id": "m_179808075010",
+          "categoryKey": "pvc-board",
+          "category": "PVC板",
+          "name": "",
+          "spec": "1040*300mm",
+          "unit": "张",
+          "qtyPerTower": 9,
+          "note": ""
+        },
+        {
+          "id": "m_179808075011",
+          "categoryKey": "cooler-main-pipe",
+          "category": "冷却器进出总管径",
+          "name": "",
+          "spec": "DN200不锈钢管（厚度4.5mm）",
+          "unit": "根",
+          "qtyPerTower": null,
+          "note": "注意：使用库存制做2支，单支管长860mm，总长1.72米"
+        },
+        {
+          "id": "m_179808075012",
+          "categoryKey": "cooler-main-pipe",
+          "category": "冷却器进出总管径",
+          "name": "",
+          "spec": "DN200不锈钢法兰（8孔）",
+          "unit": "片",
+          "qtyPerTower": 2,
+          "note": ""
+        },
+        {
+          "id": "m_179808075013",
+          "categoryKey": "cooler-header-pipe",
+          "category": "冷却器分汇水管",
+          "name": "",
+          "spec": "DN100不锈钢管（厚度4mm）",
+          "unit": "根",
+          "qtyPerTower": null,
+          "note": "制做6支，单支管长990mm+350mm，总长8.04米"
+        },
+        {
+          "id": "m_179808075014",
+          "categoryKey": "spray-conn-main",
+          "category": "喷淋连接总管",
+          "name": "",
+          "spec": "DN100铁管",
+          "unit": "根",
+          "qtyPerTower": null,
+          "note": "制做1支，单支管长910mm+130mm，总长1.04米；配1个DN100铁法兰(8孔)"
+        },
+        {
+          "id": "m_179808075015",
+          "categoryKey": "spray-conn-branch",
+          "category": "喷淋连接分管",
+          "name": "",
+          "spec": "DN80铁管",
+          "unit": "根",
+          "qtyPerTower": null,
+          "note": "制做2支，单支管长85mm，总长170mm；配2个DN80铁法兰(8孔)"
+        },
+        {
+          "id": "m_179808075016",
+          "categoryKey": "spray-main",
+          "category": "喷淋总管",
+          "name": "",
+          "spec": "DN100PVC管",
+          "unit": "根",
+          "qtyPerTower": null,
+          "note": "制做2支，单支管长1.5米，总长3米；配3个DN100PVC90°弯头"
+        },
+        {
+          "id": "m_179808075017",
+          "categoryKey": "spray-branch",
+          "category": "喷淋分管",
+          "name": "",
+          "spec": "DN80PVC管",
+          "unit": "根",
+          "qtyPerTower": null,
+          "note": "制做2支，单支管长4米，总长8米；已减去库存8米；配2个DN80PVC法兰"
+        },
+        {
+          "id": "m_179808075018",
+          "categoryKey": "spray-nozzle",
+          "category": "喷淋头",
+          "name": "",
+          "spec": "",
+          "unit": "个",
+          "qtyPerTower": 60,
+          "note": ""
+        },
+        {
+          "id": "m_179808075019",
+          "categoryKey": "channel-steel",
+          "category": "底部槽钢",
+          "name": "",
+          "spec": "12#（常规规格）",
+          "unit": "根",
+          "qtyPerTower": 5,
+          "note": "27.33米"
+        },
+        {
+          "id": "m_179808075020",
+          "categoryKey": "control-cabinet",
+          "category": "电控柜",
+          "name": "",
+          "spec": "",
+          "unit": "台",
+          "qtyPerTower": 1,
+          "note": ""
+        },
+        {
+          "id": "m_179808075021",
+          "categoryKey": "water-tank",
+          "category": "水箱",
+          "name": "",
+          "spec": "3T",
+          "unit": "台",
+          "qtyPerTower": 1,
+          "note": "规格：长宽高：2*1*1.5m，304材质"
+        },
+        {
+          "id": "m_179808075022",
+          "categoryKey": "aux",
+          "category": "辅机",
+          "name": "",
+          "spec": "暂定",
+          "unit": "套",
+          "qtyPerTower": null,
+          "note": ""
+        }
+      ],
+      "createdAt": "2026-12-24T10:53:00+08:00",
+      "updatedAt": "2026-12-24T10:53:00+08:00"
+    }
+  ]
 }

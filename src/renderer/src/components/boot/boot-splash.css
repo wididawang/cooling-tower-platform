@@ -119,6 +119,21 @@
   mask-image: linear-gradient(180deg, transparent 0%, #000 30%, #000 76%, transparent 100%);
 }
 
+/* 盖掉左上角「梦什三」署名：同样柔边压暗，背景偏暗几乎看不出遮罩 */
+.boot-top-credit-mask {
+  left: 4.5%;
+  top: 3.2%;
+  width: 6.8%;
+  height: 6.6%;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 12%, #000 84%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 12%, #000 84%, transparent 100%);
+}
+
+.boot-top-credit-mask .boot-glow {
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 28%, #000 74%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 28%, #000 74%, transparent 100%);
+}
+
 /* 关闭跳过提示时：只保留模糊抹字，不显示空胶囊轮廓 */
 .boot-skip-mask.is-silent {
   border-color: transparent;

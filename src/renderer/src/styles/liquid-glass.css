@@ -744,11 +744,15 @@ body {
 .v4-table tbody tr > td {
   transition: background-color 140ms var(--ease-ui);
 }
+/* 选择器与 v4-premium 里的旧浅色悬停规则保持同等特异性，确保液态玻璃主题下不会漏出白色行底 */
+.v4-table tbody tr[data-clickable='true']:hover > td,
 .v4-table tbody tr:hover > td {
   background: rgb(var(--row-hover-rgb) / 0.72);
 }
 .v4-table tbody tr[data-selected='true'] > td,
-.v4-table tbody tr[data-dragover='true'] > td {
+.v4-table tbody tr[data-selected='true']:hover > td,
+.v4-table tbody tr[data-dragover='true'] > td,
+.v4-table tbody tr[data-dragover='true']:hover > td {
   background: rgb(var(--row-selected-rgb) / 0.82);
 }
 .v4-table-foot {

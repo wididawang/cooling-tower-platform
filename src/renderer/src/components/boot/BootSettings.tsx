@@ -1,4 +1,4 @@
-// 启动动画设置：换背景图 / 头像图（背景图自动生成线稿预览），改标题、小字、字幕，保存后立即预览。
+// 启动动画设置：换背景图（自动生成线稿预览），改标题、小字、字幕，保存后立即预览。
 // 文字存 localStorage，图片存 IndexedDB；弹层配色走项目主题变量，浅色 / 深色皮肤都可用。
 import { useEffect, useRef, useState } from 'react'
 import { PrimaryButton, SecondaryButton } from '@renderer/components/v4'
@@ -29,7 +29,6 @@ export function BootSettings({ onClose }: Props): JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   const backgroundSrc = draft?.background || defaultBootImage()
-  const logoSrc = draft?.avatar || backgroundSrc
 
   useEffect(() => {
     let alive = true
@@ -86,15 +85,15 @@ export function BootSettings({ onClose }: Props): JSX.Element {
     if (canvasRef.current) drawContourPreview(canvasRef.current, paths)
   }, [paths, draft])
 
-  const pickFile = async (kind: 'background' | 'avatar', file: File | undefined): Promise<void> => {
+  const pickFile = async (file: File | undefined): Promise<void> => {
     if (!file || !draft) return
     setBusy(true)
-    setNotice(kind === 'background' ? '正在压缩图片并生成线稿…' : '正在处理头像…')
+    setNotice('正在压缩图片并生成线稿…')
     await new Promise((resolve) => setTimeout(resolve, 30))
     try {
-      const dataUrl = await processBootImage(file, kind)
-      setDraft((prev) => (prev ? { ...prev, [kind]: dataUrl } : prev))
-      setNotice(kind === 'background' ? '背景已更新，线稿预览已重新生成。' : '头像已更新。')
+      const dataUrl = await processBootImage(file)
+      setDraft((prev) => (prev ? { ...prev, background: dataUrl } : prev))
+      setNotice('背景已更新，线稿预览已重新生成。')
     } catch (error) {
       setNotice(error instanceof Error ? error.message : '图片处理失败，换一张试试。')
     } finally {
@@ -142,7 +141,7 @@ export function BootSettings({ onClose }: Props): JSX.Element {
           </button>
         </div>
         <p className="bootset-desc">
-          换两张图，改三段文字。背景图会自动生成线稿；点「保存并预览」后马上播放一次。
+          换一张背景图，改三段文字。背景图会自动生成线稿；点「保存并预览」后马上播放一次。
         </p>
 
         {!draft ? (
@@ -154,7 +153,7 @@ export function BootSettings({ onClose }: Props): JSX.Element {
             <div className="bootset-picks">
               <label className="bootset-pick">
                 <span className="bootset-pick-title">
-                  背景图 <small>推荐 3:2 横图 · 自动生成线稿</small>
+                  背景图 <small>推荐 3:2 横图 · 自动生成轮廓线稿</small>
                 </span>
                 <img className="bootset-bg-preview" src={backgroundSrc} alt="背景预览" />
                 <span className="bootset-pick-action">选择背景图</span>
@@ -166,25 +165,7 @@ export function BootSettings({ onClose }: Props): JSX.Element {
                   onChange={(event) => {
                     const file = event.target.files?.[0]
                     event.target.value = ''
-                    void pickFile('background', file)
-                  }}
-                />
-              </label>
-              <label className="bootset-pick">
-                <span className="bootset-pick-title">
-                  头像图 <small>方形最合适 · 显示在圆环里</small>
-                </span>
-                <img className="bootset-avatar-preview" src={logoSrc} alt="头像预览" />
-                <span className="bootset-pick-action">选择头像图</span>
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  disabled={busy}
-                  aria-label="选择头像图"
-                  onChange={(event) => {
-                    const file = event.target.files?.[0]
-                    event.target.value = ''
-                    void pickFile('avatar', file)
+                    void pickFile(file)
                   }}
                 />
               </label>

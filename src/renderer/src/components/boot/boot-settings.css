@@ -76,7 +76,7 @@
 
 .bootset-picks {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 12px;
 }
 
@@ -112,19 +112,14 @@
   color: rgb(var(--text-2-rgb));
 }
 
-.bootset-bg-preview,
-.bootset-avatar-preview {
+.bootset-bg-preview {
   width: 100%;
-  height: 112px;
+  height: 150px;
   border-radius: 8px;
   border: 1px solid rgb(var(--line-rgb));
   background: #0a0f14;
   object-fit: cover;
   display: block;
-}
-
-.bootset-avatar-preview {
-  object-fit: contain;
 }
 
 .bootset-pick-action {
@@ -258,6 +253,6 @@
   }
 
   .bootset-bg-preview {
-    height: 100px;
+    height: 120px;
   }
 }

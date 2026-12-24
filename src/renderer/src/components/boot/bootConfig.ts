@@ -1,5 +1,5 @@
-// 启动动画配置：文字存本机 localStorage，图片存 IndexedDB（避免大图撑爆 localStorage）。
-// 背景图按 3:2、头像按 1:1 居中裁切后压缩成 JPEG data URL，再写进 IndexedDB。
+// 启动动画配置：文字存本机 localStorage，背景图存 IndexedDB（避免大图撑爆 localStorage）。
+// 背景图按 3:2 居中裁切后压缩成 JPEG data URL，再写进 IndexedDB。
 
 import defaultArtwork from '../../assets/boot/char-gpt.webp'
 
@@ -8,7 +8,7 @@ export const BOOT_TITLE_MAX = 16
 export const BOOT_CAPTION_MAX = 48
 export const BOOT_SUBTITLE_MAX = 60
 
-export type BootImageKind = 'background' | 'avatar'
+export type BootImageKind = 'background'
 
 export interface BootTextConfig {
   title: string
@@ -18,13 +18,12 @@ export interface BootTextConfig {
 
 export interface BootConfig extends BootTextConfig {
   background?: string
-  avatar?: string
 }
 
 export const DEFAULT_BOOT_TEXT: BootTextConfig = {
   title: 'LCTERA',
   caption: 'COOLING TECHNOLOGY PLATFORM',
-  subtitle: '冷却塔智能选型与采购方案'
+  subtitle: '欢迎回来，一起启程吧'
 }
 
 export function defaultBootImage(): string {
@@ -168,14 +167,9 @@ function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T
  */
 export async function loadBootConfig(waitMs = 600): Promise<BootConfig> {
   const text = loadBootText()
-  const [background, avatar] = await withTimeout(
-    Promise.all([readBootImage('background'), readBootImage('avatar')]),
-    waitMs,
-    [undefined, undefined] as [string | undefined, string | undefined]
-  )
+  const background = await withTimeout(readBootImage('background'), waitMs, undefined)
   const config: BootConfig = { ...text }
   if (background) config.background = background
-  if (avatar) config.avatar = avatar
   return config
 }
 
@@ -187,7 +181,6 @@ export async function saveBootConfig(
   }
   try {
     await writeBootImage('background', validImage(config.background) ?? null)
-    await writeBootImage('avatar', validImage(config.avatar) ?? null)
     return { ok: true }
   } catch {
     return { ok: false, error: '图片没能保存到本机图片库，可以换一张更小的图再试。' }
@@ -204,26 +197,26 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   })
 }
 
-export async function processBootImage(file: File, kind: BootImageKind): Promise<string> {
+export async function processBootImage(file: File): Promise<string> {
   if (!file.type.startsWith('image/')) throw new Error('请选择 PNG、JPEG 或 WebP 图片。')
   if (file.size > 20 * 1024 * 1024) throw new Error('图片超过 20MB，压缩一下再试。')
   const url = URL.createObjectURL(file)
   try {
     const img = await loadImage(url)
-    const width = kind === 'background' ? 1536 : 512
-    const height = kind === 'background' ? 1024 : 512
+    const width = 1536
+    const height = 1024
     const canvas = document.createElement('canvas')
     canvas.width = width
     canvas.height = height
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new Error('画布初始化失败。')
-    ctx.fillStyle = '#070b09'
+    ctx.fillStyle = '#07040e'
     ctx.fillRect(0, 0, width, height)
     const scale = Math.max(width / img.naturalWidth, height / img.naturalHeight)
     const dw = img.naturalWidth * scale
     const dh = img.naturalHeight * scale
     ctx.drawImage(img, (width - dw) / 2, (height - dh) / 2, dw, dh)
-    return canvas.toDataURL('image/jpeg', kind === 'background' ? 0.84 : 0.88)
+    return canvas.toDataURL('image/jpeg', 0.84)
   } finally {
     URL.revokeObjectURL(url)
   }

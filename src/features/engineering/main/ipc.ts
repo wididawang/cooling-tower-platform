@@ -1,8 +1,17 @@
-import { BrowserWindow, dialog, shell } from 'electron'
-import type { OpenDialogOptions } from 'electron'
+import { randomUUID } from 'crypto'
+import { mkdir, rm, writeFile } from 'fs/promises'
+import path from 'path'
 import { z } from 'zod'
 import { CHANNELS } from '@shared/channels'
 import { handle } from '@main/ipc/registerIpc'
+import { getLibraryStorageDir, getTempDir } from '@main/utils/paths'
+import { AppError } from '@main/utils/result'
+import { listFolderSummaries } from '@features/library/main/libraryRepo'
+import {
+  createFolderService,
+  deleteLibraryFileService,
+  importLibraryFile
+} from '@features/library/main/libraryService'
 import type {
   ConfigDetail,
   ConfigSummary,
@@ -30,13 +39,8 @@ import {
   updateConfig,
   updateMaterial
 } from '@features/engineering/main/engineeringRepo'
-import { parseMaterialImport } from '@features/engineering/main/materialImport'
-import {
-  assertExistingPath,
-  getFileSetDetail,
-  saveFileBinding,
-  scanFileSet
-} from '@features/engineering/main/fileSetRepo'
+import { parseMaterialImportFromLibrary } from '@features/engineering/main/materialImport'
+import { getFileSetDetail } from '@features/engineering/main/fileSetRepo'
 
 const idSchema = z.string().trim().min(1, '缺少 ID').max(80)
 const required = (max: number, message: string): z.ZodString => z.string().trim().min(1, message).max(max)
@@ -166,10 +170,44 @@ export function registerEngineeringIpc(): void {
     z.object({ id: idSchema, configurationId: idSchema }),
     (input): ConfigDetail => removeMaterial(input)
   )
+  /** 拖入的采购清单：先把文件字节归档进内置资料库，再从受管副本解析；不直接读取用户本机路径 */
   handle(
     CHANNELS.engineering.parseMaterialImport,
-    z.object({ file: z.string().trim().min(1, '缺少文件路径').max(500) }),
-    (input): Promise<MaterialImportPreview> => parseMaterialImport(input.file)
+    z.object({
+      fileName: z.string().trim().min(1, '缺少文件名').max(255, '文件名过长'),
+      bytes: z.instanceof(Uint8Array)
+    }),
+    async (input): Promise<MaterialImportPreview> => {
+      const fileName = path.basename(input.fileName)
+      const ext = path.extname(fileName).toLowerCase()
+      if (ext !== '.xlsx' && ext !== '.xlsm') {
+        throw new AppError(`「${fileName}」不是 xlsx 文件，请拖 .xlsx 格式的采购清单`)
+      }
+      const folderName = '采购清单导入'
+      const existing = listFolderSummaries().find((folder) => folder.parentId === null && folder.name === folderName)
+      const folder = existing ?? createFolderService({ name: folderName, parentId: null })
+      const tempDir = getTempDir()
+      await mkdir(tempDir, { recursive: true })
+      const tempFile = path.join(tempDir, `material-import-${randomUUID()}${ext}`)
+      await writeFile(tempFile, Buffer.from(input.bytes))
+      let libraryFileId = ''
+      try {
+        const imported = await importLibraryFile({ folderId: folder.id, sourcePath: tempFile }, getLibraryStorageDir())
+        libraryFileId = imported.file.id
+      } finally {
+        await rm(tempFile, { force: true }).catch(() => undefined)
+      }
+      try {
+        return await parseMaterialImportFromLibrary(libraryFileId, getLibraryStorageDir())
+      } catch (error) {
+        try {
+          deleteLibraryFileService(libraryFileId)
+        } catch {
+          /* 清理失败不影响错误返回 */
+        }
+        throw error
+      }
+    }
   )
   handle(
     CHANNELS.engineering.importMaterials,
@@ -220,72 +258,6 @@ export function registerEngineeringIpc(): void {
     (input): ConfigDetail => reorderMaterials(input)
   )
 
-  // ---------- P3 工程文件索引 ----------
-  const bindPath = z.string().trim().max(500).nullable().optional()
-
+  // ---------- 历史工程文件绑定：仅数据库归档展示，不扫描、不打开任何外部路径 ----------
   handle(CHANNELS.engineering.fileSet, idSchema, (configId): FileSetDetail => getFileSetDetail(configId))
-
-  handle(
-    CHANNELS.engineering.saveFileBinding,
-    z.object({
-      configurationId: idSchema,
-      sourceRoot: bindPath,
-      cadDirectory: bindPath,
-      cadMainFile: bindPath,
-      inventorDirectory: bindPath,
-      inventorAssemblyFile: bindPath
-    }),
-    (input): FileSetDetail => saveFileBinding(input)
-  )
-
-  handle(
-    CHANNELS.engineering.scanFileSet,
-    z.object({ configurationId: idSchema }),
-    (input): FileSetDetail => scanFileSet(input.configurationId)
-  )
-
-  handle(CHANNELS.engineering.checkFileSet, idSchema, (configId): FileSetDetail => getFileSetDetail(configId))
-
-  const pickInput = z
-    .object({
-      title: z.string().trim().max(80).optional(),
-      defaultPath: z.string().trim().max(500).optional(),
-      extensions: z.array(z.string().trim().min(1).max(12)).max(10).optional()
-    })
-    .optional()
-
-  handle(CHANNELS.engineering.pickDir, pickInput, async (input): Promise<string | null> => {
-    const options: OpenDialogOptions = {
-      title: input?.title || '选择文件夹',
-      defaultPath: input?.defaultPath || undefined,
-      properties: ['openDirectory']
-    }
-    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-    const picked = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
-    return picked.canceled || picked.filePaths.length === 0 ? null : picked.filePaths[0] ?? null
-  })
-
-  handle(CHANNELS.engineering.pickFile, pickInput, async (input): Promise<string | null> => {
-    const options: OpenDialogOptions = {
-      title: input?.title || '选择文件',
-      defaultPath: input?.defaultPath || undefined,
-      properties: ['openFile'],
-      filters: input?.extensions?.length ? [{ name: '指定类型', extensions: input.extensions }] : undefined
-    }
-    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-    const picked = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
-    return picked.canceled || picked.filePaths.length === 0 ? null : picked.filePaths[0] ?? null
-  })
-
-  handle(CHANNELS.engineering.openFile, z.string().max(500), async (absPath): Promise<void> => {
-    const target = assertExistingPath(absPath, 'file')
-    const message = await shell.openPath(target)
-    if (message) throw new Error(message)
-  })
-
-  handle(CHANNELS.engineering.openFolder, z.string().max(500), async (absPath): Promise<void> => {
-    const target = assertExistingPath(absPath, 'folder')
-    const message = await shell.openPath(target)
-    if (message) throw new Error(message)
-  })
 }

@@ -1,0 +1,18 @@
+schema 47 integrity ok
+tower_configurations 18
+projects 10
+cooling_products 12
+purchase_orders 0
+library_files 0
+library_folders 0
+library_file_contents 0
+library_file_versions 0
+library_search_fts 0
+library_search_ids 0
+library_import_jobs 0
+library_import_items 0
+library_import_folders 0
+library_usage_refs 0
+project_library_bindings 0
+settings [{"key":"backupKeep","value":"30"},{"key":"offsiteBackupDir","value":"E:\\LCTERA_Backup"}]
+staging/pending tables leftover? {"c":47}

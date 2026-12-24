@@ -1,0 +1,12 @@
+1798016310706 close 事件 allowClose=false flushing=false destroyed=false
+1798016311093 flushDone 收到，sender 匹配=true，flushing=true
+1798016311129 finishClose 渲染层已落库
+1798029054654 close 事件 allowClose=false flushing=false destroyed=false
+1798029055014 flushDone 收到，sender 匹配=true，flushing=true
+1798029055032 finishClose 渲染层已落库
+1798072616037 close 事件 allowClose=false flushing=false destroyed=false
+1798072616376 flushDone 收到，sender 匹配=true，flushing=true
+1798072616376 finishClose 渲染层已落库
+1798076064392 close 事件 allowClose=false flushing=false destroyed=false
+1798076065294 flushDone 收到，sender 匹配=true，flushing=true
+1798076065295 finishClose 渲染层已落库

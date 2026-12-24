@@ -1,0 +1,603 @@
+/* 启动动画：脉冲加载 → 头像圆环 → 碎片汇聚线稿 → 彩色背景 → 收拢进入页面。 */
+
+.boot2 {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: #070b09;
+  cursor: pointer;
+  transition:
+    opacity 360ms ease,
+    transform 360ms ease;
+}
+
+.boot2.is-leaving {
+  opacity: 0;
+  transform: scale(1.01);
+  pointer-events: none;
+}
+
+.boot2-scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #070b09;
+  color: #d8f1e5;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  transform-origin: 50% 50%;
+  isolation: isolate;
+}
+
+.boot2-artwork {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 50%;
+  transform-origin: 50% 50%;
+  opacity: 0;
+}
+
+.boot2-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.boot2-shade {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 95% at 50% 50%, transparent 28%, rgba(2, 5, 4, 0.48) 100%),
+    linear-gradient(180deg, rgba(3, 7, 5, 0.38), transparent 28%, rgba(3, 7, 5, 0.62));
+}
+
+.boot2-scanlines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.35;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(255, 255, 255, 0.035) 0 1px,
+    transparent 1px 3px
+  );
+  mix-blend-mode: soft-light;
+}
+
+.boot2-sweep {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 38%,
+    rgba(126, 240, 205, 0.3) 50%,
+    transparent 62%
+  );
+}
+
+.boot2-particles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.boot2-particles i {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  background: #b8f7df;
+  box-shadow: 0 0 8px rgba(126, 240, 205, 0.7);
+  opacity: 0;
+}
+
+/* —— 后半段 HUD —— */
+.boot2-hud {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  opacity: 0;
+  pointer-events: none;
+  color: #bfe8d7;
+}
+
+.boot2-corner {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(126, 240, 205, 0.65);
+}
+
+.boot2-corner.tl {
+  top: 22px;
+  left: 22px;
+  border-right: 0;
+  border-bottom: 0;
+}
+.boot2-corner.tr {
+  top: 22px;
+  right: 22px;
+  border-left: 0;
+  border-bottom: 0;
+}
+.boot2-corner.bl {
+  bottom: 22px;
+  left: 22px;
+  border-right: 0;
+  border-top: 0;
+}
+.boot2-corner.br {
+  bottom: 22px;
+  right: 22px;
+  border-left: 0;
+  border-top: 0;
+}
+
+.boot2-sync {
+  position: absolute;
+  left: 4%;
+  bottom: 7%;
+  width: min(260px, 34vw);
+}
+
+.boot2-sync-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  letter-spacing: 1.6px;
+  color: #9ed8c1;
+}
+
+.boot2-sync-track {
+  margin-top: 6px;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.boot2-sync-fill {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, #43c3a5, #7ef0cd);
+  box-shadow: 0 0 8px #7ef0cd;
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+}
+
+.boot2-sync-phase {
+  display: block;
+  margin-top: 8px;
+  font-size: 9px;
+  letter-spacing: 2.4px;
+  color: #7fa997;
+}
+
+.boot2-subtitle {
+  position: absolute;
+  left: 50%;
+  bottom: 15%;
+  transform: translateX(-50%);
+  width: min(620px, 82vw);
+  text-align: center;
+  font-family: -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-size: clamp(14px, 2vw, 22px);
+  letter-spacing: 0.22em;
+  color: #f3fbf7;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+  opacity: 0;
+  overflow-wrap: anywhere;
+}
+
+.boot2-coords {
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  bottom: 3.5%;
+  display: flex;
+  justify-content: space-between;
+  font-size: 9px;
+  letter-spacing: 1.8px;
+  color: #7da08f;
+}
+
+/* —— 前半段：网格、四角、脉冲、头像圆环 —— */
+.boot2-grid {
+  position: absolute;
+  inset: 18% 22%;
+  opacity: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(126, 240, 205, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(126, 240, 205, 0.07) 1px, transparent 1px);
+  background-size: 34px 34px;
+  -webkit-mask-image: radial-gradient(ellipse, #000 20%, transparent 72%);
+  mask-image: radial-gradient(ellipse, #000 20%, transparent 72%);
+}
+
+.boot2-corners {
+  position: absolute;
+  inset: 18px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.boot2-corners i {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border: 1px solid rgba(126, 240, 205, 0.55);
+}
+
+.boot2-corners i.tl {
+  top: 0;
+  left: 0;
+  border-right: 0;
+  border-bottom: 0;
+}
+.boot2-corners i.tr {
+  top: 0;
+  right: 0;
+  border-left: 0;
+  border-bottom: 0;
+}
+.boot2-corners i.bl {
+  bottom: 0;
+  left: 0;
+  border-right: 0;
+  border-top: 0;
+}
+.boot2-corners i.br {
+  bottom: 0;
+  right: 0;
+  border-left: 0;
+  border-top: 0;
+}
+
+.boot2-intro {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.boot2-pulse {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 110px;
+  height: 110px;
+  transform: translate(-50%, -50%);
+}
+
+.boot2-pulse i {
+  position: absolute;
+  inset: 0;
+  border: 2px solid rgba(126, 240, 205, 0.55);
+  border-radius: 50%;
+  box-shadow: 0 0 8px rgba(126, 240, 205, 0.25);
+}
+
+.boot2-pulse b {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #a8f4dc;
+  box-shadow: 0 0 14px rgba(126, 240, 205, 0.7);
+}
+
+.boot2-identity {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44%;
+  max-width: 520px;
+  transform: translate(-50%, -43%);
+  text-align: center;
+  opacity: 0;
+}
+
+.boot2-radar {
+  position: relative;
+  width: 82%;
+  aspect-ratio: 1;
+  margin: auto;
+}
+
+.boot2-dial {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: #7ef0cd;
+  stroke-width: 1;
+  overflow: visible;
+}
+
+.boot2-dial .boot2-dashed {
+  stroke-dasharray: 9 12;
+  stroke: #b8a6ff;
+  opacity: 0.45;
+  transform-origin: 200px 200px;
+}
+
+.boot2-dial .boot2-crosshair {
+  stroke: #cfe6dc;
+  opacity: 0.55;
+}
+
+.boot2-avatar-frame {
+  position: absolute;
+  inset: 21%;
+  padding: 8px;
+  border: 1px solid #7ef0cd;
+  outline: 1px solid rgba(184, 166, 255, 0.45);
+  outline-offset: 3px;
+  background: rgba(6, 12, 10, 0.6);
+  box-shadow: 0 0 22px rgba(126, 240, 205, 0.15);
+}
+
+.boot2-avatar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 68% 18%;
+}
+
+.boot2-reticle {
+  position: absolute;
+  width: 14%;
+  height: 6%;
+  border: solid #9eb9ac;
+  border-width: 0;
+  opacity: 0.7;
+}
+
+.boot2-reticle.tl {
+  left: -16%;
+  top: 17%;
+  border-top-width: 1px;
+  border-left-width: 1px;
+}
+.boot2-reticle.tr {
+  right: -16%;
+  top: 17%;
+  border-top-width: 1px;
+  border-right-width: 1px;
+}
+.boot2-reticle.bl {
+  left: -16%;
+  bottom: 3%;
+  border-bottom-width: 1px;
+  border-left-width: 1px;
+}
+.boot2-reticle.br {
+  right: -16%;
+  bottom: 3%;
+  border-bottom-width: 1px;
+  border-right-width: 1px;
+}
+
+.boot2-wave {
+  display: block;
+  width: 95%;
+  height: 22px;
+  margin: 12px auto -4px;
+  fill: none;
+  stroke: #8de4ca;
+  stroke-width: 1.4;
+  opacity: 0.7;
+  transform-origin: 50% 50%;
+}
+
+.boot2-title {
+  font-family: 'Songti SC', 'STSong', 'SimSun', serif;
+  font-size: clamp(25px, 4.9vw, 52px);
+  font-weight: 700;
+  letter-spacing: 0.32em;
+  padding-left: 0.32em;
+  line-height: 1.25;
+  color: #e9f8f1;
+  text-shadow:
+    2px 0 #b8a6ff,
+    -2px 0 #78c7b2;
+  overflow-wrap: anywhere;
+}
+
+.boot2-title.is-long {
+  font-size: clamp(18px, 2.6vw, 32px);
+  letter-spacing: 0.12em;
+  padding-left: 0.12em;
+}
+
+.boot2-caption {
+  margin-top: 12px;
+  font:
+    7px Menlo,
+    Consolas,
+    monospace;
+  letter-spacing: 6px;
+  color: #8fb6a6;
+  opacity: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+}
+
+.boot2-logs {
+  position: absolute;
+  left: 4%;
+  bottom: 6%;
+  z-index: 5;
+  font:
+    clamp(6px, 0.75vw, 10px) / 1.9 ui-monospace,
+    Menlo,
+    Consolas,
+    monospace;
+  letter-spacing: 0.45px;
+  color: #8fb6a6;
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.boot2-logs div {
+  opacity: 0;
+  white-space: nowrap;
+}
+
+.boot2-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  background: #f4fff9;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.boot2-shutter {
+  position: absolute;
+  z-index: 9;
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: #f8fffb;
+  box-shadow:
+    0 0 8px #ffffff,
+    0 0 22px #aef5dc;
+  opacity: 0;
+  transform-origin: center;
+  pointer-events: none;
+}
+
+.boot2-skip {
+  position: absolute;
+  z-index: 12;
+  right: 22px;
+  bottom: 18px;
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(5, 10, 8, 0.45);
+  color: #cfe7dc;
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  padding: 7px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+}
+
+.boot2-skip:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.boot2-skip span {
+  margin-left: 4px;
+  font-size: 10px;
+  opacity: 0.55;
+}
+
+/* 减少动效：只显示静态成品帧 */
+.boot2.is-reduced .boot2-intro,
+.boot2.is-reduced .boot2-logs,
+.boot2.is-reduced .boot2-grid,
+.boot2.is-reduced .boot2-corners,
+.boot2.is-reduced .boot2-canvas,
+.boot2.is-reduced .boot2-sweep {
+  display: none;
+}
+
+.boot2.is-reduced .boot2-artwork,
+.boot2.is-reduced .boot2-shade,
+.boot2.is-reduced .boot2-hud,
+.boot2.is-reduced .boot2-subtitle {
+  opacity: 1;
+}
+
+.boot2.is-reduced .boot2-sync-fill {
+  transform: scaleX(1);
+}
+
+@media (max-width: 700px) {
+  .boot2-identity {
+    width: 62%;
+  }
+
+  .boot2:not(.has-custom-bg) .boot2-artwork,
+  .boot2:not(.has-custom-bg) .boot2-canvas {
+    object-position: 74% 22%;
+  }
+
+  .boot2-title {
+    font-size: 28px;
+    letter-spacing: 0.24em;
+    padding-left: 0.24em;
+  }
+
+  .boot2-title.is-long {
+    font-size: 20px;
+  }
+
+  .boot2-caption {
+    font-size: 6px;
+    letter-spacing: 3px;
+  }
+
+  .boot2-logs {
+    font-size: 6px;
+    letter-spacing: 0.2px;
+  }
+
+  .boot2-sync {
+    width: 44vw;
+    left: 5%;
+    bottom: 8%;
+  }
+
+  .boot2-subtitle {
+    bottom: 17%;
+    font-size: 15px;
+    letter-spacing: 0.16em;
+  }
+
+  .boot2-coords {
+    font-size: 7px;
+    letter-spacing: 1px;
+  }
+
+  .boot2-pulse {
+    width: 72px;
+    height: 72px;
+  }
+
+  .boot2-skip {
+    right: 12px;
+    bottom: 12px;
+    padding: 6px 11px;
+    font-size: 11px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boot2,
+  .boot2 * {
+    transition-duration: 0.01s !important;
+    animation-duration: 0.01s !important;
+  }
+}

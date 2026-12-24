@@ -4,8 +4,8 @@ import { fileURLToPath } from 'node:url'
 
 /**
  * 只读校验正式构建与冒烟构建没有串味：
- * - 正式 out/main 下所有 .js 不得出现 KELDE_SMOKE_EXPORT_DIR、KELDE_CAPTURE_PLAN、KELDE_BOOTSTRAP_DIR（命中 0 次）
- * - 冒烟 out-smoke/main 下 .js 三个标记各至少出现 1 次
+ * - 正式 out/main 下所有 .js 不得出现全部冒烟开关标记（命中 0 次）
+ * - 冒烟 out-smoke/main 下全部标记各至少出现 1 次
  * 可用参数指定待检查目录（例如打包后解出的 app.asar 目录）：
  *   node scripts/verify-build-isolation.mjs [outDir] [outSmokeDir]
  *   node scripts/verify-build-isolation.mjs --out <outDir> --out-smoke <outSmokeDir>
@@ -36,7 +36,17 @@ for (let i = 0; i < args.length; i += 1) {
 if (positional[0]) outDir = path.resolve(positional[0])
 if (positional[1]) smokeDir = path.resolve(positional[1])
 
-const markers = ['KELDE_SMOKE_EXPORT_DIR', 'KELDE_CAPTURE_PLAN', 'KELDE_BOOTSTRAP_DIR']
+const markers = [
+  'KELDE_SMOKE_EXPORT_DIR',
+  'KELDE_CAPTURE_PLAN',
+  'KELDE_BOOTSTRAP_DIR',
+  'KELDE_SMOKE_IMPORT_FOLDER',
+  'KELDE_SMOKE_OFFSITE_DIR',
+  'KELDE_SMOKE_OFFSCREEN',
+  'KELDE_SMOKE_MIGRATE_TARGET',
+  'KELDE_SMOKE_RESTORE_CRASH_AT',
+  'KELDE_SMOKE_LIBRARY_CRASH_AT'
+]
 
 function listJsFiles(dir) {
   if (!existsSync(dir) || !statSync(dir).isDirectory()) return null

@@ -9,31 +9,13 @@ describe('帮助中心内容', () => {
     expect(new Set(routes).size).toBe(routes.length)
   })
 
-  it('侧栏已有页面都能映射到帮助主题', () => {
-    const routes = [
-      '/',
-      '/tasks',
-      '/calendar',
-      '/inbox',
-      '/projects',
-      '/library',
-      '/products',
-      '/bom',
-      '/unit-materials',
-      '/inventory',
-      '/workspace',
-      '/design',
-      '/parts',
-      '/cut-batches',
-      '/assembly',
-      '/settings',
-      '/help'
-    ]
+  it('当前业务页面都能映射到帮助主题', () => {
+    const routes = ['/selector', '/library', '/scheme', '/engineering', '/orders', '/settings', '/help']
     for (const route of routes) {
       expect(getHelpTopic(helpKeyForPath(route))?.route).toBe(route)
     }
-    expect(helpKeyForPath('/projects/abc-123')).toBe('project-detail')
-    expect(helpKeyForPath('/unknown-page')).toBe('home')
+    expect(helpKeyForPath('/')).toBe('selector')
+    expect(helpKeyForPath('/unknown-page')).toBe('selector')
   })
 
   it('页面主题的用途、步骤与注意事项都不为空', () => {
@@ -59,7 +41,6 @@ describe('帮助中心内容', () => {
   it('术语表、FAQ 与更新日志都有真实内容', () => {
     expect(GLOSSARY.length).toBeGreaterThan(0)
     expect(FAQ_ITEMS.length).toBeGreaterThan(0)
-    expect(CHANGELOG.some((item) => item.version === '0.9.0')).toBe(true)
-    expect(CHANGELOG.some((item) => item.version === '0.8.0')).toBe(true)
+    expect(CHANGELOG.some((item) => item.version === '4.0.0')).toBe(true)
   })
 })

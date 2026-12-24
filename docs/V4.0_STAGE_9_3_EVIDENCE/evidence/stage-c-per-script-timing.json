@@ -1,0 +1,46 @@
+[
+  {
+    "version": 42,
+    "name": "0042_library_module.sql",
+    "executed": [
+      "0042_library_module.sql"
+    ],
+    "status": "success",
+    "totalMs": 481.81,
+    "backupMs": 168.84,
+    "approxScriptMs": 312.97
+  },
+  {
+    "version": 43,
+    "name": "0043_library_parse_tasks.sql",
+    "executed": [
+      "0043_library_parse_tasks.sql"
+    ],
+    "status": "success",
+    "totalMs": 434.59,
+    "backupMs": 146.22,
+    "approxScriptMs": 288.37
+  },
+  {
+    "version": 44,
+    "name": "0044_library_usage_snapshots.sql",
+    "executed": [
+      "0044_library_usage_snapshots.sql"
+    ],
+    "status": "success",
+    "totalMs": 430.29,
+    "backupMs": 142.85,
+    "approxScriptMs": 287.44
+  },
+  {
+    "version": 45,
+    "name": "0045_library_search_fts.sql",
+    "executed": [
+      "0045_library_search_fts.sql"
+    ],
+    "status": "success",
+    "totalMs": 424.35,
+    "backupMs": 139.68,
+    "approxScriptMs": 284.67
+  }
+]

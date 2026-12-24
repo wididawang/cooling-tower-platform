@@ -1,0 +1,49 @@
+{
+  "job": {
+    "id": "31e29e43-4285-4c15-8304-2d910e2de61b",
+    "source_root": "G:\\lc\\AI产出\\闭式冷却塔零件装配库",
+    "root_name": "闭式冷却塔零件装配库",
+    "target_parent_id": null,
+    "root_folder_id": "a9d10662-90fc-4fc1-9db8-23f1d5db15f8",
+    "status": "completed",
+    "total_files": 20578,
+    "total_folders": 2159,
+    "imported_count": 20578,
+    "skipped_count": 1,
+    "duplicate_count": 16128,
+    "failed_count": 0,
+    "last_error": null,
+    "created_at": "2026-12-24T03:52:46.779Z",
+    "updated_at": "2026-12-24T04:29:02.556Z",
+    "started_at": "2026-12-24T03:52:47.108Z",
+    "finished_at": "2026-12-24T04:29:02.556Z"
+  },
+  "itemsByStatus": [
+    {
+      "status": "done",
+      "c": 20578,
+      "dup": 16128
+    }
+  ],
+  "itemTotal": 20578,
+  "duplicateDistinctPrimary": 14906,
+  "folders": 2160,
+  "foldersInLibrary": 2160,
+  "activeFiles": {
+    "c": 20579,
+    "bytes": 5734034820
+  },
+  "parse": [
+    {
+      "status": "completed",
+      "c": 4120
+    },
+    {
+      "status": "unsupported",
+      "c": 16459
+    }
+  ],
+  "searchFts": 20579,
+  "searchIds": 20579,
+  "schemaVersion": 47
+}

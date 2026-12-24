@@ -1,8 +1,8 @@
 import { randomUUID } from 'crypto'
 import { getDb } from '@main/db'
 import { AppError } from '@main/utils/result'
-import { normalizeModelKey } from '@features/models/main/modelKey'
-import { compareTowerModel, guessCardKind } from '@features/purchase/domain/purchaseRules'
+import { normalizeModelKey } from '@features/engineering/domain/modelKey'
+import { compareTowerModel, guessCardKind } from '@features/engineering/domain/modelRules'
 import { checkConfigIntegrity } from '@features/engineering/domain/configCheck'
 import type {
   ConfigDetail,

@@ -1,0 +1,117 @@
+{
+  "checkedAt": "2026-12-24T09:50:06",
+  "prodDb": {
+    "sizeBytes": 48017408,
+    "mtime": "2026-12-24 09:34:25",
+    "sha256": "7572130479027c1d5db47161e7a4b86ae07d5c757c6188230a5d412adbaedd69"
+  },
+  "prodDbWal": {
+    "sizeBytes": 0,
+    "mtime": "2026-12-24 09:35:30",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "prodDbShm": {
+    "sizeBytes": 32768,
+    "mtime": "2026-12-24 09:44:49",
+    "sha256": "fd4c9fda9cd3f9ae7c962b0ddf37232294d55580e1aa165aa06129b8549389eb"
+  },
+  "prodBootstrap": {
+    "sizeBytes": 592,
+    "mtime": "2026-12-23 21:20:05",
+    "sha256": "c937c214d8b86f177d556761787baef21a5b29a5d9322e1e44e7d1fed68b9c1d"
+  },
+  "prodBackups": [
+    {
+      "name": "app-20261223-091952.db",
+      "mtime": "2026-12-23 09:19:53",
+      "size": 48017408
+    },
+    {
+      "name": "files-20261223-091952",
+      "mtime": "2026-12-23 09:19:55",
+      "size": null
+    },
+    {
+      "name": "pre-migrate-v35-20261223-103853.db",
+      "mtime": "2026-12-23 10:38:53",
+      "size": 48017408
+    },
+    {
+      "name": "pre-migrate-v35-20261223-103853.db.tmp-shm",
+      "mtime": "2026-12-23 10:38:54",
+      "size": 32768
+    },
+    {
+      "name": "pre-migrate-v35-20261223-103853.db.tmp-wal",
+      "mtime": "2026-12-23 10:38:54",
+      "size": 0
+    },
+    {
+      "name": "pre-migrate-v39-20261223-114813.db",
+      "mtime": "2026-12-23 11:48:15",
+      "size": 48017408
+    },
+    {
+      "name": "pre-migrate-v39-20261223-114813.db.tmp-shm",
+      "mtime": "2026-12-23 11:48:18",
+      "size": 32768
+    },
+    {
+      "name": "pre-migrate-v39-20261223-114813.db.tmp-wal",
+      "mtime": "2026-12-23 11:48:18",
+      "size": 0
+    },
+    {
+      "name": "pre-migrate-v40-20261223-115835.db",
+      "mtime": "2026-12-23 11:58:41",
+      "size": 48017408
+    },
+    {
+      "name": "pre-migrate-v40-20261223-115835.db.tmp-shm",
+      "mtime": "2026-12-23 11:58:43",
+      "size": 32768
+    },
+    {
+      "name": "pre-migrate-v40-20261223-115835.db.tmp-wal",
+      "mtime": "2026-12-23 11:58:43",
+      "size": 0
+    },
+    {
+      "name": "app-20261224-093027.db",
+      "mtime": "2026-12-24 09:30:27",
+      "size": 48017408
+    },
+    {
+      "name": "files-20261224-093027",
+      "mtime": "2026-12-24 09:30:28",
+      "size": null
+    }
+  ],
+  "prodDataLibraryExists": false,
+  "prodDataInboxExists": false,
+  "prodDataAttachmentsExists": false,
+  "prodLog": {
+    "sizeBytes": 1645,
+    "mtime": "2026-12-24 09:34:25",
+    "sha256": "6fe50f00433ba935252715400d056c911d20b1f9f2e7fdf11aef5b594a8cc4fb"
+  },
+  "prodLogTail": [
+    "[2026-12-24 08:31:50.303] [INFO] 备份完成：G:\\LC\\AI产出\\冷却塔平台备份\\app-20261224-083148.db（DB 48017408 字节，sha256 93bc3af333f8…，schema 41）；资料 7 个 / 1891024 字节（有失败项）",
+    "[2026-12-24 08:36:56.376] [INFO] 关窗：渲染层已落库",
+    "[2026-12-24 09:30:27.017] [INFO] 应用已就绪，开始初始化",
+    "[2026-12-24 09:30:26.908] [INFO] 进程启动",
+    "[2026-12-24 09:30:27.087] [INFO] IPC 通道注册完成",
+    "[2026-12-24 09:30:27.110] [INFO] 主窗口已创建",
+    "[2026-12-24 09:30:27.086] [INFO] 数据库已就绪：G:\\LC\\AI产出\\冷却塔平台数据库\\app.db",
+    "[2026-12-24 09:30:28.318] [INFO] 备份完成：G:\\LC\\AI产出\\冷却塔平台备份\\app-20261224-093027.db（DB 48017408 字节，sha256 3404269c2ded…，schema 41）；资料 7 个 / 1891024 字节（有失败项）",
+    "[2026-12-24 09:30:28.318] [INFO] 清理过期备份：G:\\LC\\AI产出\\冷却塔平台备份\\app-20261224-083148.db",
+    "[2026-12-24 09:34:25.295] [INFO] 关窗：渲染层已落库"
+  ],
+  "oldClientDebugLog": {
+    "sizeBytes": 588,
+    "mtime": "2026-12-24 09:44:49",
+    "sha256": "037d7af200d30199223a82358ac6068d7f31085f57b7e41c911b753dd6313f7d"
+  },
+  "runningAppProcesses": [],
+  "note": "本阶段 A–H 的全部测试启动均使用隔离 bootstrap（D:\\_ai_temp\\kelde-930 或隔离 APPDATA），未启动任何指向真实生产库的新版客户端。但在 2026-12-24 09:30:27–09:34:25 生产日志记录了一次旧版 schema 41 客户端对真实生产库的启动/关窗落库；非本阶段命令启动（会话轨迹中无 LCTERA.exe / 生产 bootstrap 启动记录）。该会话导致生产主库当前 SHA-256 与阶段 A 基线不同，仅 settings 表 windowBounds 更新并新增 cadLibraryDir；详见 stage-f-prod-change-after-093027.json。"
+}

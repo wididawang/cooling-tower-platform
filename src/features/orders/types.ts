@@ -1,6 +1,12 @@
 import type { Result } from '@shared/result'
 import type { ConfigMaterial, ConfigRevisionInfo, ConfigSpec } from '@features/engineering/types'
 import type {
+  ConfigurationBoundFolder,
+  ConfigurationLibraryFile,
+  ConfigurationLibrarySkippedFile,
+  LibraryFileUsageRef
+} from '@features/library/types'
+import type {
   CalculationStep,
   ProcurementRow,
   SchemeAdjustments,
@@ -49,8 +55,10 @@ export interface OrderFileSnapshot {
 }
 
 export interface OrderFileCheck extends OrderFileSnapshot {
-  /** 当前磁盘上是否还在；不在时界面显示原始路径与丢失提示，不替换路径 */
+  /** 历史订单外部文件快照不再访问磁盘，固定 false（仅为兼容旧字段保留） */
   existsNow: boolean
+  /** 第 10 阶段：历史外部路径仅作不可执行归档展示，不再检查/打开 */
+  archived: boolean
 }
 
 export interface OrderSummary {
@@ -83,10 +91,22 @@ export interface OrderDetail {
   calculation: OrderCalculationSnapshot
   engineering: SchemeEngineeringFiles
   files: OrderFileCheck[]
-  /** 保存时冻结的异常（计算/配置 + 工程文件，按快照判定） */
+  /** 保存时冻结的异常（计算/配置 + 工程文件 + 关联资料，按快照判定） */
   issues: SchemeIssue[]
+  /** 保存订单时冻结的配置关联资料引用快照（只记录版本/校验值/状态，不复制解析正文） */
+  libraryRefs: LibraryFileUsageRef[]
   libraryVersion: string
   snapshotCreatedAt: string
+}
+
+/** 订单当前关联配置的实时资料范围（订单 → 当前配置ID → 配置关联资料库文件夹 → 有效文件） */
+export interface OrderLibraryContext {
+  orderId: string
+  configurationId: string | null
+  bindings: ConfigurationBoundFolder[]
+  files: ConfigurationLibraryFile[]
+  skippedFiles: ConfigurationLibrarySkippedFile[]
+  message: string | null
 }
 
 export interface OrderCreateInput {
@@ -117,6 +137,7 @@ export interface OrdersApi {
   create: (input: OrderCreateInput) => Promise<Result<OrderDetail>>
   list: (query?: OrderListQuery) => Promise<Result<OrderSummary[]>>
   detail: (orderId: string) => Promise<Result<OrderDetail>>
+  libraryContext: (orderId: string) => Promise<Result<OrderLibraryContext>>
   updateDraft: (input: OrderDraftUpdateInput) => Promise<Result<OrderDetail>>
   confirm: (orderId: string) => Promise<Result<OrderDetail>>
   cancel: (orderId: string) => Promise<Result<OrderDetail>>

@@ -1,0 +1,20 @@
+0042_library_module.sql  5731 bytes  sha256=e8423e03ec162df0c1850ba87a96686c9bb461e1462874b7e6a4f4afed61e08b
+0043_library_parse_tasks.sql  2399 bytes  sha256=ca80c806b7f30e39397a5533e471ced27fe2bad7064b4785fea0392cd13c7ff3
+0044_library_usage_snapshots.sql  1551 bytes  sha256=e0a8043d57880ede452ece47088578d905ffc4562fc799b5eac40966c711ab9f
+0045_library_search_fts.sql  756 bytes  sha256=7af73f308fb73037e1dfd5959b0b325e449bdc9126937995ee93fdcfecd53601
+0046_library_import_jobs.sql  2349 bytes  sha256=dd2e648cbc2b105b4bff0f457c3a8dcbb8abad782c31dc167e6017621ea8f50f
+0047_library_search_ids.sql  747 bytes  sha256=02f9b238686e5ed1c81d54ab27fdef1952dd89636c552ee01e7e8d10a6d056c0
+--- out-smoke/main/migrations（冒烟构建，含 0042–0047）---
+0042_library_module.sql
+0043_library_parse_tasks.sql
+0044_library_usage_snapshots.sql
+0045_library_search_fts.sql
+0046_library_import_jobs.sql
+0047_library_search_ids.sql
+--- 本地客户端 resources/app.asar 内迁移脚本（仅到 0045）---
+\src\main\db\migrations\0040_material_qty_blank_confirmed.sql
+\src\main\db\migrations\0041_material_sort_order.sql
+\src\main\db\migrations\0042_library_module.sql
+\src\main\db\migrations\0043_library_parse_tasks.sql
+\src\main\db\migrations\0044_library_usage_snapshots.sql
+\src\main\db\migrations\0045_library_search_fts.sql

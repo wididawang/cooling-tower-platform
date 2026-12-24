@@ -14,7 +14,6 @@ import { ShimDb } from '../../test/sqliteShim'
 const holder = vi.hoisted(() => ({ db: null as unknown }))
 vi.mock('@main/db', () => ({ getDb: () => holder.db }))
 
-import * as purchaseRepo from '@features/purchase/main/purchaseRepo'
 import * as engineeringRepo from '@features/engineering/main/engineeringRepo'
 
 let dir: string
@@ -54,21 +53,30 @@ function applyUpToV3(): void {
 }
 
 describe('V4.0 迁移 0036 / 0037', () => {
-  it('V3.0 旧库升级：旧用料卡回填为默认配置 + V1 版本，旧采购订单清空，旧「单台用料」仍能看到旧卡', () => {
+  it('V3.0 旧库升级：旧用料卡回填为默认配置 + V1 版本，旧采购订单清空', () => {
     applyUpToV3()
 
-    // 造 V3.0 数据：一张用料卡 + 两条物料 + 一张采购订单（用原始 SQL，避免旧仓库代码引用 V4 才有的表）
-    const card = purchaseRepo.createMaterialCard({ towerModel: 'KBL-100T', kind: 'closed' })
+    // 造 V3.0 数据：一张用料卡 + 两条物料 + 一张采购订单（原始 SQL）
     const now = new Date().toISOString()
+    db.prepare(
+      `INSERT INTO material_cards (id, tower_model, kind, note, created_at, updated_at)
+       VALUES ('card_1', 'KBL-100T', 'closed', NULL, ?, ?)`
+    ).run(now, now)
     const insertMaterial = db.prepare(
       `INSERT INTO materials (id, category, tower_model, card_id, name, spec, unit, qty_per_tower, note, source, created_at, updated_at)
-       VALUES (?, ?, 'KBL-100T', ?, ?, ?, ?, ?, NULL, '手工录入', ?, ?)`
+       VALUES (?, ?, 'KBL-100T', 'card_1', ?, ?, ?, ?, NULL, '手工录入', ?, ?)`
     )
-    insertMaterial.run('mat_1', '冷却器', card.id, '冷却器', '6×L-100', '台', 6, now, now)
-    insertMaterial.run('mat_2', '板件', card.id, '板件', '1000×1000', '件', 4, now, now)
-    const order = purchaseRepo.createOrder({ model: 'KBL-100T', towerQty: 1 })
-    purchaseRepo.addItem({ orderId: order.order.id, category: '板件', name: '侧板', spec: '1000×1000', unit: '件', qty: 2 })
-    expect(purchaseRepo.listOrders()).toHaveLength(1)
+    insertMaterial.run('mat_1', '冷却器', '冷却器', '6×L-100', '台', 6, now, now)
+    insertMaterial.run('mat_2', '板件', '板件', '1000×1000', '件', 4, now, now)
+    db.prepare(
+      `INSERT INTO purchase_orders (id, code, model, tower_qty, status, created_at, updated_at)
+       VALUES ('po_1', 'PO-001', 'KBL-100T', 1, 'draft', ?, ?)`
+    ).run(now, now)
+    db.prepare(
+      `INSERT INTO purchase_items (id, order_id, seq, category, name, spec, unit, qty, source_kind, created_at)
+       VALUES ('pi_1', 'po_1', 0, '板件', '侧板', '1000×1000', '件', 2, 'manual', ?)`
+    ).run(now)
+    expect((db.prepare('SELECT COUNT(*) AS n FROM purchase_orders').get() as { n: number }).n).toBe(1)
 
     // 升级
     applyMigrations(db)
@@ -83,9 +91,9 @@ describe('V4.0 迁移 0036 / 0037', () => {
       .get() as { id: string; configuration_code: string; is_legacy_default: number } | undefined
     expect(config?.configuration_code).toBe('DEFAULT')
     expect(config?.is_legacy_default).toBe(1)
-    expect(config?.id).toBe(`cfg_default_${card.id}`)
+    expect(config?.id).toBe('cfg_default_card_1')
 
-    const cardRow = db.prepare('SELECT configuration_id, model_id FROM material_cards WHERE id = ?').get(card.id) as {
+    const cardRow = db.prepare('SELECT configuration_id, model_id FROM material_cards WHERE id = ?').get('card_1') as {
       configuration_id: string
       model_id: string | null
     }
@@ -98,12 +106,7 @@ describe('V4.0 迁移 0036 / 0037', () => {
     expect(detail.revisions[0]?.status).toBe('published')
     expect(detail.materials).toHaveLength(2)
 
-    // 老「单台用料」页仍能看到旧卡和旧物料
-    expect(purchaseRepo.listMaterialCards().map((row) => row.id)).toContain(card.id)
-    expect(purchaseRepo.listMaterials({ towerModel: 'KBL-100T' })).toHaveLength(2)
-    expect(purchaseRepo.listMaterialModels()).toContain('KBL-100T')
-
-    // 在默认配置上继续维护：自动升到 V2，旧页面看不到新卡，但能看到默认配置新增的行
+    // 在默认配置上继续维护：自动升到 V2
     const afterAdd = engineeringRepo.addMaterial({
       configurationId: config?.id as string,
       category: '电机',
@@ -112,10 +115,9 @@ describe('V4.0 迁移 0036 / 0037', () => {
       qtyPerTower: 2
     })
     expect(afterAdd.config.currentRevisionCode).toBe('V2')
-    expect(purchaseRepo.listMaterialCards().map((row) => row.id)).toEqual([card.id])
-    expect(purchaseRepo.listMaterials({ towerModel: 'KBL-100T' })).toHaveLength(3)
+    expect(engineeringRepo.getConfigDetail(afterAdd.config.id).materials).toHaveLength(3)
 
-    // 新配置的物料不计入旧「单台用料」页
+    // 新配置的物料独立保存
     const model = engineeringRepo.listModels()[0]
     const newConfig = engineeringRepo.createConfig({
       towerModelId: model?.id as string,
@@ -130,13 +132,10 @@ describe('V4.0 迁移 0036 / 0037', () => {
       unit: '台',
       qtyPerTower: 4
     })
-    expect(purchaseRepo.listMaterialCards().map((row) => row.id)).toEqual([card.id])
-    expect(purchaseRepo.listMaterials({ towerModel: 'KBL-100T' })).toHaveLength(3)
-    // 旧页面的保存不会动到新配置的物料
-    purchaseRepo.upsertMaterial({ category: '冷却器', towerModel: 'KBL-100T', spec: '4×L-100', unit: '台', qtyPerTower: 99 })
     expect(engineeringRepo.getConfigDetail(newConfig.config.id).materials[0]?.qtyPerTower).toBe(4)
+    expect(engineeringRepo.getConfigDetail(config?.id as string).materials).toHaveLength(3)
 
-    // 0038 / 0039：工程文件索引表、客户订单与快照表已建好，旧采购订单已清空不再被新表回填
+    // 0038 / 0039：工程文件索引表、客户订单与快照表已建好
     const tables = (
       db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>
     ).map((row) => row.name)

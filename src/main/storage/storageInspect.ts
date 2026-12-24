@@ -26,7 +26,7 @@ export function inspectDbFile(file: string): DbInspectResult | null {
       counts: {
         projects: count('projects'),
         purchaseOrders: count('purchase_orders'),
-        libraryFiles: count('library_files'),
+        libraryFiles: count('library_files') + count('legacy_library_files'),
         coolingProducts: count('cooling_products')
       }
     }

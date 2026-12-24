@@ -1,0 +1,317 @@
+{
+  "before": {
+    "time": "2026-12-24 10:04:52",
+    "prod_db": {
+      "size": 48017408,
+      "mtime": "2026-12-24 09:34:25",
+      "mtime_epoch": 1798076065,
+      "sha256": "7572130479027c1d5db47161e7a4b86ae07d5c757c6188230a5d412adbaedd69"
+    },
+    "prod_db_wal": {
+      "size": 0,
+      "mtime": "2026-12-24 09:35:30",
+      "mtime_epoch": 1798076130,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "prod_db_shm": {
+      "size": 32768,
+      "mtime": "2026-12-24 09:44:49",
+      "mtime_epoch": 1798076689,
+      "sha256": "fd4c9fda9cd3f9ae7c962b0ddf37232294d55580e1aa165aa06129b8549389eb"
+    },
+    "bootstrap": {
+      "size": 592,
+      "mtime": "2026-12-23 21:20:05",
+      "mtime_epoch": 1798032005,
+      "sha256": "c937c214d8b86f177d556761787baef21a5b29a5d9322e1e44e7d1fed68b9c1d"
+    },
+    "prod_log": {
+      "size": 1645,
+      "mtime": "2026-12-24 09:34:25",
+      "mtime_epoch": 1798076065,
+      "sha256": "6fe50f00433ba935252715400d056c911d20b1f9f2e7fdf11aef5b594a8cc4fb"
+    },
+    "old_library_exists": true,
+    "old_cad_dir_exists": true,
+    "old_client": {
+      "LCTERA.exe": {
+        "size": 251012608,
+        "mtime": "2026-12-23 14:27:41",
+        "mtime_epoch": 1798007261
+      },
+      "resources/app.asar": {
+        "size": 69916698,
+        "mtime": "2026-12-23 14:27:40",
+        "mtime_epoch": 1798007260
+      },
+      "debug.log": {
+        "size": 588,
+        "mtime": "2026-12-24 09:44:49",
+        "mtime_epoch": 1798076689
+      }
+    },
+    "prod_backups": [
+      {
+        "name": "app-20261223-091952.db",
+        "type": "file",
+        "size": 48017408,
+        "mtime": "2026-12-23 09:19:53"
+      },
+      {
+        "name": "app-20261224-093027.db",
+        "type": "file",
+        "size": 48017408,
+        "mtime": "2026-12-24 09:30:27"
+      },
+      {
+        "name": "files-20261223-091952",
+        "type": "dir",
+        "size": null,
+        "mtime": "2026-12-23 09:19:55"
+      },
+      {
+        "name": "files-20261224-093027",
+        "type": "dir",
+        "size": null,
+        "mtime": "2026-12-24 09:30:28"
+      },
+      {
+        "name": "pre-migrate-v35-20261223-103853.db",
+        "type": "file",
+        "size": 48017408,
+        "mtime": "2026-12-23 10:38:53"
+      },
+      {
+        "name": "pre-migrate-v35-20261223-103853.db.tmp-shm",
+        "type": "file",
+        "size": 32768,
+        "mtime": "2026-12-23 10:38:54"
+      },
+      {
+        "name": "pre-migrate-v35-20261223-103853.db.tmp-wal",
+        "type": "file",
+        "size": 0,
+        "mtime": "2026-12-23 10:38:54"
+      },
+      {
+        "name": "pre-migrate-v39-20261223-114813.db",
+        "type": "file",
+        "size": 48017408,
+        "mtime": "2026-12-23 11:48:15"
+      },
+      {
+        "name": "pre-migrate-v39-20261223-114813.db.tmp-shm",
+        "type": "file",
+        "size": 32768,
+        "mtime": "2026-12-23 11:48:18"
+      },
+      {
+        "name": "pre-migrate-v39-20261223-114813.db.tmp-wal",
+        "type": "file",
+        "size": 0,
+        "mtime": "2026-12-23 11:48:18"
+      },
+      {
+        "name": "pre-migrate-v40-20261223-115835.db",
+        "type": "file",
+        "size": 48017408,
+        "mtime": "2026-12-23 11:58:41"
+      },
+      {
+        "name": "pre-migrate-v40-20261223-115835.db.tmp-shm",
+        "type": "file",
+        "size": 32768,
+        "mtime": "2026-12-23 11:58:43"
+      },
+      {
+        "name": "pre-migrate-v40-20261223-115835.db.tmp-wal",
+        "type": "file",
+        "size": 0,
+        "mtime": "2026-12-23 11:58:43"
+      }
+    ]
+  },
+  "after": {
+    "time": "2026-12-24 10:04:52",
+    "prod_db": {
+      "size": 48017408,
+      "mtime": "2026-12-24 09:34:25",
+      "mtime_epoch": 1798076065,
+      "sha256": "7572130479027c1d5db47161e7a4b86ae07d5c757c6188230a5d412adbaedd69"
+    },
+    "prod_db_wal": {
+      "size": 0,
+      "mtime": "2026-12-24 09:35:30",
+      "mtime_epoch": 1798076130,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "prod_db_shm": {
+      "size": 32768,
+      "mtime": "2026-12-24 10:04:52",
+      "mtime_epoch": 1798077892,
+      "sha256": "fd4c9fda9cd3f9ae7c962b0ddf37232294d55580e1aa165aa06129b8549389eb"
+    },
+    "bootstrap": {
+      "size": 592,
+      "mtime": "2026-12-23 21:20:05",
+      "mtime_epoch": 1798032005,
+      "sha256": "c937c214d8b86f177d556761787baef21a5b29a5d9322e1e44e7d1fed68b9c1d"
+    },
+    "prod_log": {
+      "size": 1645,
+      "mtime": "2026-12-24 09:34:25",
+      "mtime_epoch": 1798076065,
+      "sha256": "6fe50f00433ba935252715400d056c911d20b1f9f2e7fdf11aef5b594a8cc4fb"
+    }
+  },
+  "snapshot": {
+    "path": "D:\\_ai_temp\\kelde-931\\baseline\\prod-v41-snapshot.db",
+    "seconds": 0.158,
+    "size": 48017408,
+    "sha256": "aaf20ae1a1706daeee0211ef0e91cd39ecdf02c4bb7beb709205b0a0b648cfee"
+  },
+  "snapshot_check": {
+    "integrity_check": [
+      "ok"
+    ],
+    "fk_violations": 0,
+    "schema_max": 41,
+    "migration_rows": 41,
+    "table_count": 88,
+    "key_counts": {
+      "settings": 10,
+      "tower_configurations": 18,
+      "customer_orders": 0,
+      "projects": 10,
+      "library_files": 30020,
+      "library_dirs": 2647,
+      "library_scan_generations": 1,
+      "engineering_file_sets": 0
+    },
+    "settings": {
+      "backupKeep": "30",
+      "cadLibraryDir": "C:\\Users\\admin\\Desktop\\CAD闭式冷却塔激光板件库",
+      "dashboard.prefs": "{\"preset\":\"purchase\",\"hidden\":{\"workcenter\":true,\"distribution\":true}}",
+      "inventoryExportDir": "G:\\LC\\AI产出\\库存材料库",
+      "libraryLastScanAt": "2026-12-08T11:09:17.323Z",
+      "libraryRoot": "G:\\LC\\AI产出\\闭式冷却塔零件装配库",
+      "libraryRoots": "[\"G:\\\\LC\\\\AI产出\\\\闭式冷却塔零件装配库\"]",
+      "materialExportDir": "G:\\LC\\AI产出\\单台用料资料库",
+      "rootDir": "G:\\LC\\AI产出\\冷却塔资料",
+      "windowBounds": "{\"width\":1505,\"height\":983,\"x\":162,\"y\":239}"
+    },
+    "path_like_columns": {
+      "analysis_runs": [
+        "input_path"
+      ],
+      "assembly_items": [
+        "photo_path"
+      ],
+      "attachments": [
+        "file_name",
+        "rel_path",
+        "archived_path"
+      ],
+      "configuration_revisions": [
+        "engineering_file_snapshot_json"
+      ],
+      "cooling_products": [
+        "source_file"
+      ],
+      "cut_batches": [
+        "target_dir",
+        "file_count",
+        "manifest_path"
+      ],
+      "cutting_files": [
+        "file_type",
+        "file_path",
+        "file_hash",
+        "file_size",
+        "file_version"
+      ],
+      "cutting_results": [
+        "attachment_path"
+      ],
+      "drawings": [
+        "file_path"
+      ],
+      "engineering_file_entries": [
+        "file_set_id",
+        "relative_path",
+        "absolute_path",
+        "file_name",
+        "file_extension",
+        "file_role",
+        "file_size",
+        "file_hash"
+      ],
+      "engineering_file_sets": [
+        "cad_directory",
+        "cad_main_file",
+        "inventor_directory",
+        "inventor_assembly_file",
+        "source_root"
+      ],
+      "inbox_attachments": [
+        "file_name",
+        "rel_path"
+      ],
+      "library_dirs": [
+        "path",
+        "direct_files",
+        "total_files"
+      ],
+      "library_files": [
+        "path",
+        "dir",
+        "root"
+      ],
+      "library_scan_generations": [
+        "file_count",
+        "dir_count",
+        "root_status_json",
+        "scanned_dir_count",
+        "duplicate_path_count"
+      ],
+      "order_file_snapshots": [
+        "file_type",
+        "original_directory",
+        "original_file_path",
+        "file_name",
+        "file_exists_at_order_time"
+      ],
+      "part_revisions": [
+        "source_file_path",
+        "source_file_hash"
+      ],
+      "product_import_batches": [
+        "file_name",
+        "file_path",
+        "backup_file"
+      ],
+      "projects": [
+        "root_dir"
+      ],
+      "purchase_orders": [
+        "source_files"
+      ],
+      "technical_documents": [
+        "file_path",
+        "file_ext",
+        "file_size",
+        "file_exists",
+        "file_checked_at",
+        "file_path_key"
+      ],
+      "workspace_files": [
+        "path",
+        "dir"
+      ],
+      "workspace_roots": [
+        "path",
+        "is_dir"
+      ]
+    }
+  }
+}

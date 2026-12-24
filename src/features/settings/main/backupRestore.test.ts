@@ -22,13 +22,15 @@ vi.mock('electron', () => ({
 }))
 vi.mock('@main/utils/logger', () => ({ logger: { info: () => {}, warn: () => {}, error: () => {} } }))
 vi.mock('@main/db', () => ({ getDb: () => state.db, closeDb: () => undefined }))
-vi.mock('@main/db/migrate', () => ({ maxMigrationVersion: async () => 41 }))
+vi.mock('@main/db/migrate', () => ({ maxMigrationVersion: async () => 47 }))
 vi.mock('@main/utils/paths', () => ({
   getBackupDir: () => state.backupDir,
-  getDbPath: () => state.dbPath
+  getDbPath: () => state.dbPath,
+  getLibraryStorageDir: () => path.join(state.userData, 'library')
 }))
 vi.mock('@features/settings/main/settingsService', () => ({
-  getSettings: () => state.settings
+  getSettings: () => state.settings,
+  getLegacyPathSettings: () => ({ libraryRoot: '', cadLibraryDir: state.settings.cadLibraryDir })
 }))
 
 import {
@@ -61,9 +63,13 @@ beforeEach(() => {
   state.db = new ShimDb(state.dbPath)
   state.db.pragma('foreign_keys = ON')
   applyMigrations(state.db)
+  // 第 10 阶段：备份只覆盖平台受管资料，不再备份外部项目目录；这里保留外部目录作为诱饵
   const projectDir = path.join(dir, 'project-data')
   mkdirSync(path.join(projectDir, 'sub'), { recursive: true })
-  writeFileSync(path.join(projectDir, 'sub', 'plan.txt'), 'project-plan-content', 'utf8')
+  writeFileSync(path.join(projectDir, 'sub', 'plan.txt'), 'external-project-not-backed-up', 'utf8')
+  const seedLibFile = path.join(state.userData, 'library', 'files', 'file-seed', 'v1.txt')
+  mkdirSync(path.dirname(seedLibFile), { recursive: true })
+  writeFileSync(seedLibFile, 'project-plan-content', 'utf8')
   state.settings = { rootDir: projectDir, cadLibraryDir: '', backupKeep: 5 }
 })
 
@@ -102,12 +108,13 @@ describe('TASK-09 备份 manifest v2 与哈希', () => {
       }
       expect(database.file).toBe(path.basename(info.file))
       expect(database.sha256).toBe(actualDbHash)
-      expect(database.schemaVersion).toBe(41)
+      expect(database.schemaVersion).toBe(47)
       expect(database.sizeBytes).toBe(dbBuffer.length)
     }
     expect(manifest?.files).toHaveLength(1)
-    expect(manifest?.files[0]).toMatchObject({ root: 'project-data', path: 'sub/plan.txt' })
+    expect(manifest?.files[0]).toMatchObject({ root: 'library-storage', path: 'files/file-seed/v1.txt' })
     expect(manifest?.files[0]?.sha256).toBe(sha256(Buffer.from('project-plan-content')))
+    expect(manifest?.files.some((entry) => entry.root === 'project-data')).toBe(false)
 
     const listed = await listBackups()
     expect(listed).toHaveLength(1)
@@ -116,6 +123,25 @@ describe('TASK-09 备份 manifest v2 与哈希', () => {
     const inspected = await inspectBackup(info.file)
     expect(inspected).toMatchObject({ hashVerified: true, manifestVersion: 2 })
     expect(inspected.summary.files).toBe(1)
+  })
+
+  it('备份包含受管资料库存储目录，并可按清单恢复到新目录', async () => {
+    const libFile = path.join(state.userData, 'library', 'files', 'file-test', 'v1.txt')
+    mkdirSync(path.dirname(libFile), { recursive: true })
+    writeFileSync(libFile, 'library-managed-content', 'utf8')
+
+    const info = await backupNow()
+    expect(info.fileCount).toBe(2)
+    const manifest = await readBackupManifest(backupFilesDir(info.file)!)
+    expect(manifest?.files.some((entry) => entry.root === 'library-storage' && entry.path === 'files/file-test/v1.txt')).toBe(
+      true
+    )
+    const targetParent = path.join(dir, 'restore-library-out')
+    mkdirSync(targetParent, { recursive: true })
+    const restored = await copyBackupFilesToNewDir(info.file, targetParent)
+    const restoredFile = path.join(restored.dir, 'library-storage', 'files', 'file-test', 'v1.txt')
+    expect(readFileSync(restoredFile, 'utf8')).toBe('library-managed-content')
+    expect(existsSync(path.join(restored.dir, 'project-data'))).toBe(false)
   })
 
   it('备份数据库被篡改后哈希不一致，inspect 与恢复都被拒绝', async () => {
@@ -156,7 +182,7 @@ describe('TASK-09 恢复路径穿越/哈希/链接校验', () => {
         file: path.basename(file),
         sizeBytes: dbBuffer.length,
         sha256: sha256(dbBuffer),
-        schemaVersion: 41
+        schemaVersion: 47
       },
       complete: true,
       roots: [],
@@ -264,10 +290,10 @@ describe('V1.16 O2 备份集成套发布与完整备份保留', () => {
     const firstFilesDir = backupFilesDir(first.file)!
     expect(existsSync(firstFilesDir)).toBe(true)
 
-    // 把资料源目录换成普通文件，下一次资料复制必然失败
-    const projectDir = state.settings.rootDir
-    rmSync(projectDir, { recursive: true, force: true })
-    writeFileSync(projectDir, 'not-a-directory', 'utf8')
+    // 把受管资料库目录换成普通文件，下一次资料复制必然失败（外部项目目录已不参与备份）
+    const libraryDir = path.join(state.userData, 'library')
+    rmSync(libraryDir, { recursive: true, force: true })
+    writeFileSync(libraryDir, 'not-a-directory', 'utf8')
     state.settings.backupKeep = 1
     const degraded = await backupNow()
     expect(degraded.includesFiles).toBe(false)
@@ -284,6 +310,47 @@ describe('V1.16 O2 备份集成套发布与完整备份保留', () => {
     const entries = readdirSync(state.backupDir)
     expect(entries.filter((name) => name.startsWith('.staging-'))).toEqual([])
     expect(entries.filter((name) => name.endsWith('.tmp'))).toEqual([])
+  })
+
+  it('受管资料库随数据库一起恢复：备份后改动会被还原，恢复后文件内容与备份一致', async () => {
+    const libFile = path.join(state.userData, 'library', 'files', 'file-restore', 'v1.txt')
+    mkdirSync(path.dirname(libFile), { recursive: true })
+    writeFileSync(libFile, 'library-backup-content', 'utf8')
+    const backup = await backupNow()
+    expect(backup.includesFiles).toBe(true)
+
+    writeFileSync(libFile, 'library-live-changed', 'utf8')
+    writeFileSync(path.join(state.userData, 'library', 'extra-live.txt'), 'extra-live', 'utf8')
+    await scheduleRestore(backup.file)
+
+    state.db.close()
+    const restored = await applyPendingRestore()
+    expect(restored).toBe(path.basename(backup.file))
+    expect(readFileSync(libFile, 'utf8')).toBe('library-backup-content')
+    expect(existsSync(path.join(state.userData, 'library', 'extra-live.txt'))).toBe(false)
+    expect(readdirSync(state.userData).filter((name) => name.startsWith('library.pre-restore-'))).toEqual([])
+    state.db = new ShimDb(state.dbPath)
+    const row = state.db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get() as { n: number }
+    expect(Number(row.n)).toBeGreaterThan(0)
+  })
+
+  it('备份中的受管资料被篡改时恢复失败，原数据库与原受管文件保持不变', async () => {
+    const libFile = path.join(state.userData, 'library', 'files', 'file-restore', 'v1.txt')
+    mkdirSync(path.dirname(libFile), { recursive: true })
+    writeFileSync(libFile, 'library-backup-content', 'utf8')
+    const backup = await backupNow()
+    const backupLibFile = path.join(backupFilesDir(backup.file)!, 'library-storage', 'files', 'file-restore', 'v1.txt')
+    writeFileSync(backupLibFile, 'tampered-backup-file', 'utf8')
+    writeFileSync(libFile, 'library-live-content', 'utf8')
+    await scheduleRestore(backup.file)
+
+    state.db.close()
+    const dbBefore = readFileSync(state.dbPath)
+    await expect(applyPendingRestore()).rejects.toThrow(/受管资料库恢复校验失败|哈希不一致/)
+    expect(readFileSync(libFile, 'utf8')).toBe('library-live-content')
+    expect(readFileSync(state.dbPath)).toEqual(dbBefore)
+    expect(existsSync(path.join(state.userData, 'pending-restore.json'))).toBe(false)
+    state.db = new ShimDb(state.dbPath)
   })
 
   it('正常恢复：数据库与附件哈希校验通过，删除标记并保留可再次恢复的 pre-restore 安全网', async () => {

@@ -1,0 +1,16 @@
+{
+  "checkedAt": "2026-12-24T05:17:38.963Z",
+  "root": "E:\\LCTERA_Backup",
+  "file": "E:\\LCTERA_Backup\\app-20261224-131721.db",
+  "ok": true,
+  "failures": [],
+  "checkedFiles": 0,
+  "checkedBytes": 0,
+  "databaseVerified": true,
+  "manifestVersion": 2,
+  "schemaVersion": 45,
+  "manifestFileCount": 0,
+  "complete": true,
+  "dbSha256": "f824dc10b7371af6c1a70a190dc5aab211d5a8e7a92dfff1a19ec3b94924013f",
+  "dbSizeBytes": 48017408
+}

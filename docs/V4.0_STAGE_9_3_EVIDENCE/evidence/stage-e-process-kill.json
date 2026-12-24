@@ -1,0 +1,52 @@
+{
+  "case": "进程异常终止（迁移事务提交前 SIGKILL）",
+  "method": "Node 子进程打开隔离副本，BEGIN IMMEDIATE 后执行正式 0042 SQL 及 0043 SQL 并写入 schema_migrations，未 COMMIT 即 SIGKILL（非正式 migrationCore 调用，SQL 与事务边界一致）",
+  "childReturnCode": 1,
+  "childStderr": "",
+  "stepLog": [
+    "2026-12-24T01:39:43.964Z open+wal ok",
+    "2026-12-24T01:39:43.964Z begin immediate ok",
+    "2026-12-24T01:39:43.985Z 0042 executed inside txn",
+    "2026-12-24T01:39:43.989Z 0043 executed inside txn; killing before COMMIT"
+  ],
+  "afterKill": {
+    "integrity": "ok",
+    "fkViolations": 0,
+    "maxVersion": 41,
+    "tableCount": 88,
+    "hasLegacyOrNewLibraryTables": false,
+    "counts": {
+      "library_files": 30020,
+      "library_dirs": 2647,
+      "library_scan_generations": 1,
+      "settings": 9,
+      "tower_configurations": 18
+    },
+    "digests": {
+      "library_files": "f2e132836c956a029e445f936f02bf6ca444aed9fc00385fa80d66e5e0155e81",
+      "library_dirs": "841ca27591256833695918df808bfbb5d7cb7266e4a0ee2e433acbca3066b6f6",
+      "library_scan_generations": "f83936eb9c42b5c5c4637688b62bfe9d8b22c1937e2def5011c9c496cf810840",
+      "settings": "8bdba6530959a8d6a8aac340dea584e84926c734fb191a52b94595d8ed1627c6",
+      "tower_configurations": "bcea949a53b732e14cd3e65350a6a5bc2eaf0c61cae1061ecac6f05ad551ae88"
+    }
+  },
+  "matchesBaseline": true,
+  "preMigrateBackup": {
+    "integrity": "ok",
+    "maxVersion": 41,
+    "counts": {
+      "library_files": 30020,
+      "library_dirs": 2647,
+      "library_scan_generations": 1,
+      "settings": 9,
+      "tower_configurations": 18
+    },
+    "matchesBaseline": true
+  },
+  "sidecars": {
+    "-wal": 0,
+    "-shm": 32768
+  },
+  "bootstrapUnchanged": true,
+  "dataLibraryExists": false
+}

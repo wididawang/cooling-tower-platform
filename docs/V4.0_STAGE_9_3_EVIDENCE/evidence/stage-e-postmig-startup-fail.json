@@ -1,0 +1,37 @@
+{
+  "case": "迁移后首次启动失败（隔离环境中 dataDir 被文件占用，模拟首启存储目录不可用）",
+  "exitedNaturally": false,
+  "exitCode": 1,
+  "killedAfterTimeout": true,
+  "dbBeforeFailedStart": {
+    "integrity": "ok",
+    "maxVersion": 45,
+    "tableCount": 101,
+    "note": "通过 SQLite Online Backup API 从 postmig-kill v45 副本生成的干净副本"
+  },
+  "dbAfterFailedStart": {
+    "integrity": "ok",
+    "maxVersion": 45,
+    "tableCount": 101,
+    "counts": {
+      "legacy_library_files": 30020,
+      "legacy_library_dirs": 2647,
+      "legacy_library_scan_generations": 1,
+      "settings": 9,
+      "tower_configurations": 18
+    }
+  },
+  "preMigrateBackup": {
+    "integrity": "ok",
+    "maxVersion": 41,
+    "tableCount": 88,
+    "counts": {
+      "settings": 9,
+      "tower_configurations": 18
+    }
+  },
+  "bootstrapUnchanged": true,
+  "stdout": "\n",
+  "stderr": "",
+  "logs": []
+}

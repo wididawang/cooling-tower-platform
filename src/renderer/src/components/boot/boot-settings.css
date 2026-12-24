@@ -1,0 +1,263 @@
+/* 启动动画设置弹层：配色全部走项目主题变量，浅色 / 深色皮肤都能正常显示。 */
+
+.bootset-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  box-sizing: border-box;
+  background: rgb(3 8 14 / 0.66);
+  backdrop-filter: blur(8px);
+}
+
+.bootset-card {
+  width: min(620px, 100%);
+  max-height: 92vh;
+  overflow: auto;
+  padding: 22px;
+  box-sizing: border-box;
+  border: 1px solid rgb(var(--line-strong-rgb));
+  border-radius: 16px;
+  background: rgb(var(--surface-2-rgb));
+  color: rgb(var(--text-rgb));
+  box-shadow: 0 28px 80px rgb(0 0 0 / 0.5);
+}
+
+.bootset-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bootset-kicker {
+  margin: 0 0 6px;
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  color: rgb(var(--accent-rgb));
+}
+
+.bootset-head h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.bootset-close {
+  appearance: none;
+  border: 0;
+  background: none;
+  color: rgb(var(--text-2-rgb));
+  font-size: 26px;
+  line-height: 1;
+  padding: 0 4px;
+  cursor: pointer;
+}
+
+.bootset-desc {
+  margin: 10px 0 16px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: rgb(var(--text-2-rgb));
+}
+
+.bootset-loading {
+  margin: 8px 0 4px;
+  padding: 28px 12px;
+  border: 1px solid rgb(var(--line-rgb));
+  border-radius: 12px;
+  background: rgb(var(--surface-3-rgb));
+  text-align: center;
+  font-size: 12.5px;
+  color: rgb(var(--text-2-rgb));
+}
+
+.bootset-picks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.bootset-pick {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid rgb(var(--line-rgb));
+  border-radius: 12px;
+  background: rgb(var(--surface-3-rgb));
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.bootset-pick:focus-within {
+  outline: 2px solid rgb(var(--accent-rgb) / 0.75);
+  outline-offset: 2px;
+}
+
+.bootset-pick-title {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.bootset-pick-title small {
+  font-size: 10.5px;
+  font-weight: 400;
+  color: rgb(var(--text-2-rgb));
+}
+
+.bootset-bg-preview,
+.bootset-avatar-preview {
+  width: 100%;
+  height: 112px;
+  border-radius: 8px;
+  border: 1px solid rgb(var(--line-rgb));
+  background: #0a0f14;
+  object-fit: cover;
+  display: block;
+}
+
+.bootset-avatar-preview {
+  object-fit: contain;
+}
+
+.bootset-pick-action {
+  font-size: 12px;
+  font-weight: 700;
+  color: rgb(var(--accent-rgb));
+}
+
+.bootset-pick input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.bootset-pick input:disabled {
+  cursor: wait;
+}
+
+.bootset-outline {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid rgb(var(--line-rgb));
+  border-radius: 12px;
+  background: rgb(var(--surface-3-rgb));
+}
+
+.bootset-outline-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.bootset-outline-head small {
+  font-weight: 400;
+  font-size: 10.5px;
+  color: rgb(var(--text-2-rgb));
+}
+
+.bootset-outline canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 2;
+  border-radius: 8px;
+  background: #070b09;
+}
+
+.bootset-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.bootset-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.bootset-wide {
+  grid-column: 1 / -1;
+}
+
+.bootset-fields input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 10px 11px;
+  border: 1px solid rgb(var(--line-strong-rgb));
+  border-radius: 10px;
+  background: rgb(var(--surface-3-rgb));
+  color: rgb(var(--text-rgb));
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 400;
+}
+
+.bootset-fields input:focus {
+  outline: none;
+  border-color: rgb(var(--accent-rgb));
+  box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 0.28);
+}
+
+.bootset-fields input:disabled {
+  opacity: 0.6;
+}
+
+.bootset-fields small {
+  font-size: 10.5px;
+  font-weight: 400;
+  color: rgb(var(--text-2-rgb));
+}
+
+.bootset-status {
+  margin: 14px 0 12px;
+  min-height: 20px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: rgb(var(--text-2-rgb));
+}
+
+.bootset-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bootset-actions > button {
+  flex: 1;
+}
+
+@media (max-width: 560px) {
+  .bootset-card {
+    padding: 16px;
+  }
+
+  .bootset-picks,
+  .bootset-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .bootset-bg-preview {
+    height: 100px;
+  }
+}

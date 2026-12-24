@@ -19,16 +19,16 @@ export interface AppSidebarProps {
 
 /**
  * 左侧导航：232px 白底，右侧 1px 浅灰线。
- * 顶部 KELDE + COOLING TOWER ENGINEERING；菜单只有 4 项，当前项浅蓝底蓝字。
+ * 顶部 LCTERA + COOLING TOWER ENGINEERING；菜单只有 4 项，当前项浅蓝底蓝字。
  */
 export function AppSidebar({ collapsed, onToggleCollapse, items }: AppSidebarProps): JSX.Element {
   return (
     <aside className={cn('v4-sidebar', collapsed && 'v4-sidebar-collapsed')} aria-label="主导航">
-      <div className="v4-brand" title="KELDE 科尔德 · 冷却塔智能选型与采购方案">
-        <img src={logo} alt="" className="v4-brand-logo" />
+      <div className="v4-brand" title="LCTERA · 冷却塔智能选型与采购方案">
+        <img src={logo} alt="LCTERA" className="v4-brand-logo" />
         {!collapsed ? (
           <div className="min-w-0">
-            <div className="v4-brand-name">KELDE</div>
+            <div className="v4-brand-name">LCTERA</div>
             <div className="v4-brand-sub">COOLING TOWER ENGINEERING</div>
           </div>
         ) : null}

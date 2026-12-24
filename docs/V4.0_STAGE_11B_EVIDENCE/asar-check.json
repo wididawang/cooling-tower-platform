@@ -1,0 +1,45 @@
+{
+  "checkedAt": "2026-12-24 13:31:56",
+  "formalBuild": {
+    "version": "4.0.0",
+    "verifyBuildPassed": true,
+    "buildLog": "build-formal.log"
+  },
+  "asar": {
+    "size": 31880761,
+    "sha256": "c4de14aacbd57fd960625f70462efc3b9a60a9532f17443dbe69972a52bd7cf1"
+  },
+  "migrations": [
+    {
+      "name": "0042_library_module.sql",
+      "sha256": "e8423e03ec162df0c1850ba87a96686c9bb461e1462874b7e6a4f4afed61e08b",
+      "matchesSource": true
+    },
+    {
+      "name": "0043_library_parse_tasks.sql",
+      "sha256": "ca80c806b7f30e39397a5533e471ced27fe2bad7064b4785fea0392cd13c7ff3",
+      "matchesSource": true
+    },
+    {
+      "name": "0044_library_usage_snapshots.sql",
+      "sha256": "e0a8043d57880ede452ece47088578d905ffc4562fc799b5eac40966c711ab9f",
+      "matchesSource": true
+    },
+    {
+      "name": "0045_library_search_fts.sql",
+      "sha256": "7af73f308fb73037e1dfd5959b0b325e449bdc9126937995ee93fdcfecd53601",
+      "matchesSource": true
+    },
+    {
+      "name": "0046_library_import_jobs.sql",
+      "sha256": "dd2e648cbc2b105b4bff0f457c3a8dcbb8abad782c31dc167e6017621ea8f50f",
+      "matchesSource": true
+    },
+    {
+      "name": "0047_library_search_ids.sql",
+      "sha256": "02f9b238686e5ed1c81d54ab27fdef1952dd89636c552ee01e7e8d10a6d056c0",
+      "matchesSource": true
+    }
+  ],
+  "smokeMarkerHits": 0
+}

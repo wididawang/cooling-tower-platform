@@ -1,5 +1,5 @@
-appId: com.kelde.coolingplatform
-productName: 科尔德冷却设备技术平台
+appId: com.lctera.coolingplatform
+productName: LCTERA
 directories:
   buildResources: build
   output: release-dir
@@ -20,4 +20,5 @@ win:
   icon: build/icon.ico
   target:
     - dir
-  signAndEditExecutable: false
+  signAndEditExecutable: true
+  signExecutable: false

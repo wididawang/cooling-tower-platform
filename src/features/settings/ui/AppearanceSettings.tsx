@@ -3,6 +3,7 @@ import { Check, Image as ImageIcon, RotateCcw, Save, Trash2, Upload } from 'luci
 import { toastError, toastSuccess } from '@renderer/store/toastStore'
 import { InfoCard, PrimaryButton, SecondaryButton } from '@renderer/components/v4'
 import { BackgroundSettings } from '@renderer/components/background/BackgroundSettings'
+import BootSettings from '@renderer/components/boot/BootSettings'
 import {
   BG_PRESETS,
   SKINS,
@@ -145,6 +146,7 @@ export default function AppearanceSettings(): JSX.Element {
   const a = useAppearance()
   const fileRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
+  const [bootOpen, setBootOpen] = useState(false)
 
   const bgStyle = computeBackdropStyle(a)
   const currentSkin = SKINS.find((item) => item.id === a.skin) ?? SKINS[0]
@@ -511,6 +513,28 @@ export default function AppearanceSettings(): JSX.Element {
           onChange={(event) => void handleFile(event.target.files?.[0])}
         />
       </InfoCard>
+
+      {/* ---------------- 启动动画 ---------------- */}
+      <InfoCard
+        title="启动动画"
+        description="每次启动播放的开场动画：背景图自动生成线稿，可换背景图、头像并修改三段文字；保存后立即预览，下次启动仍然生效。"
+      >
+        <div className="lg-field-row">
+          <div>
+            <div className="lg-field-label">启动动画设置</div>
+            <div className="lg-field-hint">
+              图片保存在本机图片库（IndexedDB），文字保存在本机设置；只影响本机，不进数据库备份。
+            </div>
+          </div>
+          <div className="lg-field-ctl">
+            <SecondaryButton size="sm" onClick={() => setBootOpen(true)}>
+              打开启动动画设置
+            </SecondaryButton>
+          </div>
+        </div>
+      </InfoCard>
+
+      {bootOpen ? <BootSettings onClose={() => setBootOpen(false)} /> : null}
     </>
   )
 }

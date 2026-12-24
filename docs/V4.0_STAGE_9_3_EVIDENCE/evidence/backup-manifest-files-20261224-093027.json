@@ -1,0 +1,85 @@
+{
+  "version": 2,
+  "createdAt": "2026-12-24T01:30:28.283Z",
+  "database": {
+    "file": "app-20261224-093027.db",
+    "sizeBytes": 48017408,
+    "sha256": "3404269c2ded98f218a8c2df5dfd69014ec7dce7aad63d3e903ede63ecd7d84f",
+    "schemaVersion": 41
+  },
+  "complete": false,
+  "roots": [
+    {
+      "label": "project-data",
+      "source": "G:\\LC\\AI产出\\冷却塔资料",
+      "target": "G:\\LC\\AI产出\\冷却塔平台备份\\.staging-20261224-093027\\files-20261224-093027\\project-data",
+      "fileCount": 0,
+      "bytes": 0
+    },
+    {
+      "label": "cad-library",
+      "source": "G:\\LC\\AI产出\\CAD图纸库",
+      "target": "G:\\LC\\AI产出\\冷却塔平台备份\\.staging-20261224-093027\\files-20261224-093027\\cad-library",
+      "fileCount": 7,
+      "bytes": 1891024
+    },
+    {
+      "label": "inbox-files",
+      "source": "G:\\LC\\AI产出\\冷却塔平台数据\\inbox-files",
+      "target": "G:\\LC\\AI产出\\冷却塔平台备份\\.staging-20261224-093027\\files-20261224-093027\\inbox-files",
+      "fileCount": 0,
+      "bytes": 0
+    }
+  ],
+  "files": [
+    {
+      "root": "cad-library",
+      "path": "100T横流塔CAD总图.dwg",
+      "sizeBytes": 267145,
+      "mtimeMs": 1795584116000,
+      "sha256": "9523c2bc34a957901643ec82621a7485c74dbc5efbd3b609d29e1a3efb43a3ba"
+    },
+    {
+      "root": "cad-library",
+      "path": "300T排-2026-9-7.dwg",
+      "sizeBytes": 299513,
+      "mtimeMs": 1796029058000,
+      "sha256": "2fd46907ea0de513825a41ce191605ce2da0531b04a5f06c9ad72a21ea523c46"
+    },
+    {
+      "root": "cad-library",
+      "path": "400T排板图2026-9-7 (2).dwg",
+      "sizeBytes": 253252,
+      "mtimeMs": 1793346973000,
+      "sha256": "63d7d9cc6312e81dea70fbd5a0ae4670c4b77e48b6c62bca29928dffaa429ccd"
+    },
+    {
+      "root": "cad-library",
+      "path": "400T排板图2026-9-7.dwg",
+      "sizeBytes": 244005,
+      "mtimeMs": 1796029060000,
+      "sha256": "97abb1fc5a3c2361e759c7c0058b429930d6b873f7fc4febd5bff046eb849840"
+    },
+    {
+      "root": "cad-library",
+      "path": "500T排2026-9-7.dwg",
+      "sizeBytes": 348906,
+      "mtimeMs": 1789453283000,
+      "sha256": "6adb4822ec8cb78374130d2b6d6c80c4d8006aff7d4053c184c8a8f918d10e20"
+    },
+    {
+      "root": "cad-library",
+      "path": "500T排2026-9-7（冷却器600T）.dwg",
+      "sizeBytes": 361109,
+      "mtimeMs": 1796029061000,
+      "sha256": "35e921a8c768893c2dc0a5a850c0102efa58ec9f441815f0682ea82160d47bf8"
+    },
+    {
+      "root": "cad-library",
+      "path": "50T逆流激光排版图-2026-9-9.dwg",
+      "sizeBytes": 117094,
+      "mtimeMs": 1790138112000,
+      "sha256": "60512492c3015bdc79651b49deafa52c44f0c83cb0ef607bfa588d406472027a"
+    }
+  ]
+}

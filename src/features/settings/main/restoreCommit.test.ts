@@ -9,10 +9,17 @@ vi.mock('better-sqlite3', async () => ({
   default: (await import('../../../test/fakeBetterSqlite3')).FakeDatabase
 }))
 vi.mock('@main/db', () => ({ closeDb: () => undefined }))
-vi.mock('@main/db/migrate', () => ({ maxMigrationVersion: async () => 41 }))
+vi.mock('@main/db/migrate', () => ({ maxMigrationVersion: async () => 47 }))
 vi.mock('@main/utils/logger', () => ({ logger: { info: () => {}, warn: () => {}, error: () => {} } }))
-vi.mock('@main/utils/paths', () => ({ getBackupDir: () => '', getDbPath: () => '' }))
-vi.mock('@features/settings/main/settingsService', () => ({ getSettings: () => ({}) }))
+vi.mock('@main/utils/paths', () => ({
+  getBackupDir: () => '',
+  getDbPath: () => '',
+  getLibraryStorageDir: () => ''
+}))
+vi.mock('@features/settings/main/settingsService', () => ({
+  getSettings: () => ({}),
+  getLegacyPathSettings: () => ({ libraryRoot: '', cadLibraryDir: '' })
+}))
 
 import {
   commitRestoreTransaction,
@@ -128,6 +135,42 @@ describe('V1.16 O3 恢复提交编排', () => {
     expect(readFileSync(retired, 'utf8')).toBe('old-db')
     expect(readFileSync(path.join(currentInbox, 'old.txt'), 'utf8')).toBe('old-attachment')
     expect(existsSync(marker)).toBe(true)
+  })
+
+  it('受管资料库目录切换失败时，数据库、附件和资料库全部回滚，不留半完成状态', async () => {
+    const libraryCurrent = path.join(root, 'data', 'library')
+    const libraryStaging = path.join(root, '.library-restore-test')
+    const libraryKept = path.join(root, 'library.pre-restore-test')
+    mkdirSync(path.join(libraryCurrent, 'files', 'old-file'), { recursive: true })
+    writeFileSync(path.join(libraryCurrent, 'files', 'old-file', 'v1.txt'), 'old-library', 'utf8')
+    mkdirSync(path.join(libraryStaging, 'files', 'new-file'), { recursive: true })
+    writeFileSync(path.join(libraryStaging, 'files', 'new-file', 'v1.txt'), 'new-library', 'utf8')
+    const fsOps = baseFs()
+    const originalRename = fsOps.rename
+    fsOps.rename = async (from, to) => {
+      if (from === libraryStaging && to === libraryCurrent) throw new Error('资料库目录被占用')
+      return originalRename(from, to)
+    }
+    let caught: unknown
+    try {
+      await commitRestoreTransaction(
+        {
+          ...baseInput(),
+          library: { stagingDir: libraryStaging, currentDir: libraryCurrent, keptDir: libraryKept }
+        },
+        fsOps
+      )
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toBeInstanceOf(RestoreApplyError)
+    expect((caught as RestoreApplyError).rolledBack).toBe(true)
+    expect(readFileSync(dbPath, 'utf8')).toBe('old-db')
+    expect(existsSync(retired)).toBe(false)
+    expect(readFileSync(path.join(currentInbox, 'old.txt'), 'utf8')).toBe('old-attachment')
+    expect(readFileSync(path.join(libraryCurrent, 'files', 'old-file', 'v1.txt'), 'utf8')).toBe('old-library')
+    expect(existsSync(libraryKept)).toBe(false)
+    expect(existsSync(path.join(libraryCurrent, 'files', 'new-file'))).toBe(false)
   })
 
   it('全部成功时先切附件再清理 retired、旧附件目录，恢复标记最后删除', async () => {

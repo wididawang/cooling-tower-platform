@@ -1,0 +1,171 @@
+{
+  "formalOutDir": "G:\\lc\\AI产出\\冷却塔技术平台\\cooling-platform\\out",
+  "smokeOutDir": "G:\\lc\\AI产出\\冷却塔技术平台\\cooling-platform\\out-smoke",
+  "verifyScriptExitPass": true,
+  "verifyScriptOutput": [
+    "构建隔离校验通过：正式构建 G:\\lc\\AI产出\\冷却塔技术平台\\cooling-platform\\out\\main KELDE_SMOKE_EXPORT_DIR 命中 0 次，期望 0 次",
+    "构建隔离校验通过：正式构建 G:\\lc\\AI产出\\冷却塔技术平台\\cooling-platform\\out\\main KELDE_CAPTURE_PLAN 命中 0 次，期望 0 次",
+    "构建隔离校验通过：正式构建 G:\\lc\\AI产出\\冷却塔技术平台\\cooling-platform\\out\\main KELDE_BOOTSTRAP_DIR 命中 0 次，期望 0 次",
+    "构建隔离校验通过：正式构建 G:\\lc\\AI产出\\冷却塔技术平台\\cooling-platform\\out\\main KELDE_SMOKE_IMPORT_FOLDER 命中 0 次，期望 0 次",
+    "构建隔离校验通过：正式构建 G:\\lc\\AI产出\\冷却塔技术平台\\cooling-platform\\out\\main KELDE_SMOKE_MIGRATE_TARGET 命中 0 次，期望 0 次",
+    "构建隔离校验通过：正式构建 G:\\lc\\AI产出\\冷却塔技术平台\\cooling-platform\\out\\main KELDE_SMOKE_RESTORE_CRASH_AT 命中 0 次，期望 0 次",
+    "构建隔离校验通过：正式构建 G:\\lc\\AI产出\\冷却塔技术平台\\cooling-platform\\out\\main KELDE_SMOKE_LIBRARY_CRASH_AT 命中 0 次，期望 0 次",
+    "构建隔离校验通过：冒烟构建 G:\\lc\\AI产出\\冷却塔技术平台\\cooling-platform\\out-smoke\\main KELDE_SMOKE_EXPORT_DIR 命中 1 次，期望至少 1 次",
+    "构建隔离校验通过：冒烟构建 G:\\lc\\AI产出\\冷却塔技术平台\\cooling-platform\\out-smoke\\main KELDE_CAPTURE_PLAN 命中 1 次，期望至少 1 次",
+    "构建隔离校验通过：冒烟构建 G:\\lc\\AI产出\\冷却塔技术平台\\cooling-platform\\out-smoke\\main KELDE_BOOTSTRAP_DIR 命中 2 次，期望至少 1 次",
+    "构建隔离校验通过：冒烟构建 G:\\lc\\AI产出\\冷却塔技术平台\\cooling-platform\\out-smoke\\main KELDE_SMOKE_IMPORT_FOLDER 命中 1 次，期望至少 1 次",
+    "构建隔离校验通过：冒烟构建 G:\\lc\\AI产出\\冷却塔技术平台\\cooling-platform\\out-smoke\\main KELDE_SMOKE_MIGRATE_TARGET 命中 1 次，期望至少 1 次",
+    "构建隔离校验通过：冒烟构建 G:\\lc\\AI产出\\冷却塔技术平台\\cooling-platform\\out-smoke\\main KELDE_SMOKE_RESTORE_CRASH_AT 命中 1 次，期望至少 1 次",
+    "构建隔离校验通过：冒烟构建 G:\\lc\\AI产出\\冷却塔技术平台\\cooling-platform\\out-smoke\\main KELDE_SMOKE_LIBRARY_CRASH_AT 命中 1 次，期望至少 1 次"
+  ],
+  "markers": {
+    "KELDE_SMOKE_EXPORT_DIR": {
+      "formalMainCount": 0,
+      "smokeMainCount": 1
+    },
+    "KELDE_CAPTURE_PLAN": {
+      "formalMainCount": 0,
+      "smokeMainCount": 1
+    },
+    "KELDE_BOOTSTRAP_DIR": {
+      "formalMainCount": 0,
+      "smokeMainCount": 2
+    },
+    "KELDE_SMOKE_IMPORT_FOLDER": {
+      "formalMainCount": 0,
+      "smokeMainCount": 1
+    },
+    "KELDE_SMOKE_MIGRATE_TARGET": {
+      "formalMainCount": 0,
+      "smokeMainCount": 1
+    },
+    "KELDE_SMOKE_RESTORE_CRASH_AT": {
+      "formalMainCount": 0,
+      "smokeMainCount": 1
+    },
+    "KELDE_SMOKE_LIBRARY_CRASH_AT": {
+      "formalMainCount": 0,
+      "smokeMainCount": 1
+    }
+  },
+  "extraFormalScans": {
+    "KELDE_": 0,
+    "验收截图": 0,
+    "captureScreens": 0,
+    "__KELDE_SMOKE__": 0,
+    "smokeCrashAt": 6,
+    "smokeLibraryCrashAt": 4
+  },
+  "migrations": {
+    "count": 45,
+    "minVersion": 1,
+    "maxVersion": 45,
+    "contiguous": true,
+    "files0042to0045": {
+      "0042_library_module.sql": {
+        "size": 5731,
+        "sha256": "e8423e03ec162df0c1850ba87a96686c9bb461e1462874b7e6a4f4afed61e08b"
+      },
+      "0043_library_parse_tasks.sql": {
+        "size": 2399,
+        "sha256": "ca80c806b7f30e39397a5533e471ced27fe2bad7064b4785fea0392cd13c7ff3"
+      },
+      "0044_library_usage_snapshots.sql": {
+        "size": 1551,
+        "sha256": "e0a8043d57880ede452ece47088578d905ffc4562fc799b5eac40966c711ab9f"
+      },
+      "0045_library_search_fts.sql": {
+        "size": 756,
+        "sha256": "7af73f308fb73037e1dfd5959b0b325e449bdc9126937995ee93fdcfecd53601"
+      }
+    },
+    "builderFilesIncludesSql": true,
+    "builderFilesIncludesOut": true,
+    "resolveCandidatesOrder": [
+      "<appPath>/src/main/db/migrations",
+      "<appPath>/out/main/migrations",
+      "<__dirname>/migrations",
+      "<__dirname>/db/migrations"
+    ]
+  },
+  "outFiles": [
+    {
+      "rel": "main/index.js",
+      "size": 411986,
+      "sha256": "087e473ee46964590c06148229391b06b4125e736741c4a706695c21461fa26f"
+    },
+    {
+      "rel": "preload/index.js",
+      "size": 12295,
+      "sha256": "2441f89aafc347c83a187f04285b19e67759db54ec692215884548ebd1cd5840"
+    },
+    {
+      "rel": "renderer/index.html",
+      "size": 396,
+      "sha256": "258b0a53840bc6d995fa8ed9c349659f3092ad77fca47eba9d731bded4b4ca47"
+    },
+    {
+      "rel": "renderer/assets/index-f985Fy7d.js",
+      "size": 962203,
+      "sha256": "d5873a87df33e3b4c2d1d32e2ebe5da4601afe0c9391f3105adea781a9401c0c"
+    },
+    {
+      "rel": "renderer/assets/index-ZEA6XKoW.css",
+      "size": 293061,
+      "sha256": "5fc7427e313664037d29f10256fac31623133d0d7a70d7b8d745c69deda1b1aa"
+    },
+    {
+      "rel": "renderer/assets/inter-400-BOOGhInR.woff2",
+      "size": 23692,
+      "sha256": "dd05e326cf8eac3b55acecf29c842ed73e6e6dd06491cf47f7e8800680ab3e33"
+    },
+    {
+      "rel": "renderer/assets/inter-500-D2bGa7uu.woff2",
+      "size": 24368,
+      "sha256": "b0e7558f4710a1e255b93e3deefe3aebb19f3bb41c150f685a74d3b1a1c79e87"
+    },
+    {
+      "rel": "renderer/assets/inter-600-D273HNI0.woff2",
+      "size": 24304,
+      "sha256": "62553d159189834af73c9a6264704be5b2bee9a08da66a14768d8e5c6ffd2cdb"
+    },
+    {
+      "rel": "renderer/assets/logo-NXC4H22n.png",
+      "size": 87704,
+      "sha256": "9d315ee2421629b25d608a56ece64e92b53252982baa152d791e7698bcb45a00"
+    },
+    {
+      "rel": "vendor/exceljs.cjs",
+      "size": 2436784,
+      "sha256": "8c75f1a55308b2bc7f2b8b65b86289958bdb99601ba99c804079df3244efcc4b"
+    }
+  ],
+  "builderConfig": {
+    "appId": "com.lctera.coolingplatform",
+    "productName": "LCTERA",
+    "asar": true,
+    "asarUnpackBetterSqlite3": true,
+    "winTarget": [
+      "nsis"
+    ],
+    "artifactName": "lctera-${version}-setup.${ext}",
+    "oneClick": false,
+    "perMachine": false,
+    "allowToChangeInstallationDirectory": true,
+    "outputDir": "release",
+    "dirConfigOutput": "release-dir",
+    "buildVendor": true,
+    "betterSqlite3NodeExists": true,
+    "betterSqlite3PrebuildPath": "node_modules/better-sqlite3/prebuilds/win32-x64.node",
+    "betterSqlite3PrebuildSize": 2021888,
+    "preloadExists": true,
+    "mainExists": true
+  },
+  "oldClientDir": {
+    "path": "G:\\lc\\AI产出\\冷却塔技术平台\\客户端",
+    "hasUninstaller": false,
+    "hasAppAsar": true,
+    "debugLogMtime": "2026-12-24T09:44:49",
+    "debugLogSize": 588
+  }
+}

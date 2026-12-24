@@ -1,16 +1,17 @@
 import { createHash } from 'crypto'
 import { createReadStream } from 'fs'
-import { copyFile, mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'fs/promises'
+import { copyFile, lstat, mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'fs/promises'
 import path from 'path'
 import { app } from 'electron'
 import Database from 'better-sqlite3'
-import type { BackupInfo, BackupSummary } from '@shared/types'
+import type { BackupInfo, BackupMirrorInfo, BackupSummary, BackupVerifyResult } from '@shared/types'
 import { getDb } from '@main/db'
-import { getBackupDir } from '@main/utils/paths'
+import { getBackupDir, getLibraryStorageDir } from '@main/utils/paths'
 import { logger } from '@main/utils/logger'
 import { AppError } from '@main/utils/result'
 import { stampOf } from '@main/utils/time'
 import { getSettings } from '@features/settings/main/settingsService'
+import { withAuditAsync } from '@main/utils/auditLog'
 
 /** 日常备份 app-YYYYMMDD-HHMMSS.db；从备份恢复前自动留的安全网是 app-...-pre-restore.db */
 const BACKUP_PATTERN = /^app-\d{8}-\d{6}(-pre-restore)?\.db$/
@@ -18,7 +19,7 @@ const FILE_BACKUP_PATTERN = /^files-\d{8}-\d{6}$/
 const STALE_BACKUP_AGE_MS = 24 * 60 * 60 * 1000
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
-type BackupRootLabel = 'project-data' | 'cad-library' | 'inbox-files'
+type BackupRootLabel = 'project-data' | 'cad-library' | 'inbox-files' | 'library-storage'
 
 interface BackupRootInfo {
   label: BackupRootLabel
@@ -141,6 +142,11 @@ async function copyRoot(
       return
     }
     for (const entry of entries) {
+      // 第 11 阶段：受管资料库的内部临时目录（.pending 登记、.staging 未完成暂存）不进入备份，
+      // 避免把半截文件/进行中的任务登记卷进 manifest；正式落位文件都在 files/ 与 derived/ 下。
+      if (label === 'library-storage' && entry.isDirectory() && (entry.name === '.pending' || entry.name === '.staging')) {
+        continue
+      }
       const childRel = relative ? path.join(relative, entry.name) : entry.name
       const childAbs = path.join(source, childRel)
       if (entry.isSymbolicLink()) {
@@ -203,19 +209,16 @@ async function prepareBackupFiles(
   const roots: BackupRootInfo[] = []
   try {
     await mkdir(stagingDir, { recursive: true })
-    const settings = getSettings()
+    // 第 10 阶段：只备份平台自己管理的数据目录（受管资料库、收件箱附件），
+    // 不再读取 settings.rootDir / cadLibraryDir / libraryRoot 等外部目录。
     const rootsToCopy: { label: BackupRootLabel; dir: string }[] = []
-    const rootDir = settings.rootDir?.trim() ? path.resolve(settings.rootDir) : ''
-    const cadDir = settings.cadLibraryDir?.trim() ? path.resolve(settings.cadLibraryDir) : ''
-    if (rootDir) rootsToCopy.push({ label: 'project-data', dir: rootDir })
-    if (cadDir) {
-      const alreadyCovered = rootsToCopy.some((item) => isSubPath(item.dir, cadDir))
-      if (!alreadyCovered) rootsToCopy.push({ label: 'cad-library', dir: cadDir })
-    }
     // 收件箱附件实际存在 userData/inbox-files，数据库只记相对路径；必须一起备份，否则恢复后附件全丢
     const inboxDir = path.resolve(app.getPath('userData'), 'inbox-files')
-    if (!rootsToCopy.some((item) => isSubPath(item.dir, inboxDir))) {
-      rootsToCopy.push({ label: 'inbox-files', dir: inboxDir })
+    rootsToCopy.push({ label: 'inbox-files', dir: inboxDir })
+    // 受管资料库存储（getDataDir()/library）：实际文件独立存放在永久数据目录，备份必须包含它
+    const libraryStorageDir = path.resolve(getLibraryStorageDir())
+    if (!rootsToCopy.some((item) => isSubPath(item.dir, libraryStorageDir))) {
+      rootsToCopy.push({ label: 'library-storage', dir: libraryStorageDir })
     }
     // 如果两个目录互相包含，只复制范围更大的那个，避免同一批文件复制两遍
     const deduped = rootsToCopy.filter(
@@ -224,11 +227,12 @@ async function prepareBackupFiles(
     )
     for (const root of deduped) {
       const target = path.join(stagingDir, root.label)
-      roots.push(await copyRoot(root.dir, target, root.label, files, warnings, backupRoot, root.label === 'inbox-files'))
+      const optional = root.label === 'inbox-files' || root.label === 'library-storage'
+      roots.push(await copyRoot(root.dir, target, root.label, files, warnings, backupRoot, optional))
     }
   } catch (error) {
-    warnings.push(`资料目录备份失败：${String(error)}`)
-    logger.warn(`项目资料备份失败：${String(error)}`)
+    warnings.push(`受管资料目录备份失败：${String(error)}`)
+    logger.warn(`受管资料目录备份失败：${String(error)}`)
   }
   const manifest: BackupManifestV2 = {
     version: 2,
@@ -271,13 +275,14 @@ async function renameWithRetry(from: string, to: string): Promise<void> {
   }
 }
 
-async function pickBackupTime(): Promise<{ now: Date; stamp: string }> {
+async function pickBackupTime(suffix = ''): Promise<{ now: Date; stamp: string }> {
   for (let attempt = 0; attempt < 10; attempt += 1) {
     const now = new Date()
     const stamp = stampOf(now)
-    const file = path.join(getBackupDir(), `app-${stamp}.db`)
+    const file = path.join(getBackupDir(), `app-${stamp}${suffix}.db`)
+    const otherFile = path.join(getBackupDir(), `app-${stamp}.db`)
     const filesDir = fileDirForStamp(stamp)
-    if (!(await pathExists(file)) && !(await pathExists(filesDir))) return { now, stamp }
+    if (!(await pathExists(file)) && !(await pathExists(otherFile)) && !(await pathExists(filesDir))) return { now, stamp }
     await delay(1050)
   }
   throw new AppError('备份文件名冲突，请稍后重试')
@@ -323,16 +328,53 @@ export async function cleanupStaleBackupArtifacts(nowMs = Date.now()): Promise<v
  * 全部就绪后先发布 files-<stamp>，最后把数据库改名为正式 app-<stamp>.db 作为可见提交标记。
  */
 export async function backupNow(): Promise<BackupInfo> {
+  return withAuditAsync(
+    { operation: 'backup.create', objectType: 'backup' },
+    () => backupNowCore(),
+    (info) => ({
+      objectId: path.basename(info.file),
+      detail: {
+        sizeBytes: info.sizeBytes,
+        fileCount: info.fileCount,
+        fileBytes: info.fileBytes,
+        includesFiles: info.includesFiles,
+        manifestVersion: info.manifestVersion
+      }
+    })
+  )
+}
+
+interface BackupSourceDb {
+  backup?: (target: string) => Promise<unknown> | unknown
+  exec(sql: string): unknown
+}
+
+export interface CreateFullBackupOptions {
+  /** '-pre-restore' = 恢复前安全备份（文件名 app-<stamp>-pre-restore.db） */
+  suffix?: '-pre-restore'
+  /** true 时资料文件有任何一项复制失败就放弃本次备份并抛错 */
+  requireComplete?: boolean
+  /** 备份成功后按设置镜像到异盘 */
+  mirror?: boolean
+  /** 恢复前阶段数据库连接尚未初始化，读取设置会失败，跳过按保留份数清理 */
+  skipPrune?: boolean
+}
+
+/**
+ * 生成一份完整备份（数据库在线快照 + inbox-files + 受管资料库 + manifest v2），
+ * 供日常备份（backupNow）和恢复前安全备份（createPreRestoreBackup）复用。
+ */
+export async function createFullBackup(db: BackupSourceDb, options: CreateFullBackupOptions = {}): Promise<BackupInfo> {
+  const suffix = options.suffix ?? ''
   const dir = getBackupDir()
   await mkdir(dir, { recursive: true })
   await cleanupStaleBackupArtifacts()
-  const { now, stamp } = await pickBackupTime()
-  const file = path.join(dir, `app-${stamp}.db`)
-  const stagingRoot = path.join(dir, `.staging-${stamp}`)
-  const stagingDb = path.join(stagingRoot, `app-${stamp}.db`)
+  const { now, stamp } = await pickBackupTime(suffix)
+  const file = path.join(dir, `app-${stamp}${suffix}.db`)
+  const stagingRoot = path.join(dir, `.staging-${stamp}${suffix}`)
+  const stagingDb = path.join(stagingRoot, `app-${stamp}${suffix}.db`)
   await rm(stagingRoot, { recursive: true, force: true }).catch(() => undefined)
   await mkdir(stagingRoot, { recursive: true })
-  const db = getDb()
   try {
     if (typeof db.backup === 'function') {
       await db.backup(stagingDb)
@@ -387,6 +429,12 @@ export async function backupNow(): Promise<BackupInfo> {
     logger.error('备份清单写入失败', error)
     throw new AppError('备份清单写入失败，已放弃本次备份，原数据未动')
   }
+  if (options.requireComplete && !files.complete) {
+    const detail = files.warnings.slice(0, 3).join('；')
+    await rm(stagingRoot, { recursive: true, force: true }).catch(() => undefined)
+    logger.error(`完整备份未通过，已放弃本次备份：${detail}`)
+    throw new AppError(`完整备份未通过：资料文件没有全部复制成功${detail ? `（${detail}）` : ''}`)
+  }
 
   let filesDirPublished = false
   try {
@@ -404,9 +452,15 @@ export async function backupNow(): Promise<BackupInfo> {
   const warning = files.complete
     ? undefined
     : files.warnings.slice(0, 3).join('；') + (files.warnings.length > 3 ? `；等 ${files.warnings.length} 项` : '')
-  await pruneBackups(getSettings().backupKeep)
+  if (!options.skipPrune) await pruneBackups(getSettings().backupKeep)
+  let mirror: BackupMirrorInfo | null = null
+  if (options.mirror && files.complete) {
+    mirror = await syncBackupToOffsite(file)
+  }
   logger.info(
-    `备份完成：${file}（DB ${sizeBytes} 字节，sha256 ${digest.slice(0, 12)}…，schema ${schemaVersion}）；资料 ${files.fileCount} 个 / ${files.fileBytes} 字节${files.complete ? '' : '（有失败项）'}`
+    `备份完成：${file}（DB ${sizeBytes} 字节，sha256 ${digest.slice(0, 12)}…，schema ${schemaVersion}）；资料 ${files.fileCount} 个 / ${files.fileBytes} 字节${files.complete ? '' : '（有失败项）'}${
+      mirror ? (mirror.ok ? `；已同步异盘：${mirror.dir}` : `；异盘同步失败：${mirror.error ?? '未知原因'}`) : ''
+    }`
   )
   return {
     file,
@@ -418,7 +472,247 @@ export async function backupNow(): Promise<BackupInfo> {
     fileWarning: warning,
     fileDir: files.complete ? files.finalDir : undefined,
     manifestVersion: 2,
-    databaseSha256: digest
+    databaseSha256: digest,
+    mirror
+  }
+}
+
+async function backupNowCore(): Promise<BackupInfo> {
+  return createFullBackup(getDb(), { mirror: true })
+}
+
+/**
+ * 恢复前安全网：把当前数据库 + inbox-files + 受管资料库完整备份成一份可恢复的 -pre-restore 备份
+ * （与普通备份同格式、同 manifest v2、可再次被恢复）；资料未全部复制成功直接抛错。
+ */
+export async function createPreRestoreBackup(db: BackupSourceDb): Promise<BackupInfo> {
+  return createFullBackup(db, { suffix: '-pre-restore', requireComplete: true, mirror: false, skipPrune: true })
+}
+
+const OFFSITE_KEEP = 2
+
+/** 只读校验一份备份对应的数据库与资料文件（用于界面“校验”按钮、异盘副本核对） */
+export async function verifyBackupFull(
+  file: string,
+  options: { backupRootDir?: string } = {}
+): Promise<BackupVerifyResult> {
+  const root = path.resolve(options.backupRootDir ?? getBackupDir())
+  const resolved = path.resolve(file)
+  const resolvedDir = path.dirname(resolved)
+  const sameDir = process.platform === 'win32' ? resolvedDir.toLowerCase() === root.toLowerCase() : resolvedDir === root
+  if (!isSubPath(root, resolved) || !sameDir || !BACKUP_PATTERN.test(path.basename(resolved))) {
+    throw new AppError('只能校验平台自己生成的备份文件')
+  }
+  let info
+  try {
+    info = await lstat(resolved)
+  } catch {
+    throw new AppError('备份文件不存在，可能已经被清理了')
+  }
+  if (info.isSymbolicLink() || !info.isFile() || info.size < 4096) {
+    throw new AppError('备份文件不完整或不是普通文件（可能是符号链接/体积过小）')
+  }
+  const stamp = stampFromBackup(resolved)
+  const manifest = stamp ? await readBackupManifest(path.join(root, `files-${stamp}`)) : null
+  const result: BackupVerifyResult = {
+    file: resolved,
+    ok: false,
+    manifestVersion: manifest?.version,
+    databaseVerified: false,
+    checkedFiles: 0,
+    checkedBytes: 0,
+    failureCount: 0,
+    failures: []
+  }
+  let totalFailures = 0
+  const fail = (message: string): void => {
+    totalFailures += 1
+    if (result.failures.length < 20) result.failures.push(message)
+  }
+  if (!manifest || manifest.version !== 2) {
+    fail('缺少 v2 资料清单（manifest.json），无法逐文件校验')
+    result.failureCount = totalFailures
+    return result
+  }
+  if (manifest.complete !== true) fail('备份清单标记为不完整（有资料文件未复制成功）')
+  const dbMeta = manifest.database
+  if (!dbMeta || typeof dbMeta !== 'object' || typeof dbMeta.sha256 !== 'string') {
+    fail('备份清单缺少数据库哈希')
+  } else {
+    if (dbMeta.file !== path.basename(resolved)) fail('备份清单记录的数据库文件名不一致')
+    if (Number(dbMeta.sizeBytes) !== info.size) fail('数据库文件大小与清单不一致')
+    const actual = await sha256File(resolved)
+    if (actual !== dbMeta.sha256) fail('数据库 SHA-256 与清单不一致')
+    if (
+      dbMeta.file === path.basename(resolved) &&
+      Number(dbMeta.sizeBytes) === info.size &&
+      actual === dbMeta.sha256
+    ) {
+      let probe: Database.Database | null = null
+      try {
+        probe = new Database(resolved, { readonly: true, fileMustExist: true })
+        const integrity = probe.pragma('integrity_check', { simple: true })
+        if (integrity !== 'ok') fail(`数据库 integrity_check 未通过：${String(integrity)}`)
+        else {
+          const row = probe.prepare('SELECT coalesce(max(version), 0) AS v FROM schema_migrations').get() as
+            | { v: number }
+            | undefined
+          if (Number(row?.v ?? 0) !== Number(dbMeta.schemaVersion)) fail('数据库结构版本与清单不一致')
+          else result.databaseVerified = true
+        }
+      } catch (error) {
+        fail(`数据库无法打开：${error instanceof Error ? error.message : String(error)}`)
+      } finally {
+        try {
+          probe?.close()
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  }
+  const filesDir = path.join(root, `files-${stamp}`)
+  for (const entry of manifest.files) {
+    if (
+      !entry ||
+      (entry.root !== 'project-data' &&
+        entry.root !== 'cad-library' &&
+        entry.root !== 'inbox-files' &&
+        entry.root !== 'library-storage')
+    ) {
+      fail('资料清单含未知来源目录')
+      continue
+    }
+    if (!isSafeManifestRelativePath(entry.path)) {
+      fail(`资料清单含不安全路径：${String(entry.path)}`)
+      continue
+    }
+    const source = path.join(filesDir, entry.root, ...entry.path.split('/'))
+    if (!isSubPath(filesDir, source)) {
+      fail(`资料路径越出备份目录：${entry.path}`)
+      continue
+    }
+    let st
+    try {
+      st = await lstat(source)
+    } catch {
+      fail(`资料文件缺失：${entry.root}/${entry.path}`)
+      continue
+    }
+    if (st.isSymbolicLink() || !st.isFile()) {
+      fail(`资料不是普通文件：${entry.root}/${entry.path}`)
+      continue
+    }
+    if (typeof entry.sizeBytes === 'number' && st.size !== entry.sizeBytes) {
+      fail(`资料大小不一致：${entry.root}/${entry.path}`)
+      continue
+    }
+    if (entry.sha256) {
+      const digest = await sha256File(source)
+      if (digest !== entry.sha256) {
+        fail(`资料 SHA-256 不一致：${entry.root}/${entry.path}`)
+        continue
+      }
+    }
+    result.checkedFiles += 1
+    result.checkedBytes += st.size
+  }
+  result.failureCount = totalFailures
+  result.ok = totalFailures === 0
+  return result
+}
+
+/**
+ * 把一份完整备份镜像到异盘目录（设置 offsiteBackupDir 非空时生效）：
+ * 先复制到异盘隐藏暂存目录 → 用 verifyBackupFull 逐文件校验副本 → 原子改名为正式结构（与备份目录同布局）
+ * → 异盘只保留最近 OFFSITE_KEEP 份。任何失败只返回 { ok:false }，不影响本地备份。
+ */
+export async function syncBackupToOffsite(backupFile: string): Promise<BackupMirrorInfo | null> {
+  const settings = getSettings() as { offsiteBackupDir?: string }
+  const raw = (settings.offsiteBackupDir ?? '').trim()
+  if (!raw) return null
+  const dir = path.resolve(raw)
+  const result: BackupMirrorInfo = { dir, ok: false }
+  try {
+    const stamp = stampFromBackup(backupFile)
+    if (!stamp) throw new Error('备份文件名不合法')
+    const sourceFiles = fileDirForStamp(stamp)
+    const manifest = await readBackupManifest(sourceFiles)
+    if (!manifest || manifest.version !== 2 || manifest.complete !== true) {
+      throw new Error('只有完整备份才同步到异盘')
+    }
+    await mkdir(dir, { recursive: true })
+    const base = path.basename(backupFile)
+    const finalDb = path.join(dir, base)
+    const finalFiles = path.join(dir, `files-${stamp}`)
+    const staging = path.join(dir, `.staging-mirror-${stamp}`)
+    await rm(staging, { recursive: true, force: true }).catch(() => undefined)
+    await mkdir(path.join(staging, `files-${stamp}`), { recursive: true })
+    try {
+      await copyFile(path.join(sourceFiles, 'manifest.json'), path.join(staging, `files-${stamp}`, 'manifest.json'))
+      let copiedFiles = 0
+      let copiedBytes = 0
+      for (const entry of manifest.files) {
+        if (!isSafeManifestRelativePath(entry.path)) throw new Error(`清单路径不安全：${String(entry.path)}`)
+        const from = path.join(sourceFiles, entry.root, ...entry.path.split('/'))
+        const to = path.join(staging, `files-${stamp}`, entry.root, ...entry.path.split('/'))
+        if (!isSubPath(sourceFiles, from) || !isSubPath(staging, to)) throw new Error(`资料路径越界：${entry.path}`)
+        await mkdir(path.dirname(to), { recursive: true })
+        await copyFile(from, to)
+        copiedFiles += 1
+        copiedBytes += entry.sizeBytes
+      }
+      await copyFile(backupFile, path.join(staging, base))
+      const verified = await verifyBackupFull(path.join(staging, base), { backupRootDir: staging })
+      if (!verified.ok) {
+        throw new Error(`异盘副本校验失败：${verified.failures[0] ?? `共 ${verified.failureCount} 项问题`}`)
+      }
+      await rm(finalFiles, { recursive: true, force: true }).catch(() => undefined)
+      await renameWithRetry(path.join(staging, `files-${stamp}`), finalFiles)
+      await renameWithRetry(path.join(staging, base), finalDb)
+      await rm(staging, { recursive: true, force: true }).catch(() => undefined)
+      result.ok = true
+      result.copiedFiles = copiedFiles
+      result.copiedBytes = copiedBytes
+      result.file = finalDb
+      await pruneOffsiteBackups(dir, OFFSITE_KEEP)
+      logger.info(`异盘备份完成：${finalDb}（${copiedFiles} 个资料文件 / ${copiedBytes} 字节）`)
+    } catch (error) {
+      await rm(staging, { recursive: true, force: true }).catch(() => undefined)
+      throw error
+    }
+  } catch (error) {
+    result.error = error instanceof Error ? error.message : String(error)
+    logger.warn(`异盘备份失败：${result.error}`)
+  }
+  return result
+}
+
+/** 清理异盘旧备份：只保留最近 keep 份完整备份（含对应 files-* 目录），不碰其他文件 */
+async function pruneOffsiteBackups(dir: string, keep: number): Promise<void> {
+  let names: string[]
+  try {
+    names = await readdir(dir)
+  } catch {
+    return
+  }
+  const dbs = names
+    .filter((name) => BACKUP_PATTERN.test(name) && !name.includes('-pre-restore'))
+    .sort()
+    .reverse()
+  const retainedStamps = new Set(
+    dbs.slice(0, Math.max(1, keep)).map((name) => stampFromBackup(name)).filter((s): s is string => Boolean(s))
+  )
+  for (const name of dbs.slice(Math.max(1, keep))) {
+    const stamp = stampFromBackup(name)
+    try {
+      await rm(path.join(dir, name), { force: true })
+      if (stamp && !retainedStamps.has(stamp)) {
+        await rm(path.join(dir, `files-${stamp}`), { recursive: true, force: true })
+      }
+    } catch (error) {
+      logger.warn(`清理异盘旧备份失败：${name}`, error)
+    }
   }
 }
 

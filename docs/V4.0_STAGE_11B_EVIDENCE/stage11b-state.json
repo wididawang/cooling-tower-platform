@@ -1,0 +1,92 @@
+{
+  "at": "2026-12-24 13:31:48",
+  "physicalDisks": [
+    {
+      "drive": "E",
+      "diskNumber": 1,
+      "model": "Samsung SSD 980 PRO 1TB",
+      "bus": "NVMe",
+      "serial": "0025_38B1_31B3_98D3.",
+      "note": "与 G 不同物理盘"
+    },
+    {
+      "drive": "G",
+      "diskNumber": 0,
+      "model": "WDC WD20EZAZ-00L9GB0",
+      "bus": "SATA",
+      "serial": "WD-WX32AA2D9P5T",
+      "note": "生产库所在盘"
+    }
+  ],
+  "prodBackup": {
+    "fileBytes": 0,
+    "schemaVersion": 45,
+    "sha256": "f824dc10b7371af6c1a70a190dc5aab211d5a8e7a92dfff1a19ec3b94924013f",
+    "manifestVersion": 2,
+    "fileCount": 0,
+    "localCopy": "G:\\lc\\AI产出\\冷却塔平台备份\\app-20261224-131721.db",
+    "restoreTest": "孤立环境（D:\\_ai_temp\\kelde-11b\\restore-test）通过 app.backupVerify ok + 计划恢复 + 重启应用恢复成功，恢复后 DB 自动迁移到 v47，业务行数 18/10/12/0",
+    "eBackupDir": "E:\\LCTERA_Backup",
+    "sizeBytes": 48017408,
+    "complete": true,
+    "file": "app-20261224-131721.db"
+  },
+  "migration": {
+    "from": 45,
+    "preMigrateBackup": "G:\\lc\\AI产出\\冷却塔平台备份\\pre-migrate-v45-20261224-132021.db",
+    "appliedMigrations": [
+      "0046_library_import_jobs.sql",
+      "0047_library_search_ids.sql"
+    ],
+    "to": 47,
+    "appliedAt": "2026-12-24 13:20:23"
+  },
+  "abortedImport": {
+    "requestedByUser": true,
+    "totalFiles": 20578,
+    "skipped": 1,
+    "pausedAtImported": 1078,
+    "duplicate": 497,
+    "totalFolders": 2159,
+    "failed": 0,
+    "jobId": "ec73e319-6534-4c48-a6f4-143812f9a695",
+    "pending": 19500
+  },
+  "rollback": {
+    "searchFts": 0,
+    "businessCounts": {
+      "tower_configurations": 18,
+      "cooling_products": 12,
+      "purchase_orders": 0,
+      "projects": 10
+    },
+    "libraryImportItems": 0,
+    "settings": {
+      "backupKeep": "30",
+      "offsiteBackupDir": "E:\\LCTERA_Backup"
+    },
+    "schema": 47,
+    "libraryFolders": 0,
+    "restoredAt": "2026-12-24 13:25:57",
+    "libraryFiles": 0,
+    "backupUsed": "app-20261224-131721.db (v45)",
+    "reMigratedAt": "2026-12-24 13:26:07",
+    "libraryImportJobs": 0
+  },
+  "finalClient": {
+    "running": true,
+    "version": "4.0.0",
+    "exeSha256": "0fba6493207daa704876898f256a7630a9d29d66d616f91a2d100e0ad972d352",
+    "asarSha256": "c4de14aacbd57fd960625f70462efc3b9a60a9532f17443dbe69972a52bd7cf1",
+    "dir": "G:\\lc\\AI产出\\冷却塔技术平台\\客户端"
+  },
+  "installer": {
+    "keptInRelease": 1,
+    "retentionRule": "scripts/prune-installers.mjs（release/ 与 dl/ 各保留最近 2 个版本）",
+    "sizeBytes": 133574107,
+    "keptInDl": 1,
+    "sha256": "4c9fa6b2edbb1ff99a1885aaf3c2b7022214a958d35ea1afc1d2181b022c6129",
+    "release": "release\\lctera-4.0.0-setup.exe",
+    "dl": "dl\\lctera-4.0.0-setup.exe"
+  }
+}

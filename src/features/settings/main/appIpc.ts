@@ -6,13 +6,15 @@ import { CHANNELS } from '@shared/channels'
 import type {
   AppInfo,
   AppLogTail,
+  AuditStatus,
   BackupFilesRestoreResult,
   BackupInfo,
   BackupInspect,
+  BackupVerifyResult,
   RestoreStatus,
   StorageMigrationSummary
 } from '@shared/types'
-import { backupNow, listBackups } from '@features/settings/main/backupService'
+import { backupNow, listBackups, verifyBackupFull } from '@features/settings/main/backupService'
 import {
   cancelRestore,
   copyBackupFilesToNewDir,
@@ -20,13 +22,13 @@ import {
   inspectBackup,
   scheduleRestore
 } from '@features/settings/main/restoreService'
-import { closeDbGracefully, getDb } from '@main/db'
+import { closeDbGracefully } from '@main/db'
 import { getActiveStorageProfile } from '@main/storage/storageProfile'
 import { migrateDataLocation } from '@main/storage/storageMigration'
-import { isInside } from '@main/utils/dir'
-import { getSettings } from '@features/settings/main/settingsService'
-import { getBackupDir, getDataDir, getDbPath, getLogDir } from '@main/utils/paths'
+import { assertOpenPathAllowed } from '@features/settings/main/openPathGuard'
+import { getBackupDir, getDataDir, getDbPath, getLibraryStorageDir, getLogDir } from '@main/utils/paths'
 import { logger } from '@main/utils/logger'
+import { getAuditStatus } from '@main/utils/auditLog'
 import { AppError } from '@main/utils/result'
 import { handle } from '@main/ipc/registerIpc'
 
@@ -70,39 +72,6 @@ async function readLogTail(maxLines: number): Promise<AppLogTail> {
   return { dir, file: recent[recent.length - 1] ?? '', lines: lines.slice(-maxLines) }
 }
 
-/** Windows 路径不区分大小写，比对前统一成解析后的绝对路径 */
-function samePath(left: string, right: string): boolean {
-  const a = path.resolve(left)
-  const b = path.resolve(right)
-  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
-}
-
-/** 平台自己登记过的文件：合同来源、项目文件、资料库索引、图纸登记 */
-function isTrackedPath(target: string): boolean {
-  const db = getDb()
-  const orders = db.prepare('SELECT source_files FROM purchase_orders').all() as {
-    source_files: string | null
-  }[]
-  for (const row of orders) {
-    if (!row.source_files) continue
-    try {
-      const files = JSON.parse(row.source_files) as unknown
-      if (Array.isArray(files) && files.some((file) => typeof file === 'string' && samePath(file, target))) {
-        return true
-      }
-    } catch {
-      /* 存的 JSON 坏了就跳过这一单，不影响打开别的东西 */
-    }
-  }
-  const lowered = target.toLowerCase()
-  const probes = [
-    'SELECT 1 FROM workspace_files WHERE lower(path) = ? LIMIT 1',
-    'SELECT 1 FROM library_files WHERE lower(path) = ? LIMIT 1',
-    'SELECT 1 FROM drawings WHERE file_path IS NOT NULL AND lower(file_path) = ? LIMIT 1'
-  ]
-  return probes.some((sql) => db.prepare(sql).get(lowered) !== undefined)
-}
-
 export function registerAppIpc(): void {
   handle(CHANNELS.app.info, emptySchema, async (): Promise<AppInfo> => {
     const profile = getActiveStorageProfile()
@@ -112,7 +81,7 @@ export function registerAppIpc(): void {
       dbPath: getDbPath(),
       dataDir: getDataDir(),
       backupDir: getBackupDir(),
-      rootDir: getSettings().rootDir,
+      rootDir: getLibraryStorageDir(),
       storageMode: profile?.mode,
       lastBackupPath: latestBackup?.file ?? null
     }
@@ -121,6 +90,26 @@ export function registerAppIpc(): void {
   handle(CHANNELS.app.backupNow, emptySchema, (): Promise<BackupInfo> => backupNow())
 
   handle(CHANNELS.app.backupList, emptySchema, (): Promise<BackupInfo[]> => listBackups())
+
+  handle(
+    CHANNELS.app.backupVerify,
+    z.object({ file: z.string().trim().min(1, '请选择要校验的备份').max(400) }),
+    (input): Promise<BackupVerifyResult> => verifyBackupFull(input.file)
+  )
+
+  handle(CHANNELS.app.pickOffsiteBackupDir, emptySchema, async (): Promise<string | null> => {
+    const smokeDir =
+      typeof __KELDE_SMOKE__ !== 'undefined' && __KELDE_SMOKE__ ? process.env.KELDE_SMOKE_OFFSITE_DIR : undefined
+    if (smokeDir) return smokeDir
+    const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const options = {
+      title: '选择异盘备份目录（必须与当前备份目录不在同一块磁盘）',
+      properties: ['openDirectory', 'createDirectory'] as ('openDirectory' | 'createDirectory')[]
+    }
+    const picked = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options)
+    if (picked.canceled || !picked.filePaths[0]) return null
+    return picked.filePaths[0]
+  })
 
   handle(CHANNELS.app.restoreStatus, emptySchema, (): Promise<RestoreStatus | null> => getRestoreStatus())
 
@@ -171,11 +160,18 @@ export function registerAppIpc(): void {
       title: '选择新的数据存放文件夹（程序会在其中新建 data / backups / temp 子目录）',
       properties: ['openDirectory', 'createDirectory'] as ('openDirectory' | 'createDirectory')[]
     }
-    const picked = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options)
+    // 冒烟构建支持直接指定目标目录以跳过原生文件夹选择框；正式构建编译期消除
+    const smokeTarget = typeof __KELDE_SMOKE__ !== 'undefined' && __KELDE_SMOKE__ ? process.env.KELDE_SMOKE_MIGRATE_TARGET : undefined
+    const picked = smokeTarget
+      ? { canceled: false, filePaths: [smokeTarget] }
+      : window
+        ? await dialog.showOpenDialog(window, options)
+        : await dialog.showOpenDialog(options)
     if (picked.canceled || !picked.filePaths[0]) return null
     const previous = getActiveStorageProfile()
     const oldDbPath = previous?.dbPath ?? getDbPath()
-    const result = await migrateDataLocation(picked.filePaths[0])
+    const bootstrapDirOverride = typeof __KELDE_SMOKE__ !== 'undefined' && __KELDE_SMOKE__ ? process.env.KELDE_BOOTSTRAP_DIR : undefined
+    const result = await migrateDataLocation(picked.filePaths[0], bootstrapDirOverride)
     logger.info(`数据位置迁移完成：${oldDbPath} → ${result.newProfile.dbPath}（重启后生效）`)
     return {
       oldDbPath,
@@ -189,22 +185,26 @@ export function registerAppIpc(): void {
     }
   })
 
-  handle(
-    CHANNELS.app.logTail,
-    z.object({ lines: z.number().int().min(10).max(2000).optional() }),
-    (input): Promise<AppLogTail> => readLogTail(input.lines ?? 200)
+  handle(CHANNELS.app.logTail, z.object({ lines: z.number().int().min(10).max(2000).optional() }), (input): Promise<AppLogTail> =>
+    readLogTail(input.lines ?? 200)
   )
 
-  handle(CHANNELS.app.openPath, z.string().trim().min(1, '路径不能为空'), async (absPath): Promise<void> => {
-    // 只允许打开平台自己的数据目录、备份目录、项目资料目录，避免被用来打开任意路径；
-    // 另外放行平台自己记过的文件（合同来源、项目文件、资料库索引、图纸登记），
-    // 否则用户从桌面/U 盘挑的合同，订单上一看「来源文件」反而打不开。
-    const target = path.resolve(absPath)
-    const allowedRoots = [getDataDir(), getBackupDir(), getSettings().rootDir, getSettings().libraryRoot].filter(
-      (root) => root.length > 0
-    )
-    const allowed = allowedRoots.some((root) => isInside(root, target)) || isTrackedPath(target)
-    if (!allowed) throw new AppError('这个文件不在平台的记录里，请从资料库或项目资料目录里打开')
+  handle(CHANNELS.app.auditStatus, emptySchema, async (): Promise<AuditStatus> => getAuditStatus())
+
+  handle(CHANNELS.app.openPath, z.string().trim().min(1, '路径不能为空').max(1000), async (absPath): Promise<void> => {
+    // 第 10 阶段：只允许打开平台自身必要目录（运行日志、备份目录递归；数据目录仅目录本身）。
+    // 不再放行任何数据库登记的历史外部文件路径；历史路径只保留为不可执行归档信息。
+    const dataDir = getDataDir()
+    const libraryStorageDir = getLibraryStorageDir()
+    const target = assertOpenPathAllowed(absPath, {
+      recursiveRoots: [getLogDir(), getBackupDir()],
+      exactPaths: [dataDir],
+      deniedRoots: [
+        path.join(libraryStorageDir, '.pending'),
+        path.join(libraryStorageDir, '.staging'),
+        path.join(dataDir, 'audit', 'pending')
+      ]
+    })
     try {
       await stat(target)
     } catch {

@@ -1,5 +1,5 @@
-appId: com.kelde.coolingplatform
-productName: 科尔德冷却设备技术平台
+appId: com.lctera.coolingplatform
+productName: LCTERA
 directories:
   buildResources: build
   output: release
@@ -28,7 +28,7 @@ win:
   icon: build/icon.ico
   target:
     - nsis
-  artifactName: keerde-cooling-${version}-setup.${ext}
+  artifactName: lctera-${version}-setup.${ext}
 nsis:
   oneClick: false
   perMachine: false
@@ -36,4 +36,4 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: 科尔德冷却设备技术平台
+  shortcutName: LCTERA

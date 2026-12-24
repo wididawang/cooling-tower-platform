@@ -1,8 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ChevronDown, ChevronRight, Copy, FolderOpen, SquareArrowOutUpRight } from 'lucide-react'
-import type { ManualMaterialInput, SchemeAdjustments, SchemeResult } from '@shared/types'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { ChevronDown, ChevronRight, FolderOpen } from 'lucide-react'
+import type {
+  ConfigurationLibraryFile,
+  ManualMaterialInput,
+  SchemeAdjustments,
+  SchemeResult
+} from '@shared/types'
 import { applyAdjustments } from '@features/selector/domain/calculation'
+import { ParseStatusBadge } from '@features/library/ui/FileListPanel'
 import {
   DataTable,
   EmptyState,
@@ -15,6 +21,7 @@ import {
   StatusBadge
 } from '@renderer/components/v4'
 import type { DataTableColumn } from '@renderer/components/v4'
+import { formatBytes } from '@renderer/utils/format'
 import { askConfirm } from '@renderer/store/confirmStore'
 import { toastError, toastSuccess } from '@renderer/store/toastStore'
 
@@ -30,15 +37,6 @@ const EMPTY_ADJUSTMENTS: SchemeAdjustments = { qtyEdits: {}, removedRowIds: [], 
 
 const CATEGORY_HINT = '分类'
 
-async function copyText(text: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text)
-    toastSuccess('已复制完整路径')
-  } catch {
-    toastError('复制失败：系统剪贴板不可用')
-  }
-}
-
 function InfoItem({ label, value }: { label: string; value: string }): JSX.Element {
   return (
     <div className="min-w-0">
@@ -50,43 +48,9 @@ function InfoItem({ label, value }: { label: string; value: string }): JSX.Eleme
   )
 }
 
-function PathRow({
-  label,
-  value,
-  onOpen
-}: {
-  label: string
-  value: string | null
-  onOpen?: (path: string) => void
-}): JSX.Element {
-  return (
-    <div className="flex items-center gap-2 py-1.5">
-      <span className="w-[74px] shrink-0 text-[12px] text-secondary">{label}</span>
-      <div className="v4-path flex-1">
-        <span className="v4-path-text" title={value ?? undefined}>
-          {value ?? '未绑定'}
-        </span>
-        {value ? (
-          <>
-            <button type="button" className="v4-copy-btn" onClick={() => void copyText(value)} title="复制完整路径">
-              <Copy size={12} aria-hidden="true" />
-              复制
-            </button>
-            {onOpen ? (
-              <button type="button" className="v4-copy-btn" onClick={() => onOpen(value)} title="打开">
-                <SquareArrowOutUpRight size={12} aria-hidden="true" />
-                打开
-              </button>
-            ) : null}
-          </>
-        ) : null}
-      </div>
-    </div>
-  )
-}
-
 export default function SchemePage(): JSX.Element {
   const navigate = useNavigate()
+  const location = useLocation()
   const [searchParams] = useSearchParams()
   const configId = searchParams.get('configId') ?? ''
   const towerQtyRaw = searchParams.get('towerQty') ?? ''
@@ -104,12 +68,33 @@ export default function SchemePage(): JSX.Element {
   const [manualForm, setManualForm] = useState(EMPTY_MANUAL)
   const [showSteps, setShowSteps] = useState(false)
   const [saving, setSaving] = useState<'draft' | 'confirm' | null>(null)
+  const [textPreview, setTextPreview] = useState<{
+    fileId: string
+    name: string
+    status: string
+    text: string | null
+    message: string | null
+    versionNumber: number
+    checksum: string
+  } | null>(null)
+  const [textLoadingId, setTextLoadingId] = useState<string | null>(null)
+
+  /** 只有从智能选型「生成采购方案」跳转并在主进程正式生成的结果才作为正式方案展示；普通打开/刷新/改参数一律走只读预览 */
+  const formalScheme = useMemo(() => {
+    const state = location.state as { formalScheme?: SchemeResult } | null
+    const candidate = state?.formalScheme
+    if (!candidate || !candidate.library?.schemeId) return null
+    if (candidate.config.id !== configId || candidate.towerQty !== towerQty) return null
+    if (candidate.customer.name !== customer || (candidate.customer.note ?? '') !== note) return null
+    return candidate
+  }, [location.state, configId, towerQty, customer, note])
 
   useEffect(() => {
     let cancelled = false
     setLoading(true)
     setLoadError(null)
     setScheme(null)
+    setTextPreview(null)
     setAdjustments(EMPTY_ADJUSTMENTS)
     setEditingRowId(null)
 
@@ -118,6 +103,12 @@ export default function SchemePage(): JSX.Element {
       setLoading(false)
       return
     }
+    if (formalScheme) {
+      setLoading(false)
+      setScheme(formalScheme)
+      return
+    }
+    // 页面初始化/刷新/自动预览：只预览计算，不创建 scheme_generations 或 scheme 类型资料引用
     void (async () => {
       const res = await window.api.selector.buildScheme({
         configurationId: configId,
@@ -136,7 +127,7 @@ export default function SchemePage(): JSX.Element {
     return () => {
       cancelled = true
     }
-  }, [configId, towerQty, customer, note])
+  }, [configId, towerQty, customer, note, formalScheme])
 
   const finalResult = useMemo(() => {
     if (!scheme) return null
@@ -212,14 +203,35 @@ export default function SchemePage(): JSX.Element {
     setEditingRowId(null)
   }
 
-  const openFile = async (absPath: string): Promise<void> => {
-    const res = await window.api.engineering.openFile(absPath)
+  const openLibraryFile = async (fileId: string): Promise<void> => {
+    const res = await window.api.library.openWithSystem(fileId)
     if (!res.ok) toastError(res.error)
   }
 
-  const openFolder = async (absPath: string): Promise<void> => {
-    const res = await window.api.engineering.openFolder(absPath)
-    if (!res.ok) toastError(res.error)
+  const readLibraryText = async (file: ConfigurationLibraryFile): Promise<void> => {
+    if (!scheme || textLoadingId) return
+    setTextLoadingId(file.fileId)
+    try {
+      const res = await window.api.library.readConfigurationFileText({
+        configurationId: scheme.config.id,
+        fileId: file.fileId
+      })
+      if (!res.ok) {
+        toastError(res.error)
+        return
+      }
+      setTextPreview({
+        fileId: file.fileId,
+        name: file.name,
+        status: res.data.status,
+        text: res.data.text,
+        message: res.data.message,
+        versionNumber: res.data.versionNumber,
+        checksum: res.data.checksum
+      })
+    } finally {
+      setTextLoadingId(null)
+    }
   }
 
   const saveOrder = async (confirm: boolean): Promise<void> => {
@@ -287,12 +299,89 @@ export default function SchemePage(): JSX.Element {
     )
   }
 
-  const cadEntries = scheme.engineeringFiles.entries.filter((entry) => entry.relativePath.startsWith('cad/'))
-  const cadMissing = cadEntries.filter((entry) => entry.existsStatus === 'missing').length
-  const invEntries = scheme.engineeringFiles.entries.filter((entry) => entry.relativePath.startsWith('inventor/'))
-  const invMissing = invEntries.filter((entry) => entry.existsStatus === 'missing').length
-  const cadIssues = scheme.engineeringFiles.issues.filter((issue) => /CAD/i.test(issue.code))
-  const invIssues = scheme.engineeringFiles.issues.filter((issue) => !/CAD/i.test(issue.code))
+  const libraryContext = scheme.library.context
+  const libraryFiles = libraryContext.files
+  const libraryBindings = libraryContext.bindings
+  const librarySkipped = libraryContext.skippedFiles
+  const cadLibFiles = libraryFiles.filter((file) => ['dwg', 'dxf'].includes((file.extension ?? '').toLowerCase()))
+  const invLibFiles = libraryFiles.filter((file) => ['iam', 'ipt', 'idw', 'ipn'].includes((file.extension ?? '').toLowerCase()))
+  const libraryRefByFileId = new Map(scheme.library.refs.map((ref) => [ref.fileId, ref]))
+  const libraryTextCount = scheme.library.refs.filter((ref) => ref.contentUsed).length
+  const libraryColumns: DataTableColumn<ConfigurationLibraryFile>[] = [
+    {
+      key: 'name',
+      title: '文件名称',
+      className: 'min-w-[160px]',
+      render: (file) => {
+        const ref = libraryRefByFileId.get(file.fileId)
+        return (
+          <div className="min-w-0">
+            <div className="max-w-[220px] truncate font-medium text-primary" title={file.name}>
+              {file.name}
+            </div>
+            <div className="mt-0.5 text-[11px] text-tertiary">
+              {file.extension ? file.extension.toUpperCase() : '—'} · {formatBytes(file.fileSize)} · V{file.versionNumber}
+              {ref ? ` · ${ref.checksum.slice(0, 10)}…` : ''}
+            </div>
+          </div>
+        )
+      }
+    },
+    {
+      key: 'folder',
+      title: '所在文件夹',
+      className: 'min-w-[140px]',
+      render: (file) => (
+        <span className="block max-w-[200px] truncate text-[12px] text-secondary" title={file.folderPath}>
+          {file.folderPath}
+        </span>
+      )
+    },
+    {
+      key: 'parseStatus',
+      title: '解析状态',
+      width: 96,
+      render: (file) => (
+        <span title={file.parseError ?? (file.contentAvailable ? '当前版本解析文本可用' : undefined)}>
+          <ParseStatusBadge status={file.parseStatus} />
+        </span>
+      )
+    },
+    {
+      key: 'usage',
+      title: '本次使用',
+      width: 108,
+      render: (file) => {
+        const ref = libraryRefByFileId.get(file.fileId)
+        if (ref?.contentUsed) return <StatusBadge tone="success">已读取文本</StatusBadge>
+        if (file.parseStatus === 'completed') return <StatusBadge tone="warning">仅元数据</StatusBadge>
+        if (file.parseStatus === 'failed') return <StatusBadge tone="danger">仅元数据</StatusBadge>
+        return <StatusBadge tone="neutral">仅元数据</StatusBadge>
+      }
+    },
+    {
+      key: 'actions',
+      title: '操作',
+      width: 132,
+      render: (file) => (
+        <span className="inline-flex items-center gap-2.5">
+          {file.contentAvailable ? (
+            <button
+              type="button"
+              className="v4-link"
+              disabled={textLoadingId === file.fileId}
+              onClick={() => void readLibraryText(file)}
+            >
+              {textLoadingId === file.fileId ? '读取中…' : '查看文本'}
+            </button>
+          ) : null}
+          <button type="button" className="v4-link" onClick={() => void openLibraryFile(file.fileId)}>
+            打开
+          </button>
+        </span>
+      )
+    }
+  ]
 
   const columns: DataTableColumn<(typeof finalResult.rows)[number]>[] = [
     { key: 'index', title: '#', width: 44, render: (_row, index) => <span className="text-secondary">{index + 1}</span> },
@@ -470,6 +559,106 @@ export default function SchemePage(): JSX.Element {
         <div className="v4-notice v4-notice-success">资料完整，没有发现异常。</div>
       )}
 
+      {/* 配置关联资料 */}
+      <InfoCard
+        title={
+          <>
+            配置关联资料
+            <StatusBadge tone={libraryFiles.length > 0 ? 'success' : 'neutral'}>
+              {libraryFiles.length} 个有效文件
+            </StatusBadge>
+          </>
+        }
+        description="通过统一资料读取服务读取当前配置（configurationId）关联的资料库文件夹；资料只作为方案参考，不自动修改选型参数或计算公式。"
+        padding="none"
+        actions={
+          scheme.library.schemeId ? (
+            <span className="text-[11px] text-tertiary" title={scheme.library.schemeId}>
+              方案资料快照：{scheme.library.schemeId.slice(0, 8)}… · {scheme.library.generatedAt.replace('T', ' ').slice(0, 19)}
+            </span>
+          ) : (
+            <span className="text-[11px] text-tertiary">当前为方案预览，不创建正式方案记录</span>
+          )
+        }
+      >
+        <div className="px-5 pb-4 pt-1">
+          {libraryBindings.length === 0 ? (
+            <div className="rounded-[10px] border border-dashed border-line px-4 py-4 text-[12.5px] text-tertiary">
+              当前配置尚未关联资料库文件夹，本方案未使用配置关联资料。可在「工程资料库 → 配置详情 → 关联资料库」中关联。
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap gap-1.5">
+                {libraryBindings.map((binding) => (
+                  <span
+                    key={binding.id}
+                    className="inline-flex max-w-full items-center gap-1 rounded-md border border-line bg-surface2/40 px-2 py-0.5 text-[11.5px] text-secondary"
+                    title={binding.folderPath}
+                  >
+                    <span className="max-w-[220px] truncate">{binding.folderPath}</span>
+                    <span className="text-tertiary">
+                      · {binding.folderDeleted ? '目录已删除' : `${binding.activeFileCount} 个资料`}
+                    </span>
+                  </span>
+                ))}
+              </div>
+              <div className="mt-2 text-[12px] text-secondary">
+                本次生成引用 {scheme.library.refs.length} 个有效资料，其中读取当前版本解析文本 {libraryTextCount} 个；其余资料仅按元数据引用。
+              </div>
+              {librarySkipped.length > 0 ? (
+                <div className="v4-notice v4-notice-warning mt-2 text-[12px]">
+                  有 {librarySkipped.length} 个受管文件缺失或校验异常，未纳入本次方案：
+                  {librarySkipped.slice(0, 3).map((item) => item.name).join('、')}
+                  {librarySkipped.length > 3 ? ' 等' : ''}
+                </div>
+              ) : null}
+              {libraryFiles.length === 0 ? (
+                <div className="mt-3 rounded-[10px] border border-dashed border-line px-4 py-4 text-[12.5px] text-tertiary">
+                  当前配置关联范围内暂无有效资料。
+                </div>
+              ) : (
+                <div className="mt-3 overflow-hidden rounded-[10px] border border-line">
+                  <DataTable
+                    columns={libraryColumns}
+                    rows={libraryFiles}
+                    rowKey={(file) => file.fileId}
+                    density="compact"
+                    maxHeight={280}
+                    ariaLabel="方案配置关联资料"
+                  />
+                </div>
+              )}
+              {textPreview ? (
+                <div className="mt-3 rounded-[10px] border border-line bg-surface2/30 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="truncate text-[12.5px] font-medium text-primary" title={textPreview.name}>
+                        {textPreview.name} · V{textPreview.versionNumber} · {textPreview.status}
+                      </div>
+                      <div className="mt-0.5 truncate font-mono text-[11px] text-tertiary" title={textPreview.checksum}>
+                        SHA-256 {textPreview.checksum}
+                      </div>
+                    </div>
+                    <SecondaryButton size="sm" onClick={() => setTextPreview(null)}>
+                      关闭
+                    </SecondaryButton>
+                  </div>
+                  {textPreview.text !== null ? (
+                    <pre className="mt-2 max-h-[240px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-surface1/50 p-3 font-sans text-[12px] leading-5 text-primary">
+                      {textPreview.text || '（解析结果为空文本）'}
+                    </pre>
+                  ) : (
+                    <div className="mt-2 text-[12px] text-secondary">
+                      {textPreview.message ?? '当前版本暂无可读取的解析文本'}
+                    </div>
+                  )}
+                </div>
+              ) : null}
+            </>
+          )}
+        </div>
+      </InfoCard>
+
       {/* 采购清单 */}
       <InfoCard
         title={`采购清单（${finalResult.rows.length} 行）`}
@@ -605,70 +794,47 @@ export default function SchemePage(): JSX.Element {
         ) : null}
       </InfoCard>
 
-      {/* CAD 图纸 + Inventor 模型 */}
+      {/* CAD 图纸 + Inventor 模型：统一从内置资料库配置关联范围读取（fileId + 当前版本） */}
       <div className="grid gap-5 xl:grid-cols-2">
         <InfoCard
           title={
             <>
               CAD 图纸
-              {scheme.engineeringFiles.set ? (
-                cadMissing > 0 || cadIssues.some((issue) => issue.level === 'error') ? (
-                  <StatusBadge tone="danger">文件缺失</StatusBadge>
-                ) : (
-                  <StatusBadge tone="success">已绑定</StatusBadge>
-                )
+              {libraryBindings.length === 0 ? (
+                <StatusBadge tone="warning">未关联资料库</StatusBadge>
+              ) : cadLibFiles.length === 0 ? (
+                <StatusBadge tone="warning">暂无图纸</StatusBadge>
               ) : (
-                <StatusBadge tone="warning">未绑定</StatusBadge>
+                <StatusBadge tone="success">资料库 · {cadLibFiles.length} 个文件</StatusBadge>
               )}
             </>
           }
-          description="只读引用工程资料库绑定的原始目录与文件，不复制、不修改。"
+          description="来自内置资料库（配置关联范围 / fileId / 当前版本），不访问本地路径。"
         >
-          {scheme.engineeringFiles.set ? (
-            <div>
-              <div className="border-b border-line pb-1">
-                <PathRow
-                  label="图纸目录"
-                  value={scheme.engineeringFiles.set.cadDirectory}
-                  onOpen={(path) => void openFolder(path)}
-                />
-                <PathRow label="CAD 主图" value={scheme.engineeringFiles.set.cadMainFile} onOpen={(path) => void openFile(path)} />
-              </div>
-              <div className="mt-2 text-[12.5px] text-secondary">
-                已索引 {cadEntries.length} 个图纸文件
-                {cadMissing > 0 ? <span className="text-critical">，其中 {cadMissing} 个找不到</span> : null}
-              </div>
-              {cadEntries.length > 0 ? (
-                <div className="mt-2 max-h-[200px] space-y-0.5 overflow-auto rounded-lg border border-line px-3 py-1">
-                  {cadEntries.slice(0, 60).map((entry) => (
-                    <div key={entry.relativePath} className="flex items-center gap-2 py-1">
-                      <span className="min-w-0 flex-1 truncate text-[12px] text-primary" title={entry.absolutePath}>
-                        {entry.relativePath.replace(/^cad\//, '')}
-                      </span>
-                      {entry.existsStatus === 'missing' ? (
-                        <StatusBadge tone="danger">丢失</StatusBadge>
-                      ) : (
-                        <button type="button" className="v4-link" onClick={() => void openFile(entry.absolutePath)}>
-                          打开
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-              {cadIssues.map((issue, index) => (
-                <div
-                  key={`cad-${issue.code}-${index}`}
-                  className={`mt-2 ${issue.level === 'error' ? 'v4-notice v4-notice-error' : 'v4-notice v4-notice-warning'}`}
-                >
-                  {issue.message}
+          {cadLibFiles.length > 0 ? (
+            <div className="max-h-[220px] space-y-0.5 overflow-auto rounded-lg border border-line px-3 py-1">
+              {cadLibFiles.slice(0, 60).map((file) => (
+                <div key={file.fileId} className="flex items-center gap-2 py-1">
+                  <span className="min-w-0 flex-1 truncate text-[12px] text-primary" title={`${file.folderPath} / ${file.name}`}>
+                    {file.name}
+                    <span className="ml-1 text-[11px] text-tertiary">
+                      V{file.versionNumber} · {formatBytes(file.fileSize)}
+                    </span>
+                  </span>
+                  <button type="button" className="v4-link" onClick={() => void openLibraryFile(file.fileId)}>
+                    打开
+                  </button>
                 </div>
               ))}
             </div>
           ) : (
             <div className="flex items-start gap-2 text-[12.5px] text-secondary">
               <FolderOpen size={15} className="mt-0.5 shrink-0 text-tertiary" aria-hidden="true" />
-              <span>{scheme.engineeringFiles.note}</span>
+              <span>
+                {libraryBindings.length === 0
+                  ? '当前配置尚未关联资料库文件夹。到「工程资料库 → 关联资料库」关联包含 DWG/DXF 的文件夹。'
+                  : '已关联资料库，但当前范围内暂无 DWG/DXF 受管文件。'}
+              </span>
             </div>
           )}
         </InfoCard>
@@ -677,68 +843,41 @@ export default function SchemePage(): JSX.Element {
           title={
             <>
               Inventor 模型
-              {scheme.engineeringFiles.set ? (
-                invMissing > 0 || invIssues.some((issue) => issue.level === 'error') ? (
-                  <StatusBadge tone="danger">文件缺失</StatusBadge>
-                ) : (
-                  <StatusBadge tone="success">已绑定</StatusBadge>
-                )
+              {libraryBindings.length === 0 ? (
+                <StatusBadge tone="warning">未关联资料库</StatusBadge>
+              ) : invLibFiles.length === 0 ? (
+                <StatusBadge tone="warning">暂无模型</StatusBadge>
               ) : (
-                <StatusBadge tone="warning">未绑定</StatusBadge>
+                <StatusBadge tone="success">资料库 · {invLibFiles.length} 个文件</StatusBadge>
               )}
             </>
           }
-          description="只读引用工程资料库绑定的原始目录与文件，不复制、不修改。"
+          description="来自内置资料库（配置关联范围 / fileId / 当前版本），不访问本地路径。"
         >
-          {scheme.engineeringFiles.set ? (
-            <div>
-              <div className="border-b border-line pb-1">
-                <PathRow
-                  label="模型目录"
-                  value={scheme.engineeringFiles.set.inventorDirectory}
-                  onOpen={(path) => void openFolder(path)}
-                />
-                <PathRow
-                  label="装配主文件"
-                  value={scheme.engineeringFiles.set.inventorAssemblyFile}
-                  onOpen={(path) => void openFile(path)}
-                />
-              </div>
-              <div className="mt-2 text-[12.5px] text-secondary">
-                已索引 {invEntries.length} 个模型文件
-                {invMissing > 0 ? <span className="text-critical">，其中 {invMissing} 个找不到</span> : null}
-              </div>
-              {invEntries.length > 0 ? (
-                <div className="mt-2 max-h-[200px] space-y-0.5 overflow-auto rounded-lg border border-line px-3 py-1">
-                  {invEntries.slice(0, 60).map((entry) => (
-                    <div key={entry.relativePath} className="flex items-center gap-2 py-1">
-                      <span className="min-w-0 flex-1 truncate text-[12px] text-primary" title={entry.absolutePath}>
-                        {entry.relativePath.replace(/^inventor\//, '')}
-                      </span>
-                      {entry.existsStatus === 'missing' ? (
-                        <StatusBadge tone="danger">丢失</StatusBadge>
-                      ) : (
-                        <button type="button" className="v4-link" onClick={() => void openFile(entry.absolutePath)}>
-                          打开
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-              {invIssues.map((issue, index) => (
-                <div
-                  key={`inv-${issue.code}-${index}`}
-                  className={`mt-2 ${issue.level === 'error' ? 'v4-notice v4-notice-error' : 'v4-notice v4-notice-warning'}`}
-                >
-                  {issue.message}
+          {invLibFiles.length > 0 ? (
+            <div className="max-h-[220px] space-y-0.5 overflow-auto rounded-lg border border-line px-3 py-1">
+              {invLibFiles.slice(0, 60).map((file) => (
+                <div key={file.fileId} className="flex items-center gap-2 py-1">
+                  <span className="min-w-0 flex-1 truncate text-[12px] text-primary" title={`${file.folderPath} / ${file.name}`}>
+                    {file.name}
+                    <span className="ml-1 text-[11px] text-tertiary">
+                      V{file.versionNumber} · {formatBytes(file.fileSize)}
+                    </span>
+                  </span>
+                  <button type="button" className="v4-link" onClick={() => void openLibraryFile(file.fileId)}>
+                    打开
+                  </button>
                 </div>
               ))}
             </div>
           ) : (
             <div className="flex items-start gap-2 text-[12.5px] text-secondary">
               <FolderOpen size={15} className="mt-0.5 shrink-0 text-tertiary" aria-hidden="true" />
-              <span>{scheme.engineeringFiles.note}</span>
+              <span>
+                {libraryBindings.length === 0
+                  ? '当前配置尚未关联资料库文件夹。到「工程资料库 → 关联资料库」关联包含 IAM/IPT 的文件夹。'
+                  : '已关联资料库，但当前范围内暂无 IAM/IPT 受管文件。'}
+              </span>
             </div>
           )}
         </InfoCard>
@@ -749,7 +888,7 @@ export default function SchemePage(): JSX.Element {
         <div className="text-[12px] text-secondary">
           {errorIssues.length > 0
             ? `当前有 ${errorIssues.length} 条错误级异常，不能确认订单；可以先保存为草稿，处理后再确认。`
-            : '当前没有错误级异常，可以直接保存并确认；保存时冻结配置、清单、工程文件位置与异常。'}
+            : '当前没有错误级异常，可以直接保存并确认；保存时冻结配置、清单、资料库引用快照与异常。'}
         </div>
         <div className="flex items-center gap-2">
           <SecondaryButton onClick={() => navigate('/selector')}>返回修改</SecondaryButton>

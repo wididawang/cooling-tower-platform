@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 
 /**
- * KELDE V4.0 · Liquid Glass 外观状态（主题皮肤 + 桌面背景）
+ * LCTERA V4.0 · Liquid Glass 外观状态（主题皮肤 + 桌面背景）
  * 只存在渲染层的 localStorage（键 kelde:appearance/v2），不改数据库、不走 IPC。
  * 每次修改即时应用到 <html data-skin> 与 CSS 变量上（实时预览），并立即写入 localStorage（重启保留）。
  */

@@ -1,5 +1,6 @@
 import type { Result } from '@shared/result'
 import type { ConfigMaterial, ConfigRevisionInfo, ConfigSpec } from '@features/engineering/types'
+import type { ConfigurationLibraryContext, LibraryFileUsageSnapshot } from '@features/library/types'
 
 /** V4.0 智能选型引擎：配置 → 单台用料 → 采购清单计算（纯函数）+ 异常检测 + 人工调整 */
 
@@ -10,7 +11,7 @@ export interface SchemeBuildInput {
   note?: string
 }
 
-export type SchemeIssueSource = 'config' | 'calculation' | 'file'
+export type SchemeIssueSource = 'config' | 'calculation' | 'file' | 'library'
 
 export interface SchemeIssue {
   level: 'error' | 'warn'
@@ -118,6 +119,16 @@ export interface SchemeEngineeringFiles {
   checkedAt: string
 }
 
+/** 方案生成时读取到的配置关联资料（只供参考，不自动修改选型参数或计算公式） */
+export interface SchemeLibrarySnapshot {
+  /** 方案生成记录 ID；仅内部计算（不落使用记录）时为 null */
+  schemeId: string | null
+  generatedAt: string
+  context: ConfigurationLibraryContext
+  /** 本次生成实际引用的文件版本快照；contentUsed=true 表示读取并使用了当前版本解析文本 */
+  refs: LibraryFileUsageSnapshot[]
+}
+
 export interface SchemeResult {
   customer: { name: string; note: string | null }
   towerQty: number
@@ -139,9 +150,14 @@ export interface SchemeResult {
   issues: SchemeIssue[]
   /** 工程文件：读取工程资料库绑定的原始路径并实时检查存在状态，不复制文件、不编造路径 */
   engineeringFiles: SchemeEngineeringFiles
+  /** 配置关联资料库的正文/元数据快照，选型结果只引用它，不自动改计算参数 */
+  library: SchemeLibrarySnapshot
   generatedAt: string
 }
 
 export interface SelectorApi {
+  /** 预览/初始化/刷新：只读取计算，不写正式方案历史 */
   buildScheme: (input: SchemeBuildInput) => Promise<Result<SchemeResult>>
+  /** 用户主动生成正式方案：创建 scheme_generations 和 scheme 类型资料引用快照 */
+  generateScheme: (input: SchemeBuildInput) => Promise<Result<SchemeResult>>
 }

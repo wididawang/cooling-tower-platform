@@ -162,6 +162,10 @@ export interface MaterialImportPreview {
   rows: MaterialImportRow[]
   skipped: MaterialImportSkippedRow[]
   warnings: string[]
+  /** 已归档到内置资料库的文件 ID（导入识别时生成） */
+  libraryFileId?: string
+  /** 归档文件夹名 */
+  libraryFolderName?: string
 }
 
 export interface MaterialImportRowInput {
@@ -231,31 +235,10 @@ export interface FileSetDetail {
   checkedAt: string
 }
 
-export interface FileBindingInput {
-  configurationId: string
-  sourceRoot?: string | null
-  cadDirectory?: string | null
-  cadMainFile?: string | null
-  inventorDirectory?: string | null
-  inventorAssemblyFile?: string | null
-}
-
-export interface FilePickInput {
-  title?: string
-  defaultPath?: string
-  extensions?: string[]
-}
-
 export interface EngineeringApi {
   models: () => Promise<Result<EngineeringModel[]>>
+  /** 历史工程文件绑定归档信息（只读数据库，不访问本地路径、不允许扫描/打开） */
   fileSet: (configId: string) => Promise<Result<FileSetDetail>>
-  saveFileBinding: (input: FileBindingInput) => Promise<Result<FileSetDetail>>
-  scanFileSet: (input: { configurationId: string }) => Promise<Result<FileSetDetail>>
-  checkFileSet: (configurationId: string) => Promise<Result<FileSetDetail>>
-  pickDir: (input: FilePickInput) => Promise<Result<string | null>>
-  pickFile: (input: FilePickInput) => Promise<Result<string | null>>
-  openFile: (absPath: string) => Promise<Result<void>>
-  openFolder: (absPath: string) => Promise<Result<void>>
   createModel: (input: { modelCode: string; note?: string }) => Promise<Result<EngineeringModel>>
   removeModel: (modelId: string) => Promise<Result<void>>
   configs: (modelId?: string) => Promise<Result<ConfigSummary[]>>
@@ -269,7 +252,8 @@ export interface EngineeringApi {
   addMaterial: (input: ConfigMaterialInput) => Promise<Result<ConfigDetail>>
   updateMaterial: (input: ConfigMaterialPatch) => Promise<Result<ConfigDetail>>
   removeMaterial: (input: { id: string; configurationId: string }) => Promise<Result<ConfigDetail>>
-  parseMaterialImport: (file: string) => Promise<Result<MaterialImportPreview>>
+  /** 接收渲染层拖入文件的字节内容，由主进程先归档到内置资料库再从受管文件解析 */
+  parseMaterialImport: (input: { fileName: string; bytes: Uint8Array }) => Promise<Result<MaterialImportPreview>>
   importMaterials: (input: MaterialImportInput) => Promise<Result<ConfigMaterialImportResult>>
   confirmBlankQty: (input: { configurationId: string }) => Promise<Result<ConfigDetail>>
   reorderMaterials: (input: { configurationId: string; orderedIds: string[] }) => Promise<Result<ConfigDetail>>

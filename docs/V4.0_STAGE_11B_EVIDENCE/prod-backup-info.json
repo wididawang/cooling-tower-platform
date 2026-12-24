@@ -1,0 +1,29 @@
+{
+  "stamp": "20261224-131721",
+  "createdAt": "2026-12-24T05:17:21.547Z",
+  "dbPath": "E:\\LCTERA_Backup\\app-20261224-131721.db",
+  "filesDir": "E:\\LCTERA_Backup\\files-20261224-131721",
+  "dbSizeBytes": 48017408,
+  "dbSha256": "f824dc10b7371af6c1a70a190dc5aab211d5a8e7a92dfff1a19ec3b94924013f",
+  "schemaVersion": 45,
+  "complete": true,
+  "fileCount": 0,
+  "fileBytes": 0,
+  "roots": [
+    {
+      "label": "inbox-files",
+      "source": "G:\\LC\\AI产出\\冷却塔平台数据\\inbox-files",
+      "target": "E:\\LCTERA_Backup\\.staging-20261224-131721\\files-20261224-131721\\inbox-files",
+      "fileCount": 0,
+      "bytes": 0
+    },
+    {
+      "label": "library-storage",
+      "source": "G:\\LC\\AI产出\\冷却塔平台数据\\library",
+      "target": "E:\\LCTERA_Backup\\.staging-20261224-131721\\files-20261224-131721\\library-storage",
+      "fileCount": 0,
+      "bytes": 0
+    }
+  ],
+  "prodDbBeforeSha256": "f824dc10b7371af6c1a70a190dc5aab211d5a8e7a92dfff1a19ec3b94924013f"
+}

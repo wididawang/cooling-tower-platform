@@ -1,0 +1,25 @@
+== 生产当前库副本（13:06 复制自 G:\lc\AI产出\冷却塔平台数据库\app.db）==
+schema {"v":45}
+recent migrations [{"version":45,"name":"0045_library_search_fts.sql"},{"version":44,"name":"0044_library_usage_snapshots.sql"},{"version":43,"name":"0043_library_parse_tasks.sql"},{"version":42,"name":"0042_library_module.sql"},{"version":41,"name":"0041_material_sort_order.sql"},{"version":40,"name":"0040_material_qty_blank_confirmed.sql"},{"version":39,"name":"0039_customer_orders.sql"},{"version":38,"name":"0038_engineering_files.sql"}]
+tower_configurations 18
+projects 10
+purchase_orders 0
+cooling_products 12
+library_files 0
+library_folders 0
+audit_logs ERR no such table: audit_logs
+tables ["library_file_contents","library_file_versions","library_files","library_folders","library_search_fts","library_search_fts_config","library_search_fts_content","library_search_fts_data","library_search_fts_docsize","library_search_fts_idx","library_usage_refs"]
+D:\_ai_temp\kelde-11b-check\prod-copy-1306.db integrity= ok schema= 45
+
+== 12:59 启动旧客户端时自动生成的迁移前 v41 备份（副本）==
+schema {"v":41}
+recent migrations [{"version":41,"name":"0041_material_sort_order.sql"},{"version":40,"name":"0040_material_qty_blank_confirmed.sql"},{"version":39,"name":"0039_customer_orders.sql"},{"version":38,"name":"0038_engineering_files.sql"},{"version":37,"name":"0037_clear_legacy_purchase_orders.sql"},{"version":36,"name":"0036_v4_configurations.sql"},{"version":35,"name":"0035_document_lifecycle.sql"},{"version":34,"name":"0034_receipts_notifications_documents.sql"}]
+tower_configurations 18
+projects 10
+purchase_orders 0
+cooling_products 12
+library_files 30020
+library_folders ERR no such table: library_folders
+audit_logs ERR no such table: audit_logs
+tables ["library_dirs","library_files","library_scan_generations"]
+D:\_ai_temp\kelde-11b-check\pre-migrate-v41-copy.db integrity= ok schema= 41

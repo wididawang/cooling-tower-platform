@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Database, FileCheck2, Minus, Plus, ShieldCheck } from 'lucide-react'
-import type { ConfigDetail, ConfigSummary, EngineeringModel, FileSetDetail } from '@shared/types'
+import type {
+  ConfigDetail,
+  ConfigSummary,
+  ConfigurationLibraryContext,
+  EngineeringModel
+} from '@shared/types'
 import { validateTowerQty } from '@features/selector/domain/calculation'
 import {
   InfoCard,
@@ -117,7 +122,7 @@ export default function SelectorPage(): JSX.Element {
   const [modelId, setModelId] = useState('')
   const [configId, setConfigId] = useState('')
   const [configDetail, setConfigDetail] = useState<ConfigDetail | null>(null)
-  const [fileSet, setFileSet] = useState<FileSetDetail | null>(null)
+  const [libraryContext, setLibraryContext] = useState<ConfigurationLibraryContext | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [towerQty, setTowerQty] = useState(() => draftRef.current?.towerQty || '1')
   const [busy, setBusy] = useState(false)
@@ -153,9 +158,9 @@ export default function SelectorPage(): JSX.Element {
     }
   }, [])
 
-  // 选了配置后拉详情与工程文件状态，用于技术参数与 STEP 04 资料匹配
+  // 选了配置后拉详情与配置关联资料（统一内置资料库），用于技术参数与 STEP 04 资料匹配
   useEffect(() => {
-    setFileSet(null)
+    setLibraryContext(null)
     if (!configId) {
       setConfigDetail(null)
       return
@@ -163,9 +168,9 @@ export default function SelectorPage(): JSX.Element {
     let cancelled = false
     setDetailLoading(true)
     void (async () => {
-      const [detailRes, fileRes] = await Promise.all([
+      const [detailRes, libraryRes] = await Promise.all([
         window.api.engineering.configDetail(configId),
-        window.api.engineering.fileSet(configId)
+        window.api.library.configurationLibraryContext(configId)
       ])
       if (cancelled) return
       setDetailLoading(false)
@@ -175,10 +180,11 @@ export default function SelectorPage(): JSX.Element {
       } else {
         setConfigDetail(detailRes.data)
       }
-      if (fileRes.ok) {
-        setFileSet(fileRes.data)
+      if (libraryRes.ok) {
+        setLibraryContext(libraryRes.data)
       } else {
-        toastError(fileRes.error)
+        setLibraryContext(null)
+        toastError(libraryRes.error)
       }
     })()
     return () => {
@@ -232,6 +238,7 @@ export default function SelectorPage(): JSX.Element {
         { label: '单台用料是否匹配', tone: 'pending', text: '待确认' },
         { label: 'CAD 图纸是否存在', tone: 'pending', text: '待确认' },
         { label: 'Inventor 模型是否存在', tone: 'pending', text: '待确认' },
+        { label: '关联资料是否可用', tone: 'pending', text: '待确认' },
         { label: '是否存在未确认资料', tone: 'pending', text: '待确认' }
       ]
     }
@@ -240,6 +247,7 @@ export default function SelectorPage(): JSX.Element {
         { label: '单台用料是否匹配', tone: 'loading', text: '检查中' },
         { label: 'CAD 图纸是否存在', tone: 'loading', text: '检查中' },
         { label: 'Inventor 模型是否存在', tone: 'loading', text: '检查中' },
+        { label: '关联资料是否可用', tone: 'loading', text: '检查中' },
         { label: '是否存在未确认资料', tone: 'loading', text: '检查中' }
       ]
     }
@@ -259,34 +267,60 @@ export default function SelectorPage(): JSX.Element {
             }
           : { label: '单台用料是否匹配', tone: 'ok', text: `已匹配 · ${materials.length} 条` }
 
-    const fset = fileSet?.set ?? null
-    const fIssues = fileSet?.issues ?? []
-    const cadBound = Boolean(fset && (fset.cadDirectory || fset.cadMainFile))
-    const cadError = fIssues.some((issue) => issue.level === 'error' && /CAD/i.test(issue.code))
-    const cadFiles = (fileSet?.entries ?? []).filter((entry) => entry.relativePath.startsWith('cad/')).length
-    const cadRow: MatchRow = !cadBound
-      ? { label: 'CAD 图纸是否存在', tone: 'warn', text: '未绑定', detail: '到工程资料库绑定 CAD 目录与主图' }
-      : cadError
-        ? { label: 'CAD 图纸是否存在', tone: 'err', text: '缺失', detail: '已绑定的 CAD 目录或主图找不到' }
-        : { label: 'CAD 图纸是否存在', tone: 'ok', text: `已绑定 · ${cadFiles} 个文件` }
+    const libraryFiles = libraryContext?.files ?? []
+    const libraryBindings = libraryContext?.bindings ?? []
+    const librarySkipped = libraryContext?.skippedFiles ?? []
+    const cadLibFiles = libraryFiles.filter((file) => ['dwg', 'dxf'].includes((file.extension ?? '').toLowerCase()))
+    const invLibFiles = libraryFiles.filter((file) => ['iam', 'ipt', 'idw', 'ipn'].includes((file.extension ?? '').toLowerCase()))
+    const cadRow: MatchRow = !libraryContext
+      ? { label: 'CAD 图纸是否存在', tone: 'warn', text: '待检查', detail: '配置关联资料尚未读取' }
+      : libraryBindings.length === 0
+        ? { label: 'CAD 图纸是否存在', tone: 'warn', text: '未关联', detail: '到工程资料库的「关联资料库」页签关联资料库文件夹' }
+        : cadLibFiles.length === 0
+          ? { label: 'CAD 图纸是否存在', tone: 'warn', text: '暂无图纸', detail: `已关联资料库，但暂无 DWG/DXF 受管文件（共 ${libraryFiles.length} 个资料）` }
+          : { label: 'CAD 图纸是否存在', tone: 'ok', text: `资料库 · ${cadLibFiles.length} 个文件`, detail: '按资料库文件 ID 与当前版本引用，不访问本地路径' }
 
-    const invBound = Boolean(fset && (fset.inventorDirectory || fset.inventorAssemblyFile))
-    const invError = fIssues.some((issue) => issue.level === 'error' && /INVENTOR/i.test(issue.code))
-    const invFiles = (fileSet?.entries ?? []).filter((entry) => entry.relativePath.startsWith('inventor/')).length
-    const invRow: MatchRow = !invBound
-      ? { label: 'Inventor 模型是否存在', tone: 'warn', text: '未绑定', detail: '到工程资料库绑定模型目录与装配主文件' }
-      : invError
-        ? { label: 'Inventor 模型是否存在', tone: 'err', text: '缺失', detail: '已绑定的模型目录或装配主文件找不到' }
-        : { label: 'Inventor 模型是否存在', tone: 'ok', text: `已绑定 · ${invFiles} 个文件` }
+    const invRow: MatchRow = !libraryContext
+      ? { label: 'Inventor 模型是否存在', tone: 'warn', text: '待检查', detail: '配置关联资料尚未读取' }
+      : libraryBindings.length === 0
+        ? { label: 'Inventor 模型是否存在', tone: 'warn', text: '未关联', detail: '到工程资料库的「关联资料库」页签关联资料库文件夹' }
+        : invLibFiles.length === 0
+          ? { label: 'Inventor 模型是否存在', tone: 'warn', text: '暂无模型', detail: `已关联资料库，但暂无 IAM/IPT 受管文件（共 ${libraryFiles.length} 个资料）` }
+          : { label: 'Inventor 模型是否存在', tone: 'ok', text: `资料库 · ${invLibFiles.length} 个文件`, detail: '按资料库文件 ID 与当前版本引用，不访问本地路径' }
 
-    const unconfirmed = issues.filter((issue) => issue.level === 'warn').length + fIssues.filter((issue) => issue.level === 'warn').length
+    const parsedCount = libraryFiles.filter((file) => file.parseStatus === 'completed').length
+    const pendingCount = libraryFiles.filter((file) => file.parseStatus === 'pending' || file.parseStatus === 'processing').length
+    const failedCount = libraryFiles.filter((file) => file.parseStatus === 'failed').length
+    const unsupportedCount = libraryFiles.filter((file) => file.parseStatus === 'unsupported').length
+    const libraryRow: MatchRow =
+      !libraryContext
+        ? { label: '关联资料是否可用', tone: 'warn', text: '待检查', detail: '配置关联资料尚未读取' }
+        : libraryBindings.length === 0
+          ? { label: '关联资料是否可用', tone: 'warn', text: '未关联', detail: '到工程资料库的「关联资料库」页签关联资料库文件夹（可选）' }
+          : libraryFiles.length === 0
+            ? {
+                label: '关联资料是否可用',
+                tone: 'warn',
+                text: '暂无有效资料',
+                detail: `已关联 ${libraryBindings.length} 个文件夹${librarySkipped.length > 0 ? `，${librarySkipped.length} 个受管文件缺失或异常` : ''}`
+              }
+            : {
+                label: '关联资料是否可用',
+                tone: failedCount > 0 || pendingCount > 0 || librarySkipped.length > 0 || unsupportedCount > 0 ? 'warn' : 'ok',
+                text: `${libraryFiles.length} 个有效资料`,
+                detail: `已解析 ${parsedCount} · 待解析 ${pendingCount} · 不支持 ${unsupportedCount} · 失败 ${failedCount}${
+                  librarySkipped.length > 0 ? ` · 缺失/异常 ${librarySkipped.length}` : ''
+                }`
+              }
+
+    const unconfirmed = issues.filter((issue) => issue.level === 'warn').length + librarySkipped.length
     const unconfirmedRow: MatchRow =
       unconfirmed > 0
         ? { label: '是否存在未确认资料', tone: 'warn', text: `${unconfirmed} 项待确认`, detail: '生成方案时会在异常提示区逐条列出' }
         : { label: '是否存在未确认资料', tone: 'ok', text: '无' }
 
-    return [materialRow, cadRow, invRow, unconfirmedRow]
-  }, [configId, configDetail, detailLoading, fileSet])
+    return [materialRow, cadRow, invRow, libraryRow, unconfirmedRow]
+  }, [configId, configDetail, detailLoading, libraryContext])
 
   const saveDraft = (): void => {
     const draft: SelectorDraft = {
@@ -354,12 +388,25 @@ export default function SelectorPage(): JSX.Element {
     setBusy(true)
     try {
       const note = composeNote(projectName, contactName, orderNote)
+      const res = await window.api.selector.generateScheme({
+        configurationId: configId,
+        towerQty: qtyNum,
+        customerName: customerName.trim(),
+        note
+      })
+      if (!res.ok) {
+        toastError(res.error)
+        return
+      }
       const params = new URLSearchParams()
       params.set('configId', configId)
       params.set('towerQty', String(qtyNum))
       params.set('customer', customerName.trim())
       if (note) params.set('note', note)
-      navigate(`/scheme?${params.toString()}`)
+      // 正式方案已在主进程生成并记录一次方案快照；方案页直接展示该结果，刷新不会重复记录
+      navigate(`/scheme?${params.toString()}`, { state: { formalScheme: res.data } })
+    } catch (caught) {
+      toastError(caught instanceof Error && caught.message ? caught.message : '生成采购方案失败')
     } finally {
       setBusy(false)
     }
@@ -577,7 +624,7 @@ export default function SelectorPage(): JSX.Element {
           </InfoCard>
 
           {/* STEP 04 资料匹配 */}
-          <InfoCard step="STEP 04" title="资料匹配" description="生成采购方案前，先确认这套配置的用料与工程文件齐不齐。">
+          <InfoCard step="STEP 04" title="资料匹配" description="生成采购方案前，先确认这套配置的用料、工程文件与配置关联资料齐不齐。">
             <div className="grid gap-2 md:grid-cols-2">
               {matchRows.map((row) => (
                 <div

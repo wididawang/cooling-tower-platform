@@ -1,0 +1,370 @@
+{
+  "time": "2026-12-24 09:29:25",
+  "migrated_db": {
+    "path": "D:\\_ai_temp\\kelde-930\\envs\\migrate\\database\\app.db",
+    "size": 48017408,
+    "sha256": "036188d22aae48668cabb097bcd89d82eaa9b06eddde53940ab39ef62227978c"
+  },
+  "pre_migrate_backup": {
+    "path": "D:\\_ai_temp\\kelde-930\\envs\\migrate\\backup\\pre-migrate-v41-20261224-092844.db",
+    "size": 48017408,
+    "sha256": "3404269c2ded98f218a8c2df5dfd69014ec7dce7aad63d3e903ede63ecd7d84f",
+    "summary": {
+      "integrity": [
+        "ok"
+      ],
+      "fk_violations": 0,
+      "tables": 88,
+      "indexes_non_auto": 138,
+      "indexes_all": 213,
+      "schema_max": 41,
+      "migration_rows": 41
+    }
+  },
+  "baseline_snapshot": {
+    "summary": {
+      "integrity": [
+        "ok"
+      ],
+      "fk_violations": 0,
+      "tables": 88,
+      "indexes_non_auto": 138,
+      "indexes_all": 213,
+      "schema_max": 41,
+      "migration_rows": 41
+    }
+  },
+  "migrated_summary": {
+    "integrity": [
+      "ok"
+    ],
+    "fk_violations": 0,
+    "tables": 101,
+    "indexes_non_auto": 157,
+    "indexes_all": 239,
+    "schema_max": 45,
+    "migration_rows": 45
+  },
+  "migration_records_42_45": [
+    [
+      42,
+      "0042_library_module.sql",
+      "2026-12-24T01:28:44.600Z"
+    ],
+    [
+      43,
+      "0043_library_parse_tasks.sql",
+      "2026-12-24T01:28:44.603Z"
+    ],
+    [
+      44,
+      "0044_library_usage_snapshots.sql",
+      "2026-12-24T01:28:44.603Z"
+    ],
+    [
+      45,
+      "0045_library_search_fts.sql",
+      "2026-12-24T01:28:44.603Z"
+    ]
+  ],
+  "legacy_compare": {
+    "library_files": {
+      "source_table": "library_files",
+      "migrated_table": "legacy_library_files",
+      "source_rows": 30020,
+      "migrated_rows": 30020,
+      "rows_equal": true,
+      "content_hash_equal": true,
+      "source_hash": "abdc4fc8ab1cc17db7dc6b878898c7bd0643ba63ab44bf950742afccc29a3a25",
+      "migrated_hash": "abdc4fc8ab1cc17db7dc6b878898c7bd0643ba63ab44bf950742afccc29a3a25",
+      "premigrate_backup_rows": 30020,
+      "premigrate_backup_hash_equal": true
+    },
+    "library_dirs": {
+      "source_table": "library_dirs",
+      "migrated_table": "legacy_library_dirs",
+      "source_rows": 2647,
+      "migrated_rows": 2647,
+      "rows_equal": true,
+      "content_hash_equal": true,
+      "source_hash": "bfb32cd6b514ae1e3e577eac3ab3f73b788371cc9e94fd37e9bd94a60aa3f5dd",
+      "migrated_hash": "bfb32cd6b514ae1e3e577eac3ab3f73b788371cc9e94fd37e9bd94a60aa3f5dd",
+      "premigrate_backup_rows": 2647,
+      "premigrate_backup_hash_equal": true
+    },
+    "library_scan_generations": {
+      "source_table": "library_scan_generations",
+      "migrated_table": "legacy_library_scan_generations",
+      "source_rows": 1,
+      "migrated_rows": 1,
+      "rows_equal": true,
+      "content_hash_equal": true,
+      "source_hash": "3876f10b62dcd8dd3c0fab68e848a71626c322809b66a1c37275a447bc837157",
+      "migrated_hash": "3876f10b62dcd8dd3c0fab68e848a71626c322809b66a1c37275a447bc837157",
+      "premigrate_backup_rows": 1,
+      "premigrate_backup_hash_equal": true
+    }
+  },
+  "pre_existing_table_diffs": [
+    {
+      "table": "schema_migrations",
+      "target": "schema_migrations",
+      "source_rows": 41,
+      "migrated_rows": 45,
+      "hash_equal": false
+    }
+  ],
+  "new_tables_after_migration": [
+    "library_file_contents",
+    "library_file_versions",
+    "library_folders",
+    "library_search_fts",
+    "library_search_fts_config",
+    "library_search_fts_content",
+    "library_search_fts_data",
+    "library_search_fts_docsize",
+    "library_search_fts_idx",
+    "library_usage_refs",
+    "project_library_bindings",
+    "scheme_generations"
+  ],
+  "new_table_info": {
+    "legacy_library_files": {
+      "rows": 30020,
+      "columns": [
+        "id",
+        "path",
+        "dir",
+        "name",
+        "ext",
+        "size_bytes",
+        "modified_at",
+        "category",
+        "category_source",
+        "scanned_at",
+        "root",
+        "summary",
+        "keywords",
+        "generation_id"
+      ],
+      "indexes": [
+        "idx_library_files_category",
+        "idx_library_files_dir",
+        "idx_library_files_generation_category",
+        "idx_library_files_generation_modified",
+        "idx_library_files_generation_path",
+        "idx_library_files_name",
+        "idx_library_files_path",
+        "idx_library_files_root"
+      ]
+    },
+    "legacy_library_dirs": {
+      "rows": 2647,
+      "columns": [
+        "path",
+        "generation_id",
+        "parent",
+        "name",
+        "direct_files",
+        "total_files",
+        "total_bytes"
+      ],
+      "indexes": [
+        "idx_library_dirs_parent",
+        "sqlite_autoindex_legacy_library_dirs_1"
+      ]
+    },
+    "legacy_library_scan_generations": {
+      "rows": 1,
+      "columns": [
+        "id",
+        "status",
+        "started_at",
+        "finished_at",
+        "file_count",
+        "dir_count",
+        "skipped_count",
+        "partial_scan",
+        "duration_ms",
+        "error",
+        "root_status_json",
+        "scanned_dir_count",
+        "stat_error_count",
+        "permission_error_count",
+        "skipped_rule_count",
+        "duplicate_path_count"
+      ],
+      "indexes": [
+        "idx_library_scan_generations_status"
+      ]
+    },
+    "library_folders": {
+      "rows": 0,
+      "columns": [
+        "id",
+        "parent_id",
+        "name",
+        "created_at",
+        "updated_at",
+        "deleted_at"
+      ],
+      "indexes": [
+        "idx_lib_folders_active",
+        "idx_lib_folders_parent",
+        "sqlite_autoindex_library_folders_1"
+      ]
+    },
+    "library_files": {
+      "rows": 0,
+      "columns": [
+        "id",
+        "folder_id",
+        "name",
+        "extension",
+        "mime_type",
+        "file_size",
+        "checksum",
+        "storage_key",
+        "created_at",
+        "updated_at",
+        "deleted_at"
+      ],
+      "indexes": [
+        "idx_lib_files_active",
+        "idx_lib_files_checksum",
+        "idx_lib_files_folder",
+        "idx_lib_files_name",
+        "idx_lib_files_storage_key",
+        "sqlite_autoindex_library_files_1"
+      ]
+    },
+    "library_file_versions": {
+      "rows": 0,
+      "columns": [
+        "id",
+        "file_id",
+        "version_number",
+        "checksum",
+        "storage_key",
+        "file_size",
+        "created_at"
+      ],
+      "indexes": [
+        "idx_lib_file_versions_file",
+        "idx_lib_file_versions_number",
+        "idx_lib_file_versions_storage_key",
+        "sqlite_autoindex_library_file_versions_1"
+      ]
+    },
+    "project_library_bindings": {
+      "rows": 0,
+      "columns": [
+        "id",
+        "project_id",
+        "folder_id",
+        "include_subfolders",
+        "created_at"
+      ],
+      "indexes": [
+        "idx_lib_bindings_folder",
+        "idx_lib_bindings_project",
+        "idx_lib_bindings_unique",
+        "sqlite_autoindex_project_library_bindings_1"
+      ]
+    },
+    "library_file_contents": {
+      "rows": 0,
+      "columns": [
+        "file_id",
+        "file_version_id",
+        "version_number",
+        "checksum",
+        "status",
+        "parser",
+        "derived_key",
+        "char_count",
+        "error_message",
+        "attempt_count",
+        "started_at",
+        "completed_at",
+        "parsed_at",
+        "updated_at"
+      ],
+      "indexes": [
+        "idx_lib_file_contents_status",
+        "idx_lib_file_contents_version",
+        "sqlite_autoindex_library_file_contents_1"
+      ]
+    },
+    "library_search_fts": {
+      "rows": 0,
+      "columns": [
+        "file_id",
+        "version_checksum",
+        "name",
+        "folder_names",
+        "extension",
+        "meta",
+        "body"
+      ],
+      "indexes": []
+    },
+    "library_usage_refs": {
+      "rows": 0,
+      "columns": [
+        "id",
+        "business_type",
+        "business_id",
+        "configuration_id",
+        "file_id",
+        "file_version_id",
+        "version_number",
+        "file_name",
+        "folder_id",
+        "folder_path",
+        "file_size",
+        "checksum",
+        "parse_status",
+        "content_used",
+        "used_at"
+      ],
+      "indexes": [
+        "idx_library_usage_business",
+        "idx_library_usage_config",
+        "idx_library_usage_file",
+        "sqlite_autoindex_library_usage_refs_1"
+      ]
+    },
+    "scheme_generations": {
+      "rows": 0,
+      "columns": [
+        "id",
+        "configuration_id",
+        "revision_id",
+        "tower_qty",
+        "customer_name",
+        "note",
+        "generated_at"
+      ],
+      "indexes": [
+        "idx_scheme_generations_config",
+        "sqlite_autoindex_scheme_generations_1"
+      ]
+    }
+  },
+  "library_search_fts_sql": "CREATE VIRTUAL TABLE library_search_fts USING fts5(\n  file_id UNINDEXED,\n  version_checksum UNINDEXED,\n  name,\n  folder_names,\n  extension,\n  meta,\n  body,\n  tokenize = 'trigram'\n)",
+  "fts_shadow_tables": [
+    "library_search_fts_config",
+    "library_search_fts_content",
+    "library_search_fts_data",
+    "library_search_fts_docsize",
+    "library_search_fts_idx"
+  ],
+  "fts_integrity_check": "ok",
+  "isolated_storage_dir": {
+    "path": "D:\\_ai_temp\\kelde-930\\envs\\migrate\\data\\library",
+    "exists": false
+  },
+  "notes": "Pre-existing business tables mapped old library_* -> legacy_library_*; new library tables are empty (no bulk import).",
+  "fts_rows": 0
+}

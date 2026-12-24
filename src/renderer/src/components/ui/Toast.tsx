@@ -5,7 +5,7 @@ import { cn } from './cn'
 
 export interface ToastMessage {
   id: number
-  type: 'success' | 'error'
+  type: 'success' | 'error' | 'warning'
   text: string
 }
 
@@ -23,16 +23,22 @@ export function ToastStack({ items, onDismiss }: ToastStackProps): JSX.Element {
     >
       {items.map((item) => {
         const success = item.type === 'success'
+        const warning = item.type === 'warning'
+        const IconComponent = success ? CircleCheckBig : warning ? TriangleAlert : CircleAlert
         return (
           <div
             key={item.id}
             role="status"
             className={cn(
               'pointer-events-auto flex animate-toast-in items-start gap-2.5 rounded-card border border-l-[3px] bg-surface1/95 px-3.5 py-3 text-[13px] text-primary shadow-pop',
-              success ? 'border-ok/35 border-l-ok' : 'border-critical/40 border-l-critical'
+              success ? 'border-ok/35 border-l-ok' : warning ? 'border-warn/40 border-l-warn' : 'border-critical/40 border-l-critical'
             )}
           >
-            <Icon icon={success ? CircleCheckBig : CircleAlert} size={17} className={cn('mt-0.5 shrink-0', success ? 'text-success' : 'text-critical')} />
+            <Icon
+              icon={IconComponent}
+              size={17}
+              className={cn('mt-0.5 shrink-0', success ? 'text-success' : warning ? 'text-warning' : 'text-critical')}
+            />
             <span className="flex-1 break-words leading-5">{item.text}</span>
             <IconButton
               icon={X}

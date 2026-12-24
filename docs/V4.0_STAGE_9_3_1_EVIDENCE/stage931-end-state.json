@@ -1,0 +1,252 @@
+{
+  "prod_db": {
+    "exists": true,
+    "size": 48017408,
+    "mtime": "2026-12-24 09:34:25",
+    "mtime_epoch": 1798076065,
+    "sha256": "7572130479027c1d5db47161e7a4b86ae07d5c757c6188230a5d412adbaedd69"
+  },
+  "prod_db_wal": {
+    "exists": true,
+    "size": 0,
+    "mtime": "2026-12-24 09:35:30",
+    "mtime_epoch": 1798076130,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "prod_db_shm": {
+    "exists": true,
+    "size": 32768,
+    "mtime": "2026-12-24 10:04:52",
+    "mtime_epoch": 1798077892,
+    "sha256": "fd4c9fda9cd3f9ae7c962b0ddf37232294d55580e1aa165aa06129b8549389eb"
+  },
+  "bootstrap": {
+    "exists": true,
+    "size": 592,
+    "mtime": "2026-12-23 21:20:05",
+    "mtime_epoch": 1798032005,
+    "sha256": "c937c214d8b86f177d556761787baef21a5b29a5d9322e1e44e7d1fed68b9c1d"
+  },
+  "prod_log": {
+    "exists": true,
+    "size": 1645,
+    "mtime": "2026-12-24 09:34:25",
+    "mtime_epoch": 1798076065,
+    "sha256": "6fe50f00433ba935252715400d056c911d20b1f9f2e7fdf11aef5b594a8cc4fb"
+  },
+  "appdata_bootstrap_log": {
+    "exists": true,
+    "size": 175053,
+    "mtime": "2026-12-24 09:49:30",
+    "mtime_epoch": 1798076970
+  },
+  "old_client_exe": {
+    "exists": true,
+    "size": 251012608,
+    "mtime": "2026-12-23 14:27:41",
+    "mtime_epoch": 1798007261
+  },
+  "old_client_asar": {
+    "exists": true,
+    "size": 69916698,
+    "mtime": "2026-12-23 14:27:40",
+    "mtime_epoch": 1798007260
+  },
+  "old_client_debug_log": {
+    "exists": true,
+    "size": 588,
+    "mtime": "2026-12-24 09:44:49",
+    "mtime_epoch": 1798076689
+  },
+  "prod_backups": [
+    {
+      "name": "app-20261223-091952.db",
+      "type": "file",
+      "size": 48017408,
+      "mtime": "2026-12-23 09:19:53",
+      "sha256": "4d8acdc1fb706a40dd4f7ce2d53e2fdd495a53b875c7dfe339d8bba8d77b4831"
+    },
+    {
+      "name": "app-20261224-093027.db",
+      "type": "file",
+      "size": 48017408,
+      "mtime": "2026-12-24 09:30:27",
+      "sha256": "3404269c2ded98f218a8c2df5dfd69014ec7dce7aad63d3e903ede63ecd7d84f"
+    },
+    {
+      "name": "files-20261223-091952",
+      "type": "dir",
+      "size": null,
+      "mtime": "2026-12-23 09:19:55"
+    },
+    {
+      "name": "files-20261224-093027",
+      "type": "dir",
+      "size": null,
+      "mtime": "2026-12-24 09:30:28"
+    },
+    {
+      "name": "pre-migrate-v35-20261223-103853.db",
+      "type": "file",
+      "size": 48017408,
+      "mtime": "2026-12-23 10:38:53",
+      "sha256": "6645bf7ea77603fe36b40c0db3b8ac864b94aa56c00f21dac7c8d244ebef340d"
+    },
+    {
+      "name": "pre-migrate-v35-20261223-103853.db.tmp-shm",
+      "type": "file",
+      "size": 32768,
+      "mtime": "2026-12-23 10:38:54"
+    },
+    {
+      "name": "pre-migrate-v35-20261223-103853.db.tmp-wal",
+      "type": "file",
+      "size": 0,
+      "mtime": "2026-12-23 10:38:54"
+    },
+    {
+      "name": "pre-migrate-v39-20261223-114813.db",
+      "type": "file",
+      "size": 48017408,
+      "mtime": "2026-12-23 11:48:15",
+      "sha256": "673d165f302342fe53df4c0f5d191c9447eb7201f0bf56677a0558360611054f"
+    },
+    {
+      "name": "pre-migrate-v39-20261223-114813.db.tmp-shm",
+      "type": "file",
+      "size": 32768,
+      "mtime": "2026-12-23 11:48:18"
+    },
+    {
+      "name": "pre-migrate-v39-20261223-114813.db.tmp-wal",
+      "type": "file",
+      "size": 0,
+      "mtime": "2026-12-23 11:48:18"
+    },
+    {
+      "name": "pre-migrate-v40-20261223-115835.db",
+      "type": "file",
+      "size": 48017408,
+      "mtime": "2026-12-23 11:58:41",
+      "sha256": "5b542310edd214d5a11bb5ab6d243eaa81bad5db9581157881e1a5a618730119"
+    },
+    {
+      "name": "pre-migrate-v40-20261223-115835.db.tmp-shm",
+      "type": "file",
+      "size": 32768,
+      "mtime": "2026-12-23 11:58:43"
+    },
+    {
+      "name": "pre-migrate-v40-20261223-115835.db.tmp-wal",
+      "type": "file",
+      "size": 0,
+      "mtime": "2026-12-23 11:58:43"
+    }
+  ],
+  "backupManifests": {
+    "files-20261223-091952": {
+      "exists": true,
+      "size": 2707,
+      "mtime": "2026-12-23 09:19:55",
+      "mtime_epoch": 1797988795,
+      "sha256": "f3a41c21526603d3619de8e2b7fc7a8fc0ba76f959f3106c1eba581a459f9226",
+      "complete": true,
+      "schemaVersion": 35,
+      "topLevelKeys": [
+        "version",
+        "createdAt",
+        "database",
+        "complete",
+        "roots",
+        "files"
+      ]
+    },
+    "files-20261224-093027": {
+      "exists": true,
+      "size": 2708,
+      "mtime": "2026-12-24 09:30:28",
+      "mtime_epoch": 1798075828,
+      "sha256": "ec4b09b0c9a6e115de111b56ba4eba6746e538be841c62e6f7d96635f222e255",
+      "complete": false,
+      "schemaVersion": 41,
+      "topLevelKeys": [
+        "version",
+        "createdAt",
+        "database",
+        "complete",
+        "roots",
+        "files"
+      ]
+    }
+  },
+  "prod_data_dir_entries": [
+    "Cache",
+    "Code Cache",
+    "DawnGraphiteCache",
+    "DawnWebGPUCache",
+    "DevToolsActivePort",
+    "Dictionaries",
+    "GPUCache",
+    "Local State",
+    "Local Storage",
+    "Network",
+    "OldVersions",
+    "Preferences",
+    "Session Storage",
+    "Shared Dictionary",
+    "SharedStorage",
+    "_旧开发版",
+    "blob_storage",
+    "close-trace.log",
+    "logs",
+    "session",
+    "装配库-中性.ipj"
+  ],
+  "old_library_root": {
+    "exists": true
+  },
+  "old_cad_dir": {
+    "exists": true
+  },
+  "desktop_cad_dir": {
+    "exists": true
+  },
+  "related_processes": [],
+  "capturedAt": "2026-12-24T10:17:41",
+  "comparisonWithBaseline": {
+    "prod_db_unchanged_vs_baseline": true,
+    "prod_db_mtime_unchanged_vs_baseline": true,
+    "prod_db_wal_unchanged_vs_baseline": true,
+    "prod_db_shm_sha_unchanged_vs_baseline": true,
+    "prod_db_shm_mtime_changed_note": true,
+    "bootstrap_unchanged_vs_baseline": true,
+    "prod_log_unchanged_vs_baseline": true,
+    "old_client_exe_metadata_unchanged_vs_baseline": true,
+    "old_client_asar_metadata_unchanged_vs_baseline": true,
+    "old_client_debug_log_metadata_unchanged_vs_baseline": true,
+    "prod_backups_names_unchanged_vs_baseline": true,
+    "prod_data_dir_entries": [
+      "Cache",
+      "Code Cache",
+      "DawnGraphiteCache",
+      "DawnWebGPUCache",
+      "DevToolsActivePort",
+      "Dictionaries",
+      "GPUCache",
+      "Local State",
+      "Local Storage",
+      "Network",
+      "OldVersions",
+      "Preferences",
+      "Session Storage",
+      "Shared Dictionary",
+      "SharedStorage",
+      "_旧开发版",
+      "blob_storage",
+      "close-trace.log",
+      "logs",
+      "session",
+      "装配库-中性.ipj"
+    ]
+  }
+}

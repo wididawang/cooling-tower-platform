@@ -1,0 +1,138 @@
+{
+  "inventoryRows": 20578,
+  "indexedFiles": 17860,
+  "indexedBytes": 4778798043,
+  "unindexedFiles": 2718,
+  "unindexedBytes": 954938793,
+  "extensionKinds": 31,
+  "extensionDistributionTop20": [
+    {
+      "extension": "ipt",
+      "count": 10011,
+      "bytes": 2903834112
+    },
+    {
+      "extension": "xml",
+      "count": 3216,
+      "bytes": 419828064
+    },
+    {
+      "extension": "iam",
+      "count": 1798,
+      "bytes": 879683584
+    },
+    {
+      "extension": "dwg",
+      "count": 1112,
+      "bytes": 340417192
+    },
+    {
+      "extension": "tr",
+      "count": 830,
+      "bytes": 1468768
+    },
+    {
+      "extension": "xlf",
+      "count": 672,
+      "bytes": 643191984
+    },
+    {
+      "extension": "idw",
+      "count": 488,
+      "bytes": 123806720
+    },
+    {
+      "extension": "htm",
+      "count": 480,
+      "bytes": 2228784
+    },
+    {
+      "extension": "ini",
+      "count": 336,
+      "bytes": 472176
+    },
+    {
+      "extension": "xls",
+      "count": 240,
+      "bytes": 99508224
+    },
+    {
+      "extension": "ipn",
+      "count": 198,
+      "bytes": 13094400
+    },
+    {
+      "extension": "dxf",
+      "count": 190,
+      "bytes": 120897463
+    },
+    {
+      "extension": "pdf",
+      "count": 166,
+      "bytes": 67858354
+    },
+    {
+      "extension": "png",
+      "count": 144,
+      "bytes": 251760
+    },
+    {
+      "extension": "md",
+      "count": 129,
+      "bytes": 139626
+    },
+    {
+      "extension": "bak",
+      "count": 90,
+      "bytes": 41306280
+    },
+    {
+      "extension": "lck",
+      "count": 72,
+      "bytes": 1179432
+    },
+    {
+      "extension": "ipj",
+      "count": 59,
+      "bytes": 610566
+    },
+    {
+      "extension": "log",
+      "count": 58,
+      "bytes": 587447
+    },
+    {
+      "extension": "adsklib",
+      "count": 49,
+      "bytes": 7629790
+    }
+  ],
+  "junctionTargetStat": {
+    "path": "C:\\Users\\Public\\Documents\\Autodesk\\Inventor 2018\\Templates",
+    "exists": true,
+    "files": 103,
+    "dirs": 4,
+    "bytes": 24913127
+  },
+  "duplicateContentGroups": 200,
+  "duplicateExtraFilesInTop200Groups": 4746,
+  "summary": {
+    "dbIndexedTotal": 30020,
+    "dbIndexedExisting": 17860,
+    "dbIndexedMissing": 12160,
+    "actualFilesTotal": 20578,
+    "actualBytesTotal": 5733736836,
+    "backedUpFiles": 20578,
+    "backedUpBytes": 5733736836,
+    "unindexedActualFiles": 2718,
+    "unindexedBackedUpFiles": 2718,
+    "sourceReadFailed": 0,
+    "copyFailed": 0,
+    "sourceChangedDuringBackup": 0,
+    "symlinksOrNonRegular": 1,
+    "walkErrors": 0,
+    "duplicateContentGroups": 2455,
+    "duplicateDbPaths": 0,
+    "actualDirectories": 2160
+  }
+}

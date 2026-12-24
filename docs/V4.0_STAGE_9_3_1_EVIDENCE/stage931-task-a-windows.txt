@@ -1,0 +1,30 @@
+== whoami/time ==
+desktop-md34reb\admin
+2026-12-24 10:05:12
+== audit policy (read-only query) ==
+Error 0x00000522 occurred:
+
+A required privilege is not held by the client.
+
+
+
+== sysmon service ==
+
+== prefetch LCTERA ==
+
+== LCTERA file version ==
+
+FileVersion     : 4.0.0
+ProductVersion  : 4.0.0.0
+ProductName     : LCTERA
+CompanyName     : LCTERA
+FileDescription : LCTERA
+
+
+== Security 4688 in 09:20-09:45 local ==
+security_4688_error: No events were found that match the specified selection criteria.
+== Security log availability ==
+security_log_error: To access the 'Security' log start PowerShell with elevated user rights.  Error: Attempted to perform an unauthorized operation.
+== Sysmon Operational ==
+sysmon_log_error: There is not an event log on the localhost computer that matches "Microsoft-Windows-Sysmon/Operational".
+== done ==

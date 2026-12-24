@@ -369,8 +369,10 @@ export function resolveStorageProfile(options: StorageResolveOptions = {}): Stor
   if (stored) {
     const blockReason = profileBlockReason(stored)
     if (blockReason) return { status: 'blocked', reason: 'unavailable', message: blockReason }
-    const legacyCandidate = probeCandidate('legacy', legacy, options.inspectDb)
-    const portableCandidate = probeCandidate('portable', portable, options.inspectDb)
+    // 第 11B 前置修复：已有配置时只用 stat 判断是否存在双库，不打开任何 SQLite 文件；
+    // 只有确实需要在界面上展示候选信息时才调用 inspectDb 读取版本/条数，避免正常启动触碰其他位置的数据库（含生产旧库的 -shm）。
+    const legacyCandidate = probeCandidate('legacy', legacy)
+    const portableCandidate = probeCandidate('portable', portable)
     if (legacyCandidate.exists && portableCandidate.exists) {
       const other = samePath(stored.dbPath, legacy.dbPath) ? portable : legacy
       const acknowledged =
@@ -381,7 +383,7 @@ export function resolveStorageProfile(options: StorageResolveOptions = {}): Stor
         return {
           status: 'needs-choice',
           reason: 'dual-db',
-          candidates: [legacyCandidate, portableCandidate],
+          candidates: [probeCandidate('legacy', legacy, options.inspectDb), probeCandidate('portable', portable, options.inspectDb)],
           message: '检测到旧版数据目录与 AppData 位置同时存在数据库，请明确选择要使用的数据位置。程序不会自动合并或覆盖任何一份数据。'
         }
       }

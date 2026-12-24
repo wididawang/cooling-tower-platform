@@ -24,7 +24,7 @@ export function BackgroundSettings(): JSX.Element {
   return (
     <InfoCard
       title="动态科技背景"
-      description="KELDE DYNAMIC QUANTUM INTERFACE：深空渐变、极光、粒子网络、空间透视网格与鼠标光效；全局只挂载一次，切换页面不中断，也不遮挡页面操作。"
+      description="LCTERA DYNAMIC QUANTUM INTERFACE：深空渐变、极光、粒子网络、空间透视网格与鼠标光效；全局只挂载一次，切换页面不中断，也不遮挡页面操作。"
     >
       <div className="lg-field-row">
         <div>

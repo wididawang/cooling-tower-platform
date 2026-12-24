@@ -2,13 +2,18 @@ import { existsSync, mkdirSync, readFileSync } from 'fs'
 import { spawnSync } from 'child_process'
 import path from 'path'
 import { app, BrowserWindow, dialog, Menu, session } from 'electron'
-import { closeDb, closeDbGracefully, initDb } from '@main/db'
+import { closeDb, closeDbGracefully, getDb, initDb } from '@main/db'
 import { registerAllIpc } from '@main/ipc/registerIpc'
 import { ensureDailyBackup } from '@features/settings/main/backupService'
 import { applyPendingRestore, RestoreApplyError } from '@features/settings/main/restoreService'
+import { configureLibraryParser, startLibraryParser } from '@features/library/main/libraryParser'
+import { configureLibraryImportJobs, recoverInterruptedImportJobs } from '@features/library/main/libraryImportJob'
+import { scheduleLibraryMaintenance } from '@features/library/main/libraryMaintenance'
+import { CHANNELS } from '@shared/channels'
+import { flushAuditRetryQueue, onAuditStatusChange } from '@main/utils/auditLog'
 import { logger } from '@main/utils/logger'
 import { AppError } from '@main/utils/result'
-import { createMainWindow, focusMainWindow } from '@main/window'
+import { createMainWindow, focusMainWindow, isDevServerRuntime } from '@main/window'
 import {
   customProfile,
   describeCandidate,
@@ -30,14 +35,9 @@ import {
   getBackupDir,
   getDataDir,
   getDbDir,
-  getDefaultCadDir,
-  getDefaultInventoryDir,
-  getDefaultLibraryRoot,
-  getDefaultPurchaseDir,
-  getDefaultRootDir,
+  getLibraryStorageDir,
   getPortableRoot,
-  getTempDir,
-  isPortableMode
+  getTempDir
 } from '@main/utils/paths'
 
 /**
@@ -63,7 +63,7 @@ function ensureDataDrive(): void {
 }
 
 app.setName('CoolingPlatform')
-app.setAppUserModelId('com.kelde.coolingplatform')
+app.setAppUserModelId('com.lctera.coolingplatform')
 
 /**
  * 把进程内唯一 StorageProfile 落实到目录创建、TEMP 与 Electron userData 路径。
@@ -74,17 +74,6 @@ function configureRuntimePaths(): void {
   const tempDir = getTempDir()
   for (const dir of [dataDir, getDbDir(), getBackupDir(), tempDir]) {
     mkdirSync(dir, { recursive: true })
-  }
-  if (isPortableMode()) {
-    for (const dir of [
-      getDefaultRootDir(),
-      getDefaultLibraryRoot(),
-      getDefaultPurchaseDir(),
-      getDefaultInventoryDir(),
-      getDefaultCadDir()
-    ]) {
-      mkdirSync(dir, { recursive: true })
-    }
   }
   process.env.TEMP = tempDir
   process.env.TMP = tempDir
@@ -282,6 +271,16 @@ app.on('render-process-gone', (_event, contents, details) => {
   }
 })
 
+/** 资料库 Pending 恢复用：数据库里是否已有某个 storage_key 的记录（同步只读查询） */
+function hasLibraryStorageKey(storageKey: string): boolean {
+  const db = getDb()
+  const normalized = storageKey.replaceAll('\\', '/')
+  const file = db.prepare('SELECT 1 FROM library_files WHERE storage_key = ? LIMIT 1').get(normalized)
+  if (file !== undefined) return true
+  const version = db.prepare('SELECT 1 FROM library_file_versions WHERE storage_key = ? LIMIT 1').get(normalized)
+  return version !== undefined
+}
+
 async function bootstrap(): Promise<void> {
   await app.whenReady()
   if (!(await ensureStorageReady())) {
@@ -290,7 +289,7 @@ async function bootstrap(): Promise<void> {
   }
   logger.info('应用已就绪，开始初始化')
 
-  if (app.isPackaged) {
+  if (app.isPackaged && !isDevServerRuntime()) {
     Menu.setApplicationMenu(null)
     // 打包版加 CSP；如打包后出现白屏，可把 script-src 放宽为 'self' 'unsafe-inline' 再排查
     session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
@@ -306,6 +305,13 @@ async function bootstrap(): Promise<void> {
   }
 
   // 上次在设置页安排过「从备份恢复」的话，必须赶在 initDb 打开任何连接之前替换数据库
+  const showStartupError = (title: string, detail: string): void => {
+    if (typeof __KELDE_SMOKE__ !== 'undefined' && __KELDE_SMOKE__) {
+      logger.error(`[smoke] ${title}: ${detail}`)
+      return
+    }
+    dialog.showErrorBox(title, detail)
+  }
   let restoredFile: string | null = null
   try {
     restoredFile = await applyPendingRestore()
@@ -315,10 +321,10 @@ async function bootstrap(): Promise<void> {
       const detail = error.rolledBack
         ? `${error.message}\n\n已回滚到恢复前的数据，程序会使用原来的数据启动。`
         : `${error.message}\n\n当前实际处于本次恢复后的状态，尚未恢复到原数据；请先按上面给出的路径人工处理，再继续录入数据。`
-      dialog.showErrorBox('数据恢复没有成功', detail)
+      showStartupError('数据恢复没有成功', detail)
     } else {
       const message = error instanceof AppError ? error.message : '从备份恢复数据失败'
-      dialog.showErrorBox('数据恢复没有成功', `${message}\n\n请打开设置页的「运行日志」查看具体原因。`)
+      showStartupError('数据恢复没有成功', `${message}\n\n请打开设置页的「运行日志」查看具体原因。`)
     }
   }
 
@@ -331,7 +337,7 @@ async function bootstrap(): Promise<void> {
     logger.error('启动初始化失败（数据库）', error)
   }
   if (!dbReady) {
-    dialog.showErrorBox(
+    showStartupError(
       '数据库没有打开成功',
       `程序能打开，但保存、新建这些操作都会失败。\n\n请把下面目录里最新的日志发给维护的人：\n${path.join(app.getPath('userData'), 'logs')}`
     )
@@ -344,12 +350,28 @@ async function bootstrap(): Promise<void> {
           type: 'info',
           title: '数据已恢复',
           message: `已从备份「${restoredName}」恢复数据。`,
-          detail: '恢复前的数据已自动另存为一份 pre-restore 备份，在设置页的备份列表里还能找到。',
+          detail: '恢复前的数据已自动另存为一份完整的 pre-restore 安全备份（含数据库、受管资料库和收件箱附件），在设置页的备份列表里还能找到，可用于回退。',
           buttons: ['知道了']
         })
         .catch(() => undefined)
     }, 800)
   }
+
+  // 上次进程没写进主审计文件的记录，启动时先补写；补写不了就保留队列并维持降级状态
+  try {
+    const replay = flushAuditRetryQueue()
+    if (replay.replayed > 0 || replay.failed > 0) {
+      logger.info(`启动审计补写：补写 ${replay.replayed} 条，失败 ${replay.failed} 条，剩余 ${replay.remaining} 条`)
+    }
+  } catch (error) {
+    logger.error('启动时补写审计队列失败', error)
+  }
+  // 审计状态变化转发给渲染层做非阻断提示；渲染层启动时也会主动查询一次状态
+  onAuditStatusChange((status) => {
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) window.webContents.send(CHANNELS.app.auditStatusChanged, status)
+    }
+  })
 
   // 备份已改为异步在线备份（不阻塞 UI）；仍放后台触发，别拖着首屏
   void ensureDailyBackup().catch((error) => logger.error('每日备份失败', error))
@@ -358,18 +380,55 @@ async function bootstrap(): Promise<void> {
     void ensureDailyBackup().catch((error) => logger.error('定时备份失败', error))
   }, 6 * 60 * 60 * 1000)
 
-  registerAllIpc()
-  // 通知自动同步：启动后延迟一次，之后每 20 分钟节流同步；失败只记日志不打断使用
-  if (dbReady) {
-    const runSync = (): void => {
-      import('@features/business/main/notificationsRepo')
-        .then((mod) => mod.syncNotifications())
-        .catch((error) => logger.warn('自动同步通知失败', error))
+  configureLibraryParser({
+    getRootDir: getLibraryStorageDir,
+    onUpdate: (event) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed()) window.webContents.send(CHANNELS.library.parseUpdated, event)
+      }
+    },
+    onLog: (message, error) => {
+      if (error) logger.warn(message, error)
+      else logger.info(message)
     }
-    setTimeout(runSync, 8000)
-    setInterval(runSync, 20 * 60 * 1000)
+  })
+  registerAllIpc()
+  configureLibraryImportJobs({
+    onUpdate: (job) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed()) window.webContents.send(CHANNELS.library.importJobUpdated, job)
+      }
+    }
+  })
+  // 第 11 阶段：上次进程退出时仍在运行的批量导入任务改为暂停，等用户点「继续」断点续跑
+  try {
+    const interrupted = recoverInterruptedImportJobs()
+    if (interrupted.length > 0) {
+      logger.info(`资料库导入任务：${interrupted.length} 个上次未完成的任务已暂停，等待用户继续（${interrupted.map((job) => job.id).join(', ')}）`)
+    }
+  } catch (error) {
+    logger.warn('恢复未完成导入任务状态失败', error)
   }
+  startLibraryParser()
   const mainWindow = createMainWindow()
+  // 仅冒烟构建：长时间自动彩排可把窗口移到屏幕外并隐藏任务栏按钮，避免占用桌面或被人为关闭；正式构建编译期消除
+  if (typeof __KELDE_SMOKE__ !== 'undefined' && __KELDE_SMOKE__ && process.env.KELDE_SMOKE_OFFSCREEN === '1') {
+    mainWindow.setSkipTaskbar(true)
+    mainWindow.setPosition(-3200, 0)
+    mainWindow.once('ready-to-show', () => {
+      if (!mainWindow.isDestroyed()) mainWindow.setPosition(-3200, 0)
+    })
+  }
+  // 资料库暂存清理、Pending 登记恢复、健康扫描都放到窗口创建之后后台执行，不阻塞首屏（第 9.1 阶段）
+  scheduleLibraryMaintenance({
+    rootDir: getLibraryStorageDir(),
+    isDbReady: () => dbReady,
+    hasStorageKey: hasLibraryStorageKey,
+    log: {
+      info: (message) => logger.info(message),
+      warn: (message, error) => logger.warn(message, error)
+    }
+  })
 
   // 验收截图专用（仅冒烟构建）：__KELDE_SMOKE__ 为 false 时分支与动态导入在编译期消除
   if (__KELDE_SMOKE__) {

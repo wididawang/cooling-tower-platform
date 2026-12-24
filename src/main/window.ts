@@ -1,5 +1,5 @@
 import path from 'path'
-import { appendFileSync } from 'fs'
+import { appendFileSync, existsSync } from 'fs'
 import { pathToFileURL } from 'url'
 import { app, BrowserWindow, ipcMain, screen, shell } from 'electron'
 import { APP_NAME } from '@shared/constants'
@@ -9,6 +9,17 @@ import { clearTrustedRenderer, setTrustedRenderer } from '@main/ipc/ipcTrust'
 import { getSetting, setSetting } from '@features/settings/main/settingsRepo'
 
 let mainWindow: BrowserWindow | null = null
+
+/**
+ * 是否按开发服务器模式运行：正常情况下看 !app.isPackaged；
+ * 如果执行环境强制 ELECTRON_FORCE_IS_PACKAGED=true，但 out/renderer/index.html 不存在且提供了 ELECTRON_RENDERER_URL，仍按开发模式处理，避免误加载不存在的文件白屏。
+ */
+export function isDevServerRuntime(): boolean {
+  const rendererUrl = process.env['ELECTRON_RENDERER_URL']
+  if (!rendererUrl) return false
+  if (!app.isPackaged) return true
+  return !existsSync(path.join(__dirname, '../renderer/index.html'))
+}
 
 /** 记住上次窗口大小和位置，下次打开还是原样 */
 const KEY_BOUNDS = 'windowBounds'
@@ -111,7 +122,7 @@ export function createMainWindow(): BrowserWindow {
       nodeIntegration: false,
       sandbox: true,
       webSecurity: true,
-      devTools: !app.isPackaged
+      devTools: !app.isPackaged || isDevServerRuntime()
     }
   })
 
@@ -188,7 +199,7 @@ export function createMainWindow(): BrowserWindow {
 
   const rendererUrl = process.env['ELECTRON_RENDERER_URL']
   const rendererFile = path.join(__dirname, '../renderer/index.html')
-  const devServerUrl = !app.isPackaged && rendererUrl ? rendererUrl : null
+  const devServerUrl = isDevServerRuntime() && rendererUrl ? rendererUrl : null
   // 只信任当前主窗口 mainFrame，URL 走精确 allowlist（dev server 或打包后的 index.html）
   setTrustedRenderer({
     webContentsId: window.webContents.id,

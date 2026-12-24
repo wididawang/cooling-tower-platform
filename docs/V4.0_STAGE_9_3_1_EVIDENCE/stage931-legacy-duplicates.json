@@ -1,0 +1,119 @@
+{
+  "rows": 20578,
+  "uniqueContents": 4451,
+  "duplicateContentGroups": 2455,
+  "extraDuplicateFiles": 16127,
+  "extraDuplicateBytes": 4112825738,
+  "largestGroups": [
+    {
+      "count": 96,
+      "sizeEach": 95744,
+      "examples": [
+        "100T/09_装配体/_引用/100T/100T横流塔三维图/Templates/Metric/Mold Design (mm).iam",
+        "100T/09_装配体/_引用/100T/100T横流塔三维图/Templates/Mold Design/Mold Design.iam",
+        "100T/零件总览/Mold Design (mm).iam",
+        "100T/零件总览/Mold Design.iam",
+        "150T/09_装配体/_引用/150T/150THL/Templates/Metric/Mold Design (mm).iam"
+      ]
+    },
+    {
+      "count": 96,
+      "sizeEach": 90624,
+      "examples": [
+        "100T/09_装配体/_引用/100T/100T横流塔三维图/Templates/Metric/Sheet Metal (mm).ipt",
+        "100T/09_装配体/_引用/100T/100T横流塔三维图/Templates/Sheet Metal.ipt",
+        "100T/零件总览/Sheet Metal (mm).ipt",
+        "100T/零件总览/Sheet Metal.ipt",
+        "150T/09_装配体/_引用/150T/150THL/Templates/Metric/Sheet Metal (mm).ipt"
+      ]
+    },
+    {
+      "count": 96,
+      "sizeEach": 81920,
+      "examples": [
+        "100T/09_装配体/_引用/100T/100T横流塔三维图/Templates/Metric/Standard (mm).iam",
+        "100T/09_装配体/_引用/100T/100T横流塔三维图/Templates/Standard.iam",
+        "100T/零件总览/Standard (mm).iam",
+        "100T/零件总览/Standard.iam",
+        "150T/09_装配体/_引用/150T/150THL/Templates/Metric/Standard (mm).iam"
+      ]
+    },
+    {
+      "count": 96,
+      "sizeEach": 47104,
+      "examples": [
+        "100T/09_装配体/_引用/100T/100T横流塔三维图/Templates/Metric/Standard (mm).ipn",
+        "100T/09_装配体/_引用/100T/100T横流塔三维图/Templates/Standard.ipn",
+        "100T/零件总览/Standard (mm).ipn",
+        "100T/零件总览/Standard.ipn",
+        "150T/09_装配体/_引用/150T/150THL/Templates/Metric/Standard (mm).ipn"
+      ]
+    },
+    {
+      "count": 96,
+      "sizeEach": 82944,
+      "examples": [
+        "100T/09_装配体/_引用/100T/100T横流塔三维图/Templates/Metric/Standard (mm).ipt",
+        "100T/09_装配体/_引用/100T/100T横流塔三维图/Templates/Standard.ipt",
+        "100T/零件总览/Standard (mm).ipt",
+        "100T/零件总览/Standard.ipt",
+        "150T/09_装配体/_引用/150T/150THL/Templates/Metric/Standard (mm).ipt"
+      ]
+    },
+    {
+      "count": 96,
+      "sizeEach": 107520,
+      "examples": [
+        "100T/09_装配体/_引用/100T/100T横流塔三维图/Templates/Metric/Weldment (GB).iam",
+        "100T/09_装配体/_引用/100T/100T横流塔三维图/Templates/Weldment.iam",
+        "100T/零件总览/Weldment (GB).iam",
+        "100T/零件总览/Weldment.iam",
+        "150T/09_装配体/_引用/150T/150THL/Templates/Metric/Weldment (GB).iam"
+      ]
+    },
+    {
+      "count": 83,
+      "sizeEach": 2822,
+      "examples": [
+        "100T/09_装配体/_引用/100T/100T横流塔三维图/Design Data/GOST/Technical Requirements.Base/Assembly drawings.tr",
+        "100T/09_装配体/_引用/100T/100T横流塔三维图/Design Data/GOST/Technical Requirements/zh-CN/Assembly drawings.tr",
+        "100T/零件总览/Assembly drawings.tr",
+        "150T/09_装配体/_引用/150T/150THL/Design Data/GOST/Technical Requirements.Base/Assembly drawings.tr",
+        "150T/09_装配体/_引用/150T/150THL/Design Data/GOST/Technical Requirements/zh-CN/Assembly drawings.tr"
+      ]
+    },
+    {
+      "count": 83,
+      "sizeEach": 1576,
+      "examples": [
+        "100T/09_装配体/_引用/100T/100T横流塔三维图/Design Data/GOST/Technical Requirements.Base/Cold punching parts.tr",
+        "100T/09_装配体/_引用/100T/100T横流塔三维图/Design Data/GOST/Technical Requirements/zh-CN/Cold punching parts.tr",
+        "100T/零件总览/Cold punching parts.tr",
+        "150T/09_装配体/_引用/150T/150THL/Design Data/GOST/Technical Requirements.Base/Cold punching parts.tr",
+        "150T/09_装配体/_引用/150T/150THL/Design Data/GOST/Technical Requirements/zh-CN/Cold punching parts.tr"
+      ]
+    },
+    {
+      "count": 83,
+      "sizeEach": 2186,
+      "examples": [
+        "100T/09_装配体/_引用/100T/100T横流塔三维图/Design Data/GOST/Technical Requirements.Base/Electrical cases.tr",
+        "100T/09_装配体/_引用/100T/100T横流塔三维图/Design Data/GOST/Technical Requirements/zh-CN/Electrical cases.tr",
+        "100T/零件总览/Electrical cases.tr",
+        "150T/09_装配体/_引用/150T/150THL/Design Data/GOST/Technical Requirements.Base/Electrical cases.tr",
+        "150T/09_装配体/_引用/150T/150THL/Design Data/GOST/Technical Requirements/zh-CN/Electrical cases.tr"
+      ]
+    },
+    {
+      "count": 83,
+      "sizeEach": 1558,
+      "examples": [
+        "100T/09_装配体/_引用/100T/100T横流塔三维图/Design Data/GOST/Technical Requirements.Base/Forged parts.tr",
+        "100T/09_装配体/_引用/100T/100T横流塔三维图/Design Data/GOST/Technical Requirements/zh-CN/Forged parts.tr",
+        "100T/零件总览/Forged parts.tr",
+        "150T/09_装配体/_引用/150T/150THL/Design Data/GOST/Technical Requirements.Base/Forged parts.tr",
+        "150T/09_装配体/_引用/150T/150THL/Design Data/GOST/Technical Requirements/zh-CN/Forged parts.tr"
+      ]
+    }
+  ]
+}

@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { currentPageTarget, reportIssue } from './issueStore'
 import type { IssueTarget } from './issueStore'
 
-type ToastType = 'success' | 'error'
+type ToastType = 'success' | 'error' | 'warning'
 
 interface ToastItem {
   id: number
@@ -22,7 +22,7 @@ const MAX_TOASTS = 5
 export const useToastStore = create<ToastState>()((set, get) => ({
   items: [],
   push: (type, text) => {
-    const ttl = type === 'error' ? 5000 : 3000
+    const ttl = type === 'error' ? 5000 : type === 'warning' ? 6000 : 3000
     // 同一句话连着来（比如连点两下按钮），不叠一摞，只把原来那条的计时续上
     const same = get().items.find((item) => item.type === type && item.text === text)
     if (same) {
@@ -45,6 +45,11 @@ export const useToastStore = create<ToastState>()((set, get) => ({
 
 export function toastSuccess(text: string): void {
   useToastStore.getState().push('success', text)
+}
+
+/** 非阻断提醒：业务结果不受影响，只是提醒另一件事（例如审计记录已排队补写） */
+export function toastWarning(text: string): void {
+  useToastStore.getState().push('warning', text)
 }
 
 /**

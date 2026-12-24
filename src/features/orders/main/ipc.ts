@@ -1,21 +1,23 @@
 import { BrowserWindow, dialog, shell } from 'electron'
-import path from 'path'
 import { z } from 'zod'
 import { CHANNELS } from '@shared/channels'
 import { handle } from '@main/ipc/registerIpc'
 import { validateTowerQty } from '@features/selector/domain/calculation'
-import { getSettings } from '@features/settings/main/settingsService'
-import type { OrderDetail, OrderSummary } from '@features/orders/types'
+import { getLibraryStorageDir } from '@main/utils/paths'
+import type { OrderDetail, OrderLibraryContext, OrderSummary } from '@features/orders/types'
 import {
   cancelOrder,
   confirmOrder,
   createOrder,
   duplicateOrder,
   getOrderDetail,
+  getOrderLibraryContext,
   listOrders,
   updateDraftOrder
 } from '@features/orders/main/orderService'
 import { defaultOrderExcelName, exportCustomerOrderExcel } from '@features/orders/main/orderExport'
+import { smokeExportPath } from '@main/utils/smokeExport'
+import { withAuditAsync, withAuditSync } from '@main/utils/auditLog'
 
 const idSchema = z.string().trim().min(1, '缺少订单 ID').max(80)
 const manualRowSchema = z.object({
@@ -48,15 +50,28 @@ export function registerOrdersIpc(): void {
       adjustments: adjustmentsSchema.optional(),
       confirm: z.boolean().optional()
     }),
-    (input): OrderDetail =>
-      createOrder({
-        customerName: input.customerName,
-        note: input.note,
-        configurationId: input.configurationId,
-        towerQty: input.towerQty,
-        adjustments: input.adjustments,
-        confirm: input.confirm
-      })
+    (input): Promise<OrderDetail> =>
+      withAuditAsync(
+        {
+          operation: 'order.create',
+          objectType: 'customer_order',
+          businessId: input.configurationId,
+          detail: { customerName: input.customerName, towerQty: input.towerQty, confirm: input.confirm === true }
+        },
+        () =>
+          createOrder(
+            {
+              customerName: input.customerName,
+              note: input.note,
+              configurationId: input.configurationId,
+              towerQty: input.towerQty,
+              adjustments: input.adjustments,
+              confirm: input.confirm
+            },
+            { libraryRootDir: getLibraryStorageDir() }
+          ),
+        (detail) => ({ objectId: detail.order.id, detail: { status: detail.order.status, libraryRefCount: detail.libraryRefs.length } })
+      )
   )
 
   handle(
@@ -76,23 +91,52 @@ export function registerOrdersIpc(): void {
   handle(CHANNELS.orders.detail, idSchema, (orderId): OrderDetail => getOrderDetail(orderId))
 
   handle(
-    CHANNELS.orders.updateDraft,
-    z.object({ orderId: idSchema, adjustments: adjustmentsSchema }),
-    (input): OrderDetail => updateDraftOrder(input)
+    CHANNELS.orders.libraryContext,
+    idSchema,
+    (orderId): Promise<OrderLibraryContext> => getOrderLibraryContext(orderId, getLibraryStorageDir())
   )
 
-  handle(CHANNELS.orders.confirm, idSchema, (orderId): OrderDetail => confirmOrder(orderId))
+  handle(
+    CHANNELS.orders.updateDraft,
+    z.object({ orderId: idSchema, adjustments: adjustmentsSchema }),
+    (input): OrderDetail =>
+      withAuditSync(
+        { operation: 'order.update-draft', objectType: 'customer_order', objectId: input.orderId },
+        () => updateDraftOrder(input)
+      )
+  )
 
-  handle(CHANNELS.orders.cancel, idSchema, (orderId): OrderDetail => cancelOrder(orderId))
+  handle(CHANNELS.orders.confirm, idSchema, (orderId): OrderDetail =>
+    withAuditSync({ operation: 'order.confirm', objectType: 'customer_order', objectId: orderId }, () => confirmOrder(orderId))
+  )
 
-  handle(CHANNELS.orders.duplicate, idSchema, (orderId): OrderDetail => duplicateOrder(orderId))
+  handle(CHANNELS.orders.cancel, idSchema, (orderId): OrderDetail =>
+    withAuditSync({ operation: 'order.cancel', objectType: 'customer_order', objectId: orderId }, () => cancelOrder(orderId))
+  )
+
+  handle(
+    CHANNELS.orders.duplicate,
+    idSchema,
+    (orderId): Promise<OrderDetail> =>
+      withAuditAsync(
+        { operation: 'order.duplicate', objectType: 'customer_order', objectId: orderId },
+        () => duplicateOrder(orderId, { libraryRootDir: getLibraryStorageDir() }),
+        (detail) => ({ detail: { newOrderId: detail.order.id } })
+      )
+  )
 
   handle(CHANNELS.orders.exportExcel, idSchema, async (orderId): Promise<string | null> => {
     const detail = getOrderDetail(orderId)
     const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const defaultPath = defaultOrderExcelName(detail)
+    // 冒烟构建可用 KELDE_SMOKE_EXPORT_DIR 跳过原生保存框；正式构建恒为 null
+    const smokeTarget = smokeExportPath(defaultPath)
+    if (smokeTarget) {
+      return exportCustomerOrderExcel(orderId, smokeTarget)
+    }
     const options = {
       title: '导出客户订单 Excel',
-      defaultPath: path.join(getSettings().purchaseExportDir, defaultOrderExcelName(detail)),
+      defaultPath,
       filters: [{ name: 'Excel', extensions: ['xlsx'] }]
     }
     const picked = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options)

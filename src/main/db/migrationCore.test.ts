@@ -220,6 +220,29 @@ describe('V1.16 O1 迁移整批原子化与前置校验', () => {
     }
   })
 
+  it('提交前完整性检查失败时整批回滚，旧结构与 migration 版本保持不变', async () => {
+    const failingDb = {
+      exec: (sql: string) => db.exec(sql),
+      prepare: (sql: string) => db.prepare(sql),
+      transaction: <T,>(fn: () => T) => db.transaction(fn),
+      pragma: (text: string) =>
+        text === 'integrity_check' ? [{ integrity_check: 'corrupted' }] : db.pragma(text)
+    }
+    await expect(
+      runMigrationsWithOptions({
+        db: failingDb,
+        files: [V1, V2],
+        backupDir: path.join(dir, 'backups-integrity-fail'),
+        backup: fakeBackup
+      })
+    ).rejects.toThrow(/迁移后完整性检查未通过/)
+    const versions = (db.prepare('SELECT version FROM schema_migrations ORDER BY version').all() as unknown as { version: number }[]).map(
+      (row) => Number(row.version)
+    )
+    expect(versions).toEqual([1])
+    expect(tableColumns('demo_items')).toEqual(['id', 'name'])
+  })
+
   it('含 BEGIN 的失败夹具报错可定位到文件名且整批回滚', async () => {
     const v3: MigrationFile = {
       version: 3,

@@ -1,0 +1,231 @@
+{
+  "before": {
+    "time": "2026-12-24 09:27:03",
+    "prod_db": {
+      "size": 48017408,
+      "mtime": "2026-12-24 08:36:56",
+      "mtime_epoch": 1798072616,
+      "sha256": "e0b0a69a63a1b7ab9318d777611cf8ed10f3b0b5efaf9c11e131288613646533"
+    },
+    "prod_db_wal": {
+      "size": 0,
+      "mtime": "2026-12-24 08:56:16",
+      "mtime_epoch": 1798073776
+    },
+    "prod_db_shm": {
+      "size": 32768,
+      "mtime": "2026-12-24 09:14:11",
+      "mtime_epoch": 1798074851
+    },
+    "prod_log_latest": {
+      "size": 929,
+      "mtime": "2026-12-24 08:36:56",
+      "mtime_epoch": 1798072616
+    },
+    "prod_close_trace": {
+      "size": 22372,
+      "mtime": "2026-12-24 08:36:56",
+      "mtime_epoch": 1798072616
+    },
+    "bootstrap": {
+      "size": 592,
+      "mtime": "2026-12-23 21:20:05",
+      "mtime_epoch": 1798032005,
+      "sha256": "c937c214d8b86f177d556761787baef21a5b29a5d9322e1e44e7d1fed68b9c1d"
+    },
+    "prod_backup_files": [
+      [
+        "app-20261223-091952.db",
+        {
+          "size": 48017408,
+          "mtime": "2026-12-23 09:19:53",
+          "mtime_epoch": 1797988793
+        }
+      ],
+      [
+        "app-20261224-083148.db",
+        {
+          "size": 48017408,
+          "mtime": "2026-12-24 08:31:49",
+          "mtime_epoch": 1798072309
+        }
+      ],
+      [
+        "files-20261223-091952",
+        {
+          "size": 0,
+          "mtime": "2026-12-23 09:19:55",
+          "mtime_epoch": 1797988795
+        }
+      ],
+      [
+        "files-20261224-083148",
+        {
+          "size": 0,
+          "mtime": "2026-12-24 08:31:50",
+          "mtime_epoch": 1798072310
+        }
+      ],
+      [
+        "pre-migrate-v35-20261223-103853.db",
+        {
+          "size": 48017408,
+          "mtime": "2026-12-23 10:38:53",
+          "mtime_epoch": 1797993533
+        }
+      ],
+      [
+        "pre-migrate-v35-20261223-103853.db.tmp-shm",
+        {
+          "size": 32768,
+          "mtime": "2026-12-23 10:38:54",
+          "mtime_epoch": 1797993534
+        }
+      ],
+      [
+        "pre-migrate-v35-20261223-103853.db.tmp-wal",
+        {
+          "size": 0,
+          "mtime": "2026-12-23 10:38:54",
+          "mtime_epoch": 1797993534
+        }
+      ],
+      [
+        "pre-migrate-v39-20261223-114813.db",
+        {
+          "size": 48017408,
+          "mtime": "2026-12-23 11:48:15",
+          "mtime_epoch": 1797997695
+        }
+      ],
+      [
+        "pre-migrate-v39-20261223-114813.db.tmp-shm",
+        {
+          "size": 32768,
+          "mtime": "2026-12-23 11:48:18",
+          "mtime_epoch": 1797997698
+        }
+      ],
+      [
+        "pre-migrate-v39-20261223-114813.db.tmp-wal",
+        {
+          "size": 0,
+          "mtime": "2026-12-23 11:48:18",
+          "mtime_epoch": 1797997698
+        }
+      ],
+      [
+        "pre-migrate-v40-20261223-115835.db",
+        {
+          "size": 48017408,
+          "mtime": "2026-12-23 11:58:41",
+          "mtime_epoch": 1797998321
+        }
+      ],
+      [
+        "pre-migrate-v40-20261223-115835.db.tmp-shm",
+        {
+          "size": 32768,
+          "mtime": "2026-12-23 11:58:43",
+          "mtime_epoch": 1797998323
+        }
+      ],
+      [
+        "pre-migrate-v40-20261223-115835.db.tmp-wal",
+        {
+          "size": 0,
+          "mtime": "2026-12-23 11:58:43",
+          "mtime_epoch": 1797998323
+        }
+      ]
+    ]
+  },
+  "after": {
+    "time": "2026-12-24 09:27:03",
+    "prod_db": {
+      "size": 48017408,
+      "mtime": "2026-12-24 08:36:56",
+      "mtime_epoch": 1798072616,
+      "sha256": "e0b0a69a63a1b7ab9318d777611cf8ed10f3b0b5efaf9c11e131288613646533"
+    },
+    "prod_db_wal": {
+      "size": 0,
+      "mtime": "2026-12-24 08:56:16",
+      "mtime_epoch": 1798073776
+    },
+    "prod_db_shm": {
+      "size": 32768,
+      "mtime": "2026-12-24 09:27:03",
+      "mtime_epoch": 1798075623
+    },
+    "prod_log_latest": {
+      "size": 929,
+      "mtime": "2026-12-24 08:36:56",
+      "mtime_epoch": 1798072616
+    },
+    "prod_close_trace": {
+      "size": 22372,
+      "mtime": "2026-12-24 08:36:56",
+      "mtime_epoch": 1798072616
+    },
+    "bootstrap": {
+      "size": 592,
+      "mtime": "2026-12-23 21:20:05",
+      "mtime_epoch": 1798032005,
+      "sha256": "c937c214d8b86f177d556761787baef21a5b29a5d9322e1e44e7d1fed68b9c1d"
+    }
+  },
+  "backup": {
+    "seconds": 0.205,
+    "snapshot_path": "D:\\_ai_temp\\kelde-930\\baseline\\prod-online-v41.db",
+    "size": 48017408,
+    "mtime": "2026-12-24 09:27:03",
+    "mtime_epoch": 1798075623,
+    "sha256": "89db7e730d8e68e8fb550b20e9e7c4565b997850e5a869f906912499154cd440"
+  },
+  "snapshot_check": {
+    "integrity_check": [
+      "ok"
+    ],
+    "fk_violations": 0,
+    "schema_max": 41,
+    "migration_rows": 41,
+    "table_count": 88,
+    "index_count_non_auto": 138,
+    "key_counts": {
+      "settings": 9,
+      "tower_configurations": 18,
+      "customer_orders": 0,
+      "library_files": 30020,
+      "library_dirs": 2647,
+      "library_scan_generations": 1
+    }
+  },
+  "migrate_env_db": {
+    "path": "D:\\_ai_temp\\kelde-930\\envs\\migrate\\database\\app.db",
+    "size": 48017408,
+    "mtime": "2026-12-24 09:27:03",
+    "mtime_epoch": 1798075623,
+    "sha256": "89db7e730d8e68e8fb550b20e9e7c4565b997850e5a869f906912499154cd440"
+  },
+  "isolation_check": {
+    "root": "D:\\_ai_temp\\kelde-930",
+    "bootstrap": "D:\\_ai_temp\\kelde-930\\envs\\migrate\\bootstrap\\bootstrap-storage.json",
+    "bootstrap_paths": {
+      "dbPath": "D:\\_ai_temp\\kelde-930\\envs\\migrate\\database\\app.db",
+      "dataDir": "D:\\_ai_temp\\kelde-930\\envs\\migrate\\data",
+      "backupDir": "D:\\_ai_temp\\kelde-930\\envs\\migrate\\backup",
+      "tempDir": "D:\\_ai_temp\\kelde-930\\envs\\migrate\\temp",
+      "defaultRootDir": "D:\\_ai_temp\\kelde-930\\envs\\migrate\\defaults\\冷却塔资料",
+      "defaultLibraryRoot": "D:\\_ai_temp\\kelde-930\\envs\\migrate\\defaults\\资料库",
+      "defaultPurchaseDir": "D:\\_ai_temp\\kelde-930\\envs\\migrate\\defaults\\采购清单库",
+      "defaultInventoryDir": "D:\\_ai_temp\\kelde-930\\envs\\migrate\\defaults\\库存材料库",
+      "defaultCadDir": "D:\\_ai_temp\\kelde-930\\envs\\migrate\\defaults\\CAD图纸库",
+      "createdAt": "2026-12-24T01:30:00.000Z"
+    },
+    "all_bootstrap_paths_under_root": false,
+    "all_bootstrap_paths_not_G": true,
+    "migrate_db_under_root": true,
+    "migrate_db_equals_snapshot": true
+  }
+}

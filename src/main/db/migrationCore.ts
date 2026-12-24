@@ -16,6 +16,7 @@ export interface MigrationDb {
     run(...params: unknown[]): unknown
   }
   transaction<T>(fn: () => T): () => T
+  pragma?(text: string, options?: { simple?: boolean }): unknown
 }
 
 export interface MigrationFile {
@@ -144,8 +145,17 @@ export function ensureSchemaMigrationsTable(db: MigrationDb): void {
   db.exec(SCHEMA_MIGRATIONS_SQL)
 }
 
+function isIntegrityOk(result: unknown): boolean {
+  if (Array.isArray(result)) {
+    if (result.length !== 1) return false
+    const first = result[0] as Record<string, unknown> | undefined
+    return first !== undefined && Object.values(first)[0] === 'ok'
+  }
+  return result === 'ok'
+}
+
 /**
- * 在单个事务里执行整批待执行迁移；任一 SQL 或版本记录写入失败则整批回滚。
+ * 在单个事务里执行整批待执行迁移；任一 SQL、版本记录写入或提交前完整性检查失败则整批回滚。
  * 成功返回已提交的文件名；成功日志由调用方在事务提交后再写。
  */
 export function applyMigrationBatch(db: MigrationDb, files: MigrationFile[]): string[] {
@@ -165,6 +175,17 @@ export function applyMigrationBatch(db: MigrationDb, files: MigrationFile[]): st
         throw new AppError(`迁移文件 ${file.name} 执行失败，整批迁移已回滚：${reason}`)
       }
       executed.push(file.name)
+    }
+    try {
+      if (typeof db.pragma === 'function') {
+        const integrity = db.pragma('integrity_check')
+        if (!isIntegrityOk(integrity)) {
+          throw new Error(`integrity_check 返回异常：${String(integrity)}`)
+        }
+      }
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      throw new AppError(`迁移后完整性检查未通过，整批迁移已回滚：${reason}`)
     }
     return executed
   })

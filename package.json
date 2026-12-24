@@ -1,14 +1,15 @@
 {
   "name": "cooling-platform",
   "version": "4.0.0",
-  "description": "科尔德冷却设备技术平台",
+  "description": "LCTERA 冷却塔智能选型与采购方案平台",
   "main": "./out/main/index.js",
-  "author": "kelde",
+  "author": "LCTERA",
   "private": true,
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build && node scripts/build-vendor.mjs",
-    "build:win": "electron-vite build && node scripts/build-vendor.mjs && electron-builder --win nsis",
+    "build:win": "electron-vite build && node scripts/build-vendor.mjs && electron-builder --win nsis && node scripts/prune-installers.mjs",
+    "prune:installers": "node scripts/prune-installers.mjs",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "lint": "eslint .",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"*.{ts,mjs,json}\"",
@@ -17,11 +18,9 @@
     "test:watch": "vitest",
     "rebuild": "node -e \"require('electron'); require('better-sqlite3')(':memory:').close(); console.log('Electron runtime and better-sqlite3 N-API prebuilt ready')\"",
     "check": "npm run typecheck && npm run lint && npm run test && electron-vite build && node scripts/build-vendor.mjs",
-    "smoke": "node scripts/smoke-electron.mjs --build",
     "verify:build": "node scripts/verify-build-isolation.mjs",
     "check:recovery": "vitest run src/features/settings/main/recoveryFault.test.ts src/features/settings/main/backupRestore.test.ts src/features/settings/main/restoreCommit.test.ts src/main/storage/storageProfile.test.ts src/main/storage/storageMigration.test.ts",
-    "perf:benchmark": "node scripts/perf-benchmark.mjs",
-    "check:all": "npm run check && npm run check:recovery && npm run smoke && npm run verify:build"
+    "check:all": "npm run check && npm run check:recovery && npm run verify:build"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",

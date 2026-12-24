@@ -2,10 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Copy, Printer } from 'lucide-react'
 import type {
+  ConfigurationLibraryFile,
   EngineeringModel,
+  LibraryFileUsageRef,
   ManualMaterialInput,
   OrderDetail,
   OrderFileCheck,
+  OrderLibraryContext,
   OrderListQuery,
   OrderStatus,
   OrderSummary,
@@ -14,6 +17,7 @@ import type {
   SchemeEngineeringFile
 } from '@shared/types'
 import { applyAdjustments } from '@features/selector/domain/calculation'
+import { ParseStatusBadge } from '@features/library/ui/FileListPanel'
 import {
   DataTable,
   EmptyState,
@@ -104,11 +108,9 @@ function PathCell({ text }: { text: string }): JSX.Element {
 }
 
 function OrderFileTable({
-  files,
-  onOpen
+  files
 }: {
   files: OrderFileCheck[]
-  onOpen: (file: OrderFileCheck) => void
 }): JSX.Element {
   const columns: DataTableColumn<OrderFileCheck>[] = [
     {
@@ -119,7 +121,7 @@ function OrderFileTable({
     },
     {
       key: 'originalPath',
-      title: '原始路径（保存时快照）',
+      title: '原始路径（历史快照，仅归档）',
       render: (file) => <PathCell text={file.originalFilePath ?? file.originalDirectory ?? ''} />
     },
     { key: 'revision', title: '版本', width: 64, render: (file) => <span className="text-secondary">{file.revision ?? '—'}</span> },
@@ -135,25 +137,15 @@ function OrderFileTable({
         )
     },
     {
-      key: 'now',
+      key: 'archived',
       title: '当前',
-      width: 104,
-      render: (file) => {
-        const lost = file.fileExistsAtOrderTime && !file.existsNow
-        if (file.existsNow) {
-          return (
-            <button type="button" className="v4-link" onClick={() => onOpen(file)}>
-              仍在 / 打开
-            </button>
-          )
-        }
-        return <StatusBadge tone="danger">{lost ? '已丢失' : '当前找不到'}</StatusBadge>
-      }
+      width: 140,
+      render: () => <StatusBadge tone="neutral">仅归档，不再访问</StatusBadge>
     }
   ]
   return (
     <div className="overflow-hidden rounded-[10px] border border-line">
-      <DataTable columns={columns} rows={files} rowKey={(file) => file.id} density="compact" ariaLabel="工程文件快照" />
+      <DataTable columns={columns} rows={files} rowKey={(file) => file.id} density="compact" ariaLabel="历史工程文件归档快照" />
     </div>
   )
 }
@@ -176,6 +168,9 @@ export default function OrdersPage(): JSX.Element {
 
   const [detail, setDetail] = useState<OrderDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
+  const [libraryLive, setLibraryLive] = useState<OrderLibraryContext | null>(null)
+  const [libraryLiveLoading, setLibraryLiveLoading] = useState(false)
+  const [libraryLiveError, setLibraryLiveError] = useState<string | null>(null)
   const [acting, setActing] = useState<string | null>(null)
 
   // 草稿编辑
@@ -222,14 +217,24 @@ export default function OrdersPage(): JSX.Element {
 
   const loadDetail = useCallback(async (orderId: string): Promise<void> => {
     setDetailLoading(true)
-    const res = await window.api.orders.detail(orderId)
+    setLibraryLiveLoading(true)
+    setLibraryLiveError(null)
+    const [res, liveRes] = await Promise.all([window.api.orders.detail(orderId), window.api.orders.libraryContext(orderId)])
     setDetailLoading(false)
+    setLibraryLiveLoading(false)
     if (!res.ok) {
       toastError(res.error)
       setDetail(null)
+      setLibraryLive(null)
       return
     }
     setDetail(res.data)
+    if (liveRes.ok) {
+      setLibraryLive(liveRes.data)
+    } else {
+      setLibraryLive(null)
+      setLibraryLiveError(liveRes.error)
+    }
   }, [])
 
   useEffect(() => {
@@ -245,6 +250,8 @@ export default function OrdersPage(): JSX.Element {
     setEditMode(false)
     setEditingRowId(null)
     setManualForm(EMPTY_MANUAL)
+    setLibraryLive(null)
+    setLibraryLiveError(null)
     if (!selectedId) {
       setDetail(null)
       return
@@ -456,14 +463,8 @@ export default function OrdersPage(): JSX.Element {
     window.print()
   }
 
-  const openSnapshotFile = (file: OrderFileCheck): void => {
-    const target = file.originalFilePath
-      ? window.api.engineering.openFile(file.originalFilePath)
-      : file.originalDirectory
-        ? window.api.engineering.openFolder(file.originalDirectory)
-        : null
-    if (!target) return
-    void target.then((res) => {
+  const openManagedLibraryFile = (fileId: string): void => {
+    void window.api.library.openWithSystem(fileId).then((res) => {
       if (!res.ok) toastError(res.error)
     })
   }
@@ -583,6 +584,113 @@ export default function OrdersPage(): JSX.Element {
     const inventorFiles = detail ? detail.files.filter((file) => file.fileType.startsWith('inventor_')) : []
     const cadEntries = detail ? detail.engineering.entries.filter((entry) => entry.fileRole.startsWith('cad')) : []
     const inventorEntries = detail ? detail.engineering.entries.filter((entry) => !entry.fileRole.startsWith('cad')) : []
+
+    const libraryRefColumns: DataTableColumn<LibraryFileUsageRef>[] = [
+      {
+        key: 'fileName',
+        title: '文件名称（保存时引用）',
+        className: 'min-w-[160px]',
+        render: (ref) => (
+          <div className="min-w-0">
+            <div className="max-w-[200px] truncate font-medium text-primary" title={ref.fileName}>
+              {ref.fileName}
+            </div>
+            <div className="mt-0.5 max-w-[200px] truncate text-[11px] text-tertiary" title={ref.folderPath ?? ''}>
+              {ref.folderPath || '—'}
+            </div>
+          </div>
+        )
+      },
+      {
+        key: 'version',
+        title: '版本',
+        width: 68,
+        render: (ref) => <span className="text-secondary">V{ref.versionNumber}</span>
+      },
+      {
+        key: 'checksum',
+        title: 'SHA-256（快照）',
+        width: 150,
+        render: (ref) => (
+          <span className="font-mono text-[11px] text-secondary" title={ref.checksum}>
+            {ref.checksum.slice(0, 14)}…
+          </span>
+        )
+      },
+      {
+        key: 'parseStatus',
+        title: '当时解析状态',
+        width: 100,
+        render: (ref) => <ParseStatusBadge status={ref.parseStatus} />
+      },
+      {
+        key: 'contentUsed',
+        title: '正文使用',
+        width: 96,
+        render: (ref) =>
+          ref.contentUsed ? <StatusBadge tone="success">已使用文本</StatusBadge> : <StatusBadge tone="neutral">仅元数据</StatusBadge>
+      },
+      {
+        key: 'usedAt',
+        title: '使用时间',
+        width: 130,
+        render: (ref) => <span className="text-[11.5px] text-secondary">{shortTime(ref.usedAt)}</span>
+      }
+    ]
+
+    const liveLibraryColumns: DataTableColumn<ConfigurationLibraryFile>[] = [
+      {
+        key: 'name',
+        title: '文件名称',
+        className: 'min-w-[170px]',
+        render: (file) => (
+          <div className="min-w-0">
+            <div className="max-w-[220px] truncate font-medium text-primary" title={file.name}>
+              {file.name}
+            </div>
+            <div className="mt-0.5 text-[11px] text-tertiary">
+              {file.extension ? file.extension.toUpperCase() : '—'} · {Math.max(1, Math.round(file.fileSize / 1024))} KB · V
+              {file.versionNumber}
+            </div>
+          </div>
+        )
+      },
+      {
+        key: 'folder',
+        title: '所在文件夹',
+        className: 'min-w-[150px]',
+        render: (file) => (
+          <span className="block max-w-[220px] truncate text-[12px] text-secondary" title={file.folderPath}>
+            {file.folderPath}
+          </span>
+        )
+      },
+      {
+        key: 'parse',
+        title: '解析状态',
+        width: 96,
+        render: (file) => <ParseStatusBadge status={file.parseStatus} />
+      },
+      {
+        key: 'actions',
+        title: '操作',
+        width: 140,
+        render: (file) => (
+          <span className="inline-flex items-center gap-2.5">
+            <button type="button" className="v4-link" onClick={() => openManagedLibraryFile(file.fileId)}>
+              打开
+            </button>
+            <button
+              type="button"
+              className="v4-link"
+              onClick={() => navigate(`/library?folder=${encodeURIComponent(file.folderId)}`)}
+            >
+              资料库查看
+            </button>
+          </span>
+        )
+      }
+    ]
 
     const entryList = (entries: SchemeEngineeringFile[]): JSX.Element | null => {
       if (entries.length === 0) return null
@@ -743,7 +851,7 @@ export default function OrdersPage(): JSX.Element {
                       {errorIssues.map((issue, index) => (
                         <li key={`e-${issue.code}-${index}`}>
                           · {issue.message}
-                          {issue.source === 'file' ? '（工程文件）' : ''}
+                          {issue.source === 'file' ? '（工程文件）' : issue.source === 'library' ? '（关联资料）' : ''}
                         </li>
                       ))}
                     </ul>
@@ -756,7 +864,7 @@ export default function OrdersPage(): JSX.Element {
                       {warnIssues.map((issue, index) => (
                         <li key={`w-${issue.code}-${index}`}>
                           · {issue.message}
-                          {issue.source === 'file' ? '（工程文件）' : ''}
+                          {issue.source === 'file' ? '（工程文件）' : issue.source === 'library' ? '（关联资料）' : ''}
                         </li>
                       ))}
                     </ul>
@@ -920,7 +1028,7 @@ export default function OrdersPage(): JSX.Element {
                 <div className="text-[12.5px] text-secondary">{detail.engineering.note}</div>
               ) : (
                 <>
-                  {cadFiles.length > 0 ? <OrderFileTable files={cadFiles} onOpen={openSnapshotFile} /> : null}
+                  {cadFiles.length > 0 ? <OrderFileTable files={cadFiles} /> : null}
                   {entryList(cadEntries)}
                 </>
               )}
@@ -935,10 +1043,116 @@ export default function OrdersPage(): JSX.Element {
                 <div className="text-[12.5px] text-secondary">{detail.engineering.note}</div>
               ) : (
                 <>
-                  {inventorFiles.length > 0 ? <OrderFileTable files={inventorFiles} onOpen={openSnapshotFile} /> : null}
+                  {inventorFiles.length > 0 ? <OrderFileTable files={inventorFiles} /> : null}
                   {entryList(inventorEntries)}
                 </>
               )}
+            </InfoCard>
+
+            {/* 配置关联资料（快照 + 当前关联配置实时校验） */}
+            <InfoCard
+              title={
+                <>
+                  配置关联资料
+                  <StatusBadge tone={detail.libraryRefs.length > 0 ? 'success' : 'neutral'}>
+                    快照 {detail.libraryRefs.length} 份
+                  </StatusBadge>
+                </>
+              }
+              description="订单保存时冻结资料文件版本与 SHA-256 引用（不复制解析正文）；下方同时按订单当前关联配置实时校验资料范围，历史快照不随资料更新而改变。"
+              padding="none"
+            >
+              <div className="px-5 pb-5 pt-1">
+                <div className="text-[12.5px] font-medium text-primary">
+                  订单保存时使用的资料引用（{detail.libraryRefs.length} 份）
+                </div>
+                {detail.libraryRefs.length === 0 ? (
+                  <div className="mt-2 rounded-[10px] border border-dashed border-line px-4 py-3 text-[12px] text-tertiary">
+                    {detail.order.configurationId
+                      ? '该订单保存时配置没有可引用的关联资料，未记录资料引用快照。'
+                      : '该订单保存时没有关联配置，没有配置关联资料引用。'}
+                  </div>
+                ) : (
+                  <div className="mt-2 overflow-hidden rounded-[10px] border border-line">
+                    <DataTable
+                      columns={libraryRefColumns}
+                      rows={detail.libraryRefs}
+                      rowKey={(ref) => ref.id}
+                      density="compact"
+                      ariaLabel="订单资料引用快照"
+                    />
+                  </div>
+                )}
+
+                <div className="mt-5 border-t border-line pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[12.5px] font-medium text-primary">当前配置关联资料（实时校验）</div>
+                      <div className="mt-0.5 text-[11.5px] text-tertiary">
+                        读取路径：订单 → 当前关联配置 ID → 配置关联资料库文件夹 → 当前有效文件；只读，不修改历史快照。
+                      </div>
+                    </div>
+                    {libraryLive?.configurationId ? (
+                      <span className="text-[11px] text-tertiary" title={libraryLive.configurationId}>
+                        配置 ID：{libraryLive.configurationId.slice(0, 8)}…
+                      </span>
+                    ) : null}
+                  </div>
+                  {libraryLiveLoading ? (
+                    <div className="mt-2 text-[12px] text-tertiary">正在校验当前配置关联资料…</div>
+                  ) : libraryLiveError ? (
+                    <div className="v4-notice v4-notice-error mt-2 text-[12px]">
+                      读取当前配置关联资料失败：{libraryLiveError}
+                    </div>
+                  ) : !libraryLive ? (
+                    <div className="mt-2 text-[12px] text-tertiary">暂无当前配置关联资料信息。</div>
+                  ) : libraryLive.message ? (
+                    <div className="v4-notice v4-notice-warning mt-2 text-[12px]">{libraryLive.message}</div>
+                  ) : (
+                    <div className="mt-2">
+                      <div className="flex flex-wrap gap-1.5">
+                        {libraryLive.bindings.map((binding) => (
+                          <span
+                            key={binding.id}
+                            className="inline-flex max-w-full items-center gap-1 rounded-md border border-line bg-surface2/40 px-2 py-0.5 text-[11.5px] text-secondary"
+                            title={binding.folderPath}
+                          >
+                            <span className="max-w-[220px] truncate">{binding.folderPath}</span>
+                            <span className="text-tertiary">
+                              · {binding.folderDeleted ? '目录已删除' : `${binding.activeFileCount} 个资料`}
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                      {libraryLive.skippedFiles.length > 0 ? (
+                        <div className="v4-notice v4-notice-warning mt-2 text-[12px]">
+                          有 {libraryLive.skippedFiles.length} 个受管文件缺失或校验异常，未计入当前有效资料：
+                          {libraryLive.skippedFiles.slice(0, 3).map((item) => item.name).join('、')}
+                          {libraryLive.skippedFiles.length > 3 ? ' 等' : ''}
+                        </div>
+                      ) : null}
+                      {libraryLive.files.length === 0 ? (
+                        <div className="mt-2 rounded-[10px] border border-dashed border-line px-4 py-3 text-[12px] text-tertiary">
+                          {libraryLive.bindings.length === 0
+                            ? '该订单关联的配置尚未关联资料库文件夹。'
+                            : '该订单关联配置当前没有有效资料。'}
+                        </div>
+                      ) : (
+                        <div className="mt-2 overflow-hidden rounded-[10px] border border-line">
+                          <DataTable
+                            columns={liveLibraryColumns}
+                            rows={libraryLive.files}
+                            rowKey={(file) => file.fileId}
+                            density="compact"
+                            maxHeight={240}
+                            ariaLabel="订单当前配置关联资料"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
             </InfoCard>
 
             {/* 底部操作条 */}

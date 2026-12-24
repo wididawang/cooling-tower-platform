@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'fs'
+import { mkdtempSync, rmSync } from 'fs'
 import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -9,7 +9,6 @@ const holder = vi.hoisted(() => ({ db: null as unknown }))
 vi.mock('@main/db', () => ({ getDb: () => holder.db }))
 
 import * as engineeringRepo from '@features/engineering/main/engineeringRepo'
-import { saveFileBinding, scanFileSet } from '@features/engineering/main/fileSetRepo'
 import {
   cancelOrder,
   confirmOrder,
@@ -69,31 +68,10 @@ function seedConfig(): { configId: string; modelId: string } {
   return { configId: cfg.config.id, modelId: model.id }
 }
 
-function bindFiles(configId: string): { cadMain: string; cadDir: string; invDir: string } {
-  const root = path.join(dir, '工程资料')
-  const cadDir = path.join(root, 'CAD')
-  const invDir = path.join(root, 'Inventor')
-  mkdirSync(cadDir, { recursive: true })
-  mkdirSync(invDir, { recursive: true })
-  const cadMain = path.join(cadDir, '总图.dwg')
-  writeFileSync(cadMain, 'dwf')
-  writeFileSync(path.join(invDir, '总装.iam'), 'iam')
-  saveFileBinding({
-    configurationId: configId,
-    sourceRoot: root,
-    cadDirectory: cadDir,
-    cadMainFile: cadMain,
-    inventorDirectory: invDir,
-    inventorAssemblyFile: path.join(invDir, '总装.iam')
-  })
-  scanFileSet(configId)
-  return { cadMain, cadDir, invDir }
-}
-
 describe('P4 客户订单', () => {
-  it('保存草稿：冻结配置、规格、用料与计算快照；列表按客户/型号/日期/状态筛选；没有订单编号', () => {
+  it('保存草稿：冻结配置、规格、用料与计算快照；列表按客户/型号/日期/状态筛选；没有订单编号', async () => {
     const { configId } = seedConfig()
-    const created = createOrder({
+    const created = await createOrder({
       customerName: '无锡测试客户',
       note: '月底交付',
       configurationId: configId,
@@ -130,7 +108,7 @@ describe('P4 客户订单', () => {
     expect(listOrders({ to: '2000-01-01' })).toHaveLength(0)
   })
 
-  it('有错误级异常（单台用量为空）：允许存草稿，不允许确认；补齐用量后新建订单可确认', () => {
+  it('有错误级异常（单台用量为空）：允许存草稿，不允许确认；补齐用量后新建订单可确认', async () => {
     const model = engineeringRepo.createModel({ modelCode: 'KBL-200T' })
     const cfg = engineeringRepo.createConfig({
       towerModelId: model.id,
@@ -146,14 +124,14 @@ describe('P4 客户订单', () => {
       qtyPerTower: null
     })
     const material = cfgDetail.materials[0]!
-    const draft = createOrder({ customerName: '客户甲', configurationId: cfg.config.id, towerQty: 3 })
+    const draft = await createOrder({ customerName: '客户甲', configurationId: cfg.config.id, towerQty: 3 })
     expect(draft.order.status).toBe('draft')
     expect(draft.order.errorCount).toBeGreaterThan(0)
     expect(draft.issues.some((issue) => issue.code === 'QTY_MISSING' && issue.level === 'error')).toBe(true)
     expect(() => confirmOrder(draft.order.id)).toThrow(/错误级异常/)
-    expect(() =>
+    await expect(
       createOrder({ customerName: '客户甲', configurationId: cfg.config.id, towerQty: 3, confirm: true })
-    ).toThrow(/错误级异常/)
+    ).rejects.toThrow(/错误级异常/)
 
     // 补齐用量（自动生成新配置版本）后，旧草稿仍保留原错误，新订单可确认
     engineeringRepo.updateMaterial({
@@ -164,7 +142,7 @@ describe('P4 客户订单', () => {
       unit: '台',
       qtyPerTower: 6
     })
-    const ok = createOrder({
+    const ok = await createOrder({
       customerName: '客户甲',
       configurationId: cfg.config.id,
       towerQty: 3,
@@ -177,9 +155,9 @@ describe('P4 客户订单', () => {
     expect(getOrderDetail(draft.order.id).issues.some((issue) => issue.code === 'QTY_MISSING')).toBe(true)
   })
 
-  it('历史订单快照不变：之后改工程资料库不影响旧订单；复制为新订单按当前资料库重算，不覆盖旧单', () => {
+  it('历史订单快照不变：之后改工程资料库不影响旧订单；复制为新订单按当前资料库重算，不覆盖旧单', async () => {
     const { configId } = seedConfig()
-    const original = createOrder({
+    const original = await createOrder({
       customerName: '客户乙',
       note: '原单',
       configurationId: configId,
@@ -219,7 +197,7 @@ describe('P4 客户订单', () => {
     expect(old.order.status).toBe('confirmed')
 
     // 复制为新订单：按当前资料库重算（单台用量 10×2=20，加 2 条弯头），新建草稿，旧单不变
-    const copied = duplicateOrder(original.order.id)
+    const copied = await duplicateOrder(original.order.id)
     expect(copied.order.id).not.toBe(original.order.id)
     expect(copied.order.status).toBe('draft')
     expect(copied.calculation.final.rows).toHaveLength(3)
@@ -234,9 +212,9 @@ describe('P4 客户订单', () => {
     expect(getOrderDetail(original.order.id).calculation.final.rows).toHaveLength(2)
   })
 
-  it('草稿修改：改数量/删除/手动添加后确认；已确认或已取消只读；取消订单不可再确认', () => {
+  it('草稿修改：改数量/删除/手动添加后确认；已确认或已取消只读；取消订单不可再确认', async () => {
     const { configId } = seedConfig()
-    const draft = createOrder({ customerName: '客户丙', configurationId: configId, towerQty: 2 })
+    const draft = await createOrder({ customerName: '客户丙', configurationId: configId, towerQty: 2 })
     const rows = draft.calculation.base.rows
     const first = rows[0]!
     const second = rows[1]!
@@ -274,29 +252,42 @@ describe('P4 客户订单', () => {
     expect(getOrderDetail(draft.order.id).calculation.final.rows).toHaveLength(2)
   })
 
-  it('工程文件位置快照：保存原始路径与下单时状态；文件之后丢失只提示，不改历史路径，且阻止确认', () => {
+  it('第 10 阶段：新订单不再冻结外部文件路径；历史路径快照仅归档展示，不访问磁盘且不阻止确认', async () => {
     const { configId } = seedConfig()
-    const { cadMain } = bindFiles(configId)
-    const draft = createOrder({ customerName: '客户丁', configurationId: configId, towerQty: 1 })
-    expect(draft.files.map((file) => file.fileType).sort()).toEqual([
-      'cad_directory',
-      'cad_main',
-      'inventor_assembly',
-      'inventor_directory',
-      'source_root'
-    ])
-    expect(draft.files.every((file) => file.fileExistsAtOrderTime && file.existsNow)).toBe(true)
-    const cadMainSnapshot = draft.files.find((file) => file.fileType === 'cad_main')!
-    expect(cadMainSnapshot.originalFilePath).toBe(cadMain)
+    const draft = await createOrder({ customerName: '客户丁', configurationId: configId, towerQty: 1 })
+    expect(draft.files).toEqual([])
+    expect(draft.engineering.set).toBeNull()
+    expect(draft.libraryRefs).toEqual([])
 
-    unlinkSync(cadMain)
-    const afterLost = getOrderDetail(draft.order.id)
-    const lost = afterLost.files.find((file) => file.fileType === 'cad_main')!
-    expect(lost.fileExistsAtOrderTime).toBe(true)
-    expect(lost.existsNow).toBe(false)
-    // 历史路径仍是原始路径，不替换
-    expect(lost.originalFilePath).toBe(cadMain)
-    expect(afterLost.engineering.set?.cadMainFile).toBe(cadMain)
-    expect(() => confirmOrder(draft.order.id)).toThrow(/工程文件找不到/)
+    // 模拟历史订单留下的外部路径快照：读取时只归档展示，不 stat 不存在的盘符
+    const now = new Date().toISOString()
+    db.prepare(
+      `INSERT INTO order_file_snapshots (
+         id, snapshot_id, file_type, original_directory, original_file_path, file_name,
+         revision, file_exists_at_order_time, created_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      'legacy-file-snapshot-1',
+      draft.snapshotId,
+      'cad_main',
+      'Z:\\不存在的历史工程目录\\CAD',
+      'Z:\\不存在的历史工程目录\\CAD\\总图.dwg',
+      '总图.dwg',
+      'V1',
+      1,
+      now
+    )
+    const detail = getOrderDetail(draft.order.id)
+    expect(detail.files).toHaveLength(1)
+    expect(detail.files[0]).toMatchObject({
+      fileType: 'cad_main',
+      originalFilePath: 'Z:\\不存在的历史工程目录\\CAD\\总图.dwg',
+      fileExistsAtOrderTime: true,
+      existsNow: false,
+      archived: true
+    })
+    // 历史外部路径不再阻止订单确认
+    expect(() => confirmOrder(draft.order.id)).not.toThrow()
+    expect(getOrderDetail(draft.order.id).order.status).toBe('confirmed')
   })
 })

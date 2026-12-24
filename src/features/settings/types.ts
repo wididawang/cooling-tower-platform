@@ -48,6 +48,30 @@ export interface BackupInfo {
   manifestVersion?: number
   /** 数据库快照 SHA-256（manifest v2） */
   databaseSha256?: string
+  /** 本次备份同步到异盘目录的结果；未配置异盘目录时为 null */
+  mirror?: BackupMirrorInfo | null
+}
+
+/** 备份同步到异盘的结果：失败只作提示，不影响本地备份本身 */
+export interface BackupMirrorInfo {
+  dir: string
+  ok: boolean
+  error?: string
+  copiedFiles?: number
+  copiedBytes?: number
+  file?: string
+}
+
+/** 只读全量校验：数据库哈希 + manifest 里每个资料文件的存在性/大小/SHA-256 */
+export interface BackupVerifyResult {
+  file: string
+  ok: boolean
+  manifestVersion?: number
+  databaseVerified: boolean
+  checkedFiles: number
+  checkedBytes: number
+  failureCount: number
+  failures: string[]
 }
 
 /** 备份里实际有多少业务数据：恢复前让用户看清会回到什么状态 */
@@ -87,58 +111,13 @@ export interface RestoreStatus {
 }
 
 export interface Settings {
-  rootDir: string
   backupKeep: number
-  /** 资料库的第一个来源目录（兼容旧配置，等于 libraryRoots[0]） */
-  libraryRoot: string
-  /** 资料库索引的来源目录，可多个；文件始终留在原地 */
-  libraryRoots: string[]
-  /** 单台用料 Excel 的保存目录：每个塔型一个文件 */
-  materialExportDir: string
-  /** 采购清单 Excel 的保存目录：每张单一个文件，保存清单后自动导出到这里 */
-  purchaseExportDir: string
-  /** 库存材料 Excel 的保存目录：导出时写到这里，默认 G:\LC\AI产出\库存材料库 */
-  inventoryExportDir: string
-  /** CAD 图纸库：拖入/添加的 dwg/dxf 复制到这里，卡片登记副本，默认 G:\LC\AI产出\CAD图纸库 */
-  cadLibraryDir: string
-  /** Inventor 模型目录（V4.0 全局默认，新建绑定时作为默认路径；为空表示未设置） */
-  inventorDir: string
+  /** 异盘备份目录（必须与备份目录不在同一块盘）；空字符串 = 未启用 */
+  offsiteBackupDir: string
 }
 
+/** 旧版本外部目录字段已停用；历史值保留在数据库设置表中，不再暴露给界面或业务读取 */
 export type SettingsPatch = Partial<Settings>
-
-/** 在线识别配置：接口地址/模型/密钥，密钥只回传 hasKey，不把明文给渲染层 */
-export interface AiSettings {
-  enabled: boolean
-  /** OpenAI 兼容接口的 base url，例如 https://api.deepseek.com/v1 */
-  baseUrl: string
-  model: string
-  /** 是否已保存密钥（解密只在主进程做） */
-  hasKey: boolean
-  timeoutSec: number
-}
-
-export interface AiSettingsPatch {
-  enabled?: boolean
-  baseUrl?: string
-  model?: string
-  /** 传空字符串表示清除；不传表示保持原密钥 */
-  apiKey?: string
-  timeoutSec?: number
-}
-
-export interface AiTestResult {
-  reply: string
-  latencyMs: number
-  model: string
-}
-
-export interface AiApi {
-  get: () => Promise<Result<AiSettings>>
-  set: (patch: AiSettingsPatch) => Promise<Result<AiSettings>>
-  /** 用已保存的配置发一句最小请求，验证地址/模型/密钥 */
-  test: () => Promise<Result<AiTestResult>>
-}
 
 /** 运行日志尾部：设置页「运行日志」里直接看，出问题时方便把最后几行发给维护的人 */
 export interface AppLogTail {
@@ -148,10 +127,28 @@ export interface AppLogTail {
   lines: string[]
 }
 
+/** 审计记录写入状态：业务结果与审计结果分开表达，界面只做非阻断提示 */
+export interface AuditStatus {
+  state: 'normal' | 'degraded'
+  pendingCount: number
+  lastError: string | null
+  degradedSince: string | null
+  lastReplayAt: string | null
+  lastReplayResult: { replayed: number; failed: number } | null
+}
+
 export interface AppApi {
   info: () => Promise<Result<AppInfo>>
+  /** 查询审计状态（降级时可重复查询，不依赖一次性事件） */
+  auditStatus: () => Promise<Result<AuditStatus>>
+  /** 订阅审计状态变化（降级 / 恢复），返回取消监听函数 */
+  onAuditStatusChanged: (callback: (status: AuditStatus) => void) => () => void
   backupNow: () => Promise<Result<BackupInfo>>
   backupList: () => Promise<Result<BackupInfo[]>>
+  /** 只读全量校验一份备份（数据库 + manifest 里所有资料文件） */
+  backupVerify: (file: string) => Promise<Result<BackupVerifyResult>>
+  /** 选择异盘备份目录；取消返回 null */
+  pickOffsiteBackupDir: () => Promise<Result<string | null>>
   /** 只检查备份内容，不安排恢复 */
   restoreInspect: (file: string) => Promise<Result<BackupInspect>>
   /** 把备份里的项目资料复制到用户新选的目录；取消返回 null */
@@ -176,11 +173,4 @@ export interface AppApi {
 export interface SettingsApi {
   get: () => Promise<Result<Settings>>
   set: (patch: SettingsPatch) => Promise<Result<Settings>>
-  pickRootDir: () => Promise<Result<string | null>>
-  pickLibraryRoot: () => Promise<Result<string | null>>
-  pickMaterialDir: () => Promise<Result<string | null>>
-  pickPurchaseDir: () => Promise<Result<string | null>>
-  pickInventoryDir: () => Promise<Result<string | null>>
-  pickCadDir: () => Promise<Result<string | null>>
-  pickInventorDir: () => Promise<Result<string | null>>
 }

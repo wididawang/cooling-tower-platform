@@ -1,0 +1,26 @@
+== PrefetchParameters ==
+
+EnablePrefetcher : 3
+EnableSuperfetch : 
+
+
+== Prefetch files count ==
+err: Access to the path 'C:\Windows\Prefetch' is denied.
+== security log file access ==
+security_evtx size=20975616 mtime=2026-12-24 10:06:14
+== wevtutil security query test ==
+Access is denied.
+
+Failed to open event query.
+Access is denied.
+== client dir update/protocol files ==
+
+== old asar main updater/protocol scans ==
+pattern=autoUpdater hits=0
+pattern=electron-updater hits=0
+pattern=setLoginItemSettings hits=0
+pattern=setAsDefaultProtocolClient hits=0
+pattern=open-url hits=0
+pattern=checkForUpdates hits=0
+pattern=process.argv hits=0
+== done ==

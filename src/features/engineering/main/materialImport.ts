@@ -2,7 +2,9 @@ import path from 'path'
 import type ExcelJSType from 'exceljs'
 import { AppError } from '@main/utils/result'
 import { loadExcelJs } from '@main/utils/excelRuntime'
-import { normalizeCategory, qtyProblem, sanitizeUnit, unitOfCategory } from '@features/purchase/main/categories'
+import { getLibraryFile } from '@features/library/main/libraryRepo'
+import { assertStoredFileValid, readStoredFileBuffer } from '@features/library/main/libraryStorage'
+import { normalizeCategory, qtyProblem, sanitizeUnit, unitOfCategory } from '@shared/categories'
 import type { MaterialImportPreview, MaterialImportRow, MaterialImportSkippedRow } from '@features/engineering/types'
 
 /**
@@ -200,18 +202,19 @@ function parseSheet(
   return { rows, skipped }
 }
 
-export async function parseMaterialImport(file: string): Promise<MaterialImportPreview> {
-  const fileName = path.basename(file)
-  const ext = path.extname(file).toLowerCase()
+/** 从内存中的 Excel 工作簿解析单台用料行（不接触原始外部路径） */
+export async function parseMaterialImportBuffer(fileName: string, buffer: Buffer): Promise<MaterialImportPreview> {
+  const baseName = path.basename(fileName)
+  const ext = path.extname(baseName).toLowerCase()
   if (ext !== '.xlsx' && ext !== '.xlsm') {
-    throw new AppError(`「${fileName}」不是 xlsx 文件，请拖 .xlsx 格式的采购清单`)
+    throw new AppError(`「${baseName}」不是 xlsx 文件，请拖 .xlsx 格式的采购清单`)
   }
   const ExcelJS = loadExcelJs()
   const wb = new ExcelJS.Workbook()
   try {
-    await wb.xlsx.readFile(file)
+    await wb.xlsx.load(buffer as unknown as ExcelJSType.Buffer)
   } catch {
-    throw new AppError(`打不开「${fileName}」，可能不是 Excel 文件或正被占用`)
+    throw new AppError(`打不开「${baseName}」，可能不是 Excel 文件或文件损坏`)
   }
   for (const ws of wb.worksheets) {
     const header = findHeader(ws)
@@ -224,7 +227,7 @@ export async function parseMaterialImport(file: string): Promise<MaterialImportP
     const parsed = parseSheet(ws, header, meta.headerQty)
     if (parsed.rows.length > 0 || parsed.skipped.length > 0) {
       return {
-        fileName,
+        fileName: baseName,
         towerModel: meta.towerModel,
         headerQty: meta.headerQty,
         rows: parsed.rows,
@@ -233,5 +236,25 @@ export async function parseMaterialImport(file: string): Promise<MaterialImportP
       }
     }
   }
-  throw new AppError(`「${fileName}」里没找到「组件名称/型号规格/采购数量」这类表头，不像是采购清单或订单配置表`)
+  throw new AppError(`「${baseName}」里没找到「组件名称/型号规格/采购数量」这类表头，不像是采购清单或订单配置表`)
+}
+
+/** 从内置资料库受管文件读取 Excel（校验大小与 SHA-256 后才解析） */
+export async function parseMaterialImportFromLibrary(
+  fileId: string,
+  rootDir: string
+): Promise<MaterialImportPreview> {
+  const file = getLibraryFile(fileId)
+  const ext = path.extname(file.name).toLowerCase()
+  if (ext !== '.xlsx' && ext !== '.xlsm') {
+    throw new AppError(`「${file.name}」不是 xlsx 文件，请拖 .xlsx 格式的采购清单`)
+  }
+  await assertStoredFileValid(
+    file.storageKey,
+    { fileSize: file.fileSize, checksum: file.checksum },
+    rootDir
+  )
+  const buffer = await readStoredFileBuffer(file.storageKey, rootDir)
+  const preview = await parseMaterialImportBuffer(file.name, buffer)
+  return { ...preview, libraryFileId: file.id, libraryFolderName: '采购清单导入' }
 }

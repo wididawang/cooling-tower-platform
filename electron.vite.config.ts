@@ -15,7 +15,24 @@ const alias = {
 const smoke = process.env.KELDE_SMOKE === '1'
 const outRoot = smoke ? 'out-smoke' : 'out'
 /** 构建期常量：main / preload / renderer 统一注入；正式构建为 false，只有 KELDE_SMOKE=1 的冒烟构建为 true */
-const smokeDefine = { __KELDE_SMOKE__: JSON.stringify(smoke) }
+const smokeEnvKeys = [
+  'KELDE_SMOKE_EXPORT_DIR',
+  'KELDE_CAPTURE_PLAN',
+  'KELDE_BOOTSTRAP_DIR',
+  'KELDE_SMOKE_IMPORT_FOLDER',
+  'KELDE_SMOKE_OFFSITE_DIR',
+  'KELDE_SMOKE_OFFSCREEN',
+  'KELDE_SMOKE_MIGRATE_TARGET',
+  'KELDE_SMOKE_RESTORE_CRASH_AT',
+  'KELDE_SMOKE_LIBRARY_CRASH_AT'
+]
+/** 正式构建把全部冒烟环境变量读取在编译期替换成 undefined，既不生效也不把变量名/测试分支带进正式包 */
+const smokeDefine: Record<string, string> = smoke
+  ? { __KELDE_SMOKE__: JSON.stringify(smoke) }
+  : {
+      __KELDE_SMOKE__: JSON.stringify(smoke),
+      ...Object.fromEntries(smokeEnvKeys.map((key) => [`process.env.${key}`, 'undefined']))
+    }
 
 export default defineConfig({
   main: {

@@ -1,11 +1,11 @@
 import { randomUUID } from 'crypto'
-import { statSync } from 'fs'
-import path from 'path'
 import { APP_VERSION } from '@shared/constants'
 import { getDb } from '@main/db'
 import { AppError } from '@main/utils/result'
 import { buildScheme } from '@features/selector/main/selectorService'
 import { applyAdjustments, validateTowerQty } from '@features/selector/domain/calculation'
+import { getConfigurationLibraryContext } from '@features/library/main/libraryService'
+import { insertLibraryUsageRefs, listLibraryUsageRefs } from '@features/library/main/libraryUsageRepo'
 import type { ConfigMaterial, ConfigRevisionInfo, ConfigSpec } from '@features/engineering/types'
 import type {
   ManualMaterialInput,
@@ -22,6 +22,7 @@ import type {
   OrderDraftUpdateInput,
   OrderFileCheck,
   OrderFileSnapshot,
+  OrderLibraryContext,
   OrderListQuery,
   OrderStatus,
   OrderSummary
@@ -108,15 +109,7 @@ function localDateText(iso: string): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
 
-function pathExists(target: string | null, kind: 'file' | 'dir'): boolean {
-  if (!target) return false
-  try {
-    const stat = statSync(target)
-    return kind === 'dir' ? stat.isDirectory() : stat.isFile()
-  } catch {
-    return false
-  }
-}
+// 第 10 阶段：订单不再读取、校验或冻结任何历史外部文件路径；新订单的工程资料统一记录在 libraryRefs（fileId/版本）中。
 
 // ---------- 订单行 ----------
 
@@ -271,35 +264,6 @@ function buildSnapshotPayload(scheme: SchemeResult, adjustments: SchemeAdjustmen
   }
 }
 
-function buildFileSnapshots(
-  engineering: SchemeEngineeringFiles,
-  revisionCode: string | null,
-  orderTime: string
-): Array<Omit<OrderFileSnapshot, 'id'>> {
-  const set = engineering.set
-  if (!set) return []
-  const list: Array<Omit<OrderFileSnapshot, 'id'>> = []
-  const add = (fileType: string, value: string | null, kind: 'file' | 'dir'): void => {
-    if (!value) return
-    const isFile = kind === 'file'
-    list.push({
-      fileType,
-      originalDirectory: isFile ? path.dirname(value) : value,
-      originalFilePath: isFile ? value : null,
-      fileName: isFile ? path.basename(value) : null,
-      revision: revisionCode,
-      fileExistsAtOrderTime: pathExists(value, kind),
-      createdAt: orderTime
-    })
-  }
-  add('source_root', set.sourceRoot, 'dir')
-  add('cad_directory', set.cadDirectory, 'dir')
-  add('cad_main', set.cadMainFile, 'file')
-  add('inventor_directory', set.inventorDirectory, 'dir')
-  add('inventor_assembly', set.inventorAssemblyFile, 'file')
-  return list
-}
-
 interface InsertOrderInput {
   customerName: string
   note: string | null
@@ -307,9 +271,10 @@ interface InsertOrderInput {
   configurationId: string
   adjustments: SchemeAdjustments
   confirm: boolean
+  libraryRootDir: string
 }
 
-function insertOrder(db: Db, input: InsertOrderInput): string {
+async function insertOrder(db: Db, input: InsertOrderInput): Promise<string> {
   const customerName = input.customerName.trim()
   if (!customerName) throw new AppError('客户名称不能为空')
   if (customerName.length > 80) throw new AppError('客户名称太长了')
@@ -318,12 +283,15 @@ function insertOrder(db: Db, input: InsertOrderInput): string {
   const qtyError = validateTowerQty(input.towerQty)
   if (qtyError) throw new AppError(qtyError)
 
-  const scheme = buildScheme({
-    configurationId: input.configurationId,
-    towerQty: input.towerQty,
-    customerName,
-    note: note ?? undefined
-  })
+  const scheme = await buildScheme(
+    {
+      configurationId: input.configurationId,
+      towerQty: input.towerQty,
+      customerName,
+      note: note ?? undefined
+    },
+    { libraryRootDir: input.libraryRootDir, recordUsage: false }
+  )
   const adjustments = sanitizeAdjustments(input.adjustments)
   const payload = buildSnapshotPayload(scheme, adjustments)
   const errors = payload.issues.filter((issue) => issue.level === 'error')
@@ -376,25 +344,13 @@ function insertOrder(db: Db, input: InsertOrderInput): string {
       currentLibraryVersion(db),
       now
     )
-    const insertFile = db.prepare(
-      `INSERT INTO order_file_snapshots (
-         id, snapshot_id, file_type, original_directory, original_file_path, file_name,
-         revision, file_exists_at_order_time, created_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    // 订单资料引用与订单、快照同一事务落库；任一步失败整单回滚，不留下错误的使用快照
+    insertLibraryUsageRefs(
+      db,
+      'order',
+      orderId,
+      scheme.library.refs.map((ref) => ({ ...ref, usedAt: now }))
     )
-    for (const file of buildFileSnapshots(payload.engineering, scheme.revision?.revisionCode ?? null, now)) {
-      insertFile.run(
-        randomUUID(),
-        snapshotId,
-        file.fileType,
-        file.originalDirectory,
-        file.originalFilePath,
-        file.fileName,
-        file.revision,
-        file.fileExistsAtOrderTime ? 1 : 0,
-        file.createdAt
-      )
-    }
     return orderId
   })
   return run()
@@ -402,14 +358,19 @@ function insertOrder(db: Db, input: InsertOrderInput): string {
 
 // ---------- 写操作 ----------
 
-export function createOrder(input: OrderCreateInput): OrderDetail {
-  const orderId = insertOrder(getDb(), {
+export interface OrderLibraryOptions {
+  libraryRootDir?: string
+}
+
+export async function createOrder(input: OrderCreateInput, options: OrderLibraryOptions = {}): Promise<OrderDetail> {
+  const orderId = await insertOrder(getDb(), {
     customerName: input.customerName,
     note: input.note ?? null,
     towerQty: input.towerQty,
     configurationId: input.configurationId,
     adjustments: input.adjustments ?? emptyAdjustments(),
-    confirm: input.confirm === true
+    confirm: input.confirm === true,
+    libraryRootDir: options.libraryRootDir ?? ''
   })
   return getOrderDetail(orderId)
 }
@@ -451,12 +412,6 @@ export function confirmOrder(orderId: string): OrderDetail {
     if (errors.length > 0) {
       throw new AppError(`还有 ${errors.length} 条错误级异常未处理，不能确认订单：${errors[0]?.message ?? ''}`)
     }
-    const lost = detail.files.filter((file) => file.fileExistsAtOrderTime && !file.existsNow)
-    if (lost.length > 0) {
-      throw new AppError(
-        `有 ${lost.length} 个订单引用的工程文件找不到了：${lost[0]?.originalFilePath ?? lost[0]?.originalDirectory ?? ''}。请先在工程资料库恢复文件`
-      )
-    }
     const now = nowIso()
     db.prepare("UPDATE customer_orders SET status = 'confirmed', confirmed_at = ?, updated_at = ? WHERE id = ?").run(
       now,
@@ -483,7 +438,7 @@ export function cancelOrder(orderId: string): OrderDetail {
 }
 
 /** 复制历史订单为新订单：从当前资料库重新计算并建新快照，不覆盖旧单 */
-export function duplicateOrder(orderId: string): OrderDetail {
+export async function duplicateOrder(orderId: string, options: OrderLibraryOptions = {}): Promise<OrderDetail> {
   const db = getDb()
   const row = readOrderWithSnapshot(db, orderId)
   if (!row.configuration_id) throw new AppError('原订单没有关联配置，无法按当前资料库重新计算')
@@ -497,14 +452,17 @@ export function duplicateOrder(orderId: string): OrderDetail {
   const baseNote = (row.note ?? '').trim()
   const suffix = `复制自 ${sourceDate} 的订单`
   const note = baseNote ? `${baseNote}；${suffix}` : suffix
-  return createOrder({
-    customerName: row.customer_name,
-    note: note.slice(0, 300),
-    configurationId: row.configuration_id,
-    towerQty: row.tower_qty,
-    adjustments: emptyAdjustments(),
-    confirm: false
-  })
+  return createOrder(
+    {
+      customerName: row.customer_name,
+      note: note.slice(0, 300),
+      configurationId: row.configuration_id,
+      towerQty: row.tower_qty,
+      adjustments: emptyAdjustments(),
+      confirm: false
+    },
+    options
+  )
 }
 
 // ---------- 读操作 ----------
@@ -585,13 +543,8 @@ export function getOrderDetail(orderId: string): OrderDetail {
       fileExistsAtOrderTime: file.file_exists_at_order_time === 1,
       createdAt: file.created_at
     }
-    const target = snapshotFile.originalFilePath ?? snapshotFile.originalDirectory
-    const existsNow = target
-      ? snapshotFile.originalFilePath
-        ? pathExists(target, 'file')
-        : pathExists(target, 'dir')
-      : false
-    return { ...snapshotFile, existsNow }
+    // 历史外部路径快照仅作归档展示，不再访问磁盘判断存在性
+    return { ...snapshotFile, existsNow: false, archived: true }
   })
 
   const config: OrderConfigSnapshot = configSnap.config ?? {
@@ -609,6 +562,7 @@ export function getOrderDetail(orderId: string): OrderDetail {
   // 订单当前客户名/备注始终以订单表为准
   summary.customerName = row.customer_name
   summary.note = row.note
+  const libraryRefs = listLibraryUsageRefs('order', orderId)
 
   return {
     order: summary,
@@ -621,8 +575,46 @@ export function getOrderDetail(orderId: string): OrderDetail {
     engineering: eng,
     files,
     issues,
+    libraryRefs,
     libraryVersion: snapshot.library_version ?? '',
     snapshotCreatedAt: snapshot.created_at
+  }
+}
+
+/**
+ * 订单当前关联配置的实时资料范围：
+ * 始终按 customer_orders.configuration_id → tower_configurations.id → 配置关联资料库读取，
+ * 不复用订单 ID 当配置 ID；无配置订单明确返回空范围与提示，不读取任何资料库内容。
+ */
+export async function getOrderLibraryContext(orderId: string, rootDir: string): Promise<OrderLibraryContext> {
+  const db = getDb()
+  const row = db
+    .prepare('SELECT id, configuration_id FROM customer_orders WHERE id = ?')
+    .get(orderId) as { id: string; configuration_id: string | null } | undefined
+  if (!row) throw new AppError('订单不存在或已被删除')
+  const configurationId = (row.configuration_id ?? '').trim() || null
+  if (!configurationId) {
+    return {
+      orderId,
+      configurationId: null,
+      bindings: [],
+      files: [],
+      skippedFiles: [],
+      message: '订单未关联配置，没有配置关联资料'
+    }
+  }
+  const config = db.prepare('SELECT id FROM tower_configurations WHERE id = ?').get(configurationId) as
+    | { id: string }
+    | undefined
+  if (!config) throw new AppError('订单关联的配置已不存在，无法读取配置关联资料')
+  const context = await getConfigurationLibraryContext(configurationId, rootDir)
+  return {
+    orderId,
+    configurationId,
+    bindings: context.bindings,
+    files: context.files,
+    skippedFiles: context.skippedFiles,
+    message: null
   }
 }
 

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import logo from '../assets/logo.png'
 
 /**
- * 启动品牌过渡：短促的科技蓝网格 + KELDE 标识，总时长约 0.9 秒（不超过 1.2 秒）。
+ * 启动品牌过渡：短促的科技蓝网格 + LCTERA 标识，总时长约 0.9 秒（不超过 1.2 秒）。
  * 纯叠加层、pointer-events: none，不阻塞业务加载；减少动态效果时直接不渲染。
  */
 export default function StartupCurtain(): JSX.Element | null {
@@ -33,7 +33,7 @@ export default function StartupCurtain(): JSX.Element | null {
           <span className="startup-curtain-scan" />
         </div>
         <div className="startup-curtain-word">
-          <span className="startup-curtain-brand">KELDE</span>
+          <span className="startup-curtain-brand">LCTERA</span>
           <span className="startup-curtain-sub">COOLING TECHNOLOGY PLATFORM</span>
         </div>
         <div className="startup-curtain-bar">

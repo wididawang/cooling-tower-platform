@@ -1,0 +1,22 @@
+{
+  "roots": [
+    "G:\\lc",
+    "D:\\_ai_temp",
+    "C:\\Users\\admin\\AppData\\Roaming\\KeldeCoolingPlatform",
+    "C:\\Users\\admin\\AppData\\Local\\KeldeCoolingPlatform",
+    "C:\\Users\\admin\\Downloads",
+    "C:\\Users\\admin\\Documents",
+    "C:\\Users\\admin\\Desktop"
+  ],
+  "needles": [
+    "app-20261224-083148",
+    "files-20261224-083148"
+  ],
+  "found": [],
+  "scannedNames": 345531,
+  "errors": [
+    "[WinError 3] 系统找不到指定的路径。: 'G:\\\\lc\\\\AI产出\\\\_deps\\\\pnpm-home\\\\store\\\\v11\\\\projects\\\\6c21d64c87a66f5471fe36bb74b73218'",
+    "[WinError 3] 系统找不到指定的路径。: 'G:\\\\lc\\\\AI产出\\\\冷却塔技术平台\\\\cooling-platform\\\\node_modules.shared'"
+  ],
+  "seconds": 71.1
+}

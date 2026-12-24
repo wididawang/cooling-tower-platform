@@ -1,0 +1,58 @@
+{
+  "startedAt": "2026-12-24T10:14:51",
+  "restoreRoot": "D:\\_ai_temp\\kelde-931\\restore-test\\legacy-library",
+  "sourceBackupRoot": "D:\\_ai_temp\\kelde-931\\backup\\legacy-library",
+  "manifestSummary": {
+    "dbIndexedTotal": 30020,
+    "dbIndexedExisting": 17860,
+    "dbIndexedMissing": 12160,
+    "actualFilesTotal": 20578,
+    "actualBytesTotal": 5733736836,
+    "backedUpFiles": 20578,
+    "backedUpBytes": 5733736836,
+    "unindexedActualFiles": 2718,
+    "unindexedBackedUpFiles": 2718,
+    "sourceReadFailed": 0,
+    "copyFailed": 0,
+    "sourceChangedDuringBackup": 0,
+    "symlinksOrNonRegular": 1,
+    "walkErrors": 0,
+    "duplicateContentGroups": 2455,
+    "duplicateDbPaths": 0,
+    "actualDirectories": 2160
+  },
+  "verification": {
+    "expectedBackedUpFiles": 20578,
+    "restoredVerifiedFiles": 20578,
+    "restoredVerifiedBytes": 5733736836,
+    "mismatches": [],
+    "missingOrCopyErrors": [],
+    "extraFiles": [],
+    "allFilesMatchManifestSha256AndSize": true,
+    "elapsedSeconds": 38.0
+  },
+  "restoredDatabase": {
+    "path": "D:\\_ai_temp\\kelde-931\\restore-test\\database\\app.db",
+    "snapshotSha256": "aaf20ae1a1706daeee0211ef0e91cd39ecdf02c4bb7beb709205b0a0b648cfee",
+    "restoredSha256": "aaf20ae1a1706daeee0211ef0e91cd39ecdf02c4bb7beb709205b0a0b648cfee",
+    "identicalToSnapshot": true,
+    "integrity_check": [
+      "ok"
+    ],
+    "schemaMax": 41,
+    "libraryPathReferences": {
+      "settings.libraryRoot": "G:\\LC\\AI产出\\闭式冷却塔零件装配库",
+      "settings.libraryRoots": "[\"G:\\\\LC\\\\AI产出\\\\闭式冷却塔零件装配库\"]",
+      "settings.rootDir": "G:\\LC\\AI产出\\冷却塔资料",
+      "settings.cadLibraryDir": "C:\\Users\\admin\\Desktop\\CAD闭式冷却塔激光板件库",
+      "library_files_count": 30020,
+      "library_dirs_count": 2647,
+      "library_files_root_distinct": [
+        "G:\\LC\\AI产出\\闭式冷却塔零件装配库"
+      ],
+      "library_files_path_prefix_G": 30020,
+      "library_files_path_resolved_under_restore": 0
+    },
+    "isolationNote": "恢复后的 v41 数据库中 settings.libraryRoot/libraryRoots 与 library_files 绝对路径仍指向生产旧资料路径 G:\\LC\\AI产出\\闭式冷却塔零件装配库；本阶段未启动旧客户端/新版客户端读取真实 G 盘旧资料，也未修改生产设置。若需客户端级路径隔离验证，须先具备显式路径重定向/隔离挂载方案。"
+  }
+}

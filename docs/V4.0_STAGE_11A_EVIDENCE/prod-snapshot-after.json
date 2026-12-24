@@ -1,0 +1,234 @@
+{
+  "at": "2026-12-24T04:52:56.872Z",
+  "prodDb": {
+    "size": 48017408,
+    "mtimeMs": 1798076065308,
+    "sha256": "7572130479027c1d5db47161e7a4b86ae07d5c757c6188230a5d412adbaedd69"
+  },
+  "prodBootstrap": {
+    "size": 592,
+    "mtimeMs": 1798032005874,
+    "sha256": "c937c214d8b86f177d556761787baef21a5b29a5d9322e1e44e7d1fed68b9c1d"
+  },
+  "prodBackupTop": [
+    {
+      "name": "app-20261223-091952.db",
+      "size": 48017408,
+      "mtimeMs": 1797988793881,
+      "isDir": false
+    },
+    {
+      "name": "app-20261224-093027.db",
+      "size": 48017408,
+      "mtimeMs": 1798075827471,
+      "isDir": false
+    },
+    {
+      "name": "files-20261223-091952",
+      "size": 0,
+      "mtimeMs": 1797988795571,
+      "isDir": true
+    },
+    {
+      "name": "files-20261224-093027",
+      "size": 0,
+      "mtimeMs": 1798075828285,
+      "isDir": true
+    },
+    {
+      "name": "pre-migrate-v35-20261223-103853.db",
+      "size": 48017408,
+      "mtimeMs": 1797993533741,
+      "isDir": false
+    },
+    {
+      "name": "pre-migrate-v35-20261223-103853.db.tmp-shm",
+      "size": 32768,
+      "mtimeMs": 1797993534341,
+      "isDir": false
+    },
+    {
+      "name": "pre-migrate-v35-20261223-103853.db.tmp-wal",
+      "size": 0,
+      "mtimeMs": 1797993534340,
+      "isDir": false
+    },
+    {
+      "name": "pre-migrate-v39-20261223-114813.db",
+      "size": 48017408,
+      "mtimeMs": 1797997695910,
+      "isDir": false
+    },
+    {
+      "name": "pre-migrate-v39-20261223-114813.db.tmp-shm",
+      "size": 32768,
+      "mtimeMs": 1797997698418,
+      "isDir": false
+    },
+    {
+      "name": "pre-migrate-v39-20261223-114813.db.tmp-wal",
+      "size": 0,
+      "mtimeMs": 1797997698416,
+      "isDir": false
+    },
+    {
+      "name": "pre-migrate-v40-20261223-115835.db",
+      "size": 48017408,
+      "mtimeMs": 1797998321181,
+      "isDir": false
+    },
+    {
+      "name": "pre-migrate-v40-20261223-115835.db.tmp-shm",
+      "size": 32768,
+      "mtimeMs": 1797998323407,
+      "isDir": false
+    },
+    {
+      "name": "pre-migrate-v40-20261223-115835.db.tmp-wal",
+      "size": 0,
+      "mtimeMs": 1797998323405,
+      "isDir": false
+    }
+  ],
+  "prodDataTop": [
+    {
+      "name": "_旧开发版",
+      "size": 0,
+      "mtimeMs": 1796689103937,
+      "isDir": true
+    },
+    {
+      "name": "装配库-中性.ipj",
+      "size": 7858,
+      "mtimeMs": 1796777690595,
+      "isDir": false
+    },
+    {
+      "name": "blob_storage",
+      "size": 0,
+      "mtimeMs": 1796689023279,
+      "isDir": true
+    },
+    {
+      "name": "Cache",
+      "size": 0,
+      "mtimeMs": 1796443851480,
+      "isDir": true
+    },
+    {
+      "name": "close-trace.log",
+      "size": 22560,
+      "mtimeMs": 1798076065295,
+      "isDir": false
+    },
+    {
+      "name": "Code Cache",
+      "size": 0,
+      "mtimeMs": 1796443851481,
+      "isDir": true
+    },
+    {
+      "name": "DawnGraphiteCache",
+      "size": 0,
+      "mtimeMs": 1796443851554,
+      "isDir": true
+    },
+    {
+      "name": "DawnWebGPUCache",
+      "size": 0,
+      "mtimeMs": 1796443851550,
+      "isDir": true
+    },
+    {
+      "name": "DevToolsActivePort",
+      "size": 59,
+      "mtimeMs": 1796689023272,
+      "isDir": false
+    },
+    {
+      "name": "Dictionaries",
+      "size": 0,
+      "mtimeMs": 1796443852264,
+      "isDir": true
+    },
+    {
+      "name": "GPUCache",
+      "size": 0,
+      "mtimeMs": 1796443851546,
+      "isDir": true
+    },
+    {
+      "name": "Local State",
+      "size": 434,
+      "mtimeMs": 1796443861348,
+      "isDir": false
+    },
+    {
+      "name": "Local Storage",
+      "size": 0,
+      "mtimeMs": 1796443851479,
+      "isDir": true
+    },
+    {
+      "name": "logs",
+      "size": 0,
+      "mtimeMs": 1798072308609,
+      "isDir": true
+    },
+    {
+      "name": "Network",
+      "size": 0,
+      "mtimeMs": 1796446599550,
+      "isDir": true
+    },
+    {
+      "name": "OldVersions",
+      "size": 0,
+      "mtimeMs": 1796777690595,
+      "isDir": true
+    },
+    {
+      "name": "Preferences",
+      "size": 57,
+      "mtimeMs": 1796689033307,
+      "isDir": false
+    },
+    {
+      "name": "session",
+      "size": 0,
+      "mtimeMs": 1798076065398,
+      "isDir": true
+    },
+    {
+      "name": "Session Storage",
+      "size": 0,
+      "mtimeMs": 1796866149101,
+      "isDir": true
+    },
+    {
+      "name": "Shared Dictionary",
+      "size": 0,
+      "mtimeMs": 1796443851538,
+      "isDir": true
+    },
+    {
+      "name": "SharedStorage",
+      "size": 4096,
+      "mtimeMs": 1796443971493,
+      "isDir": false
+    }
+  ],
+  "prodDataLibraryExists": false,
+  "prodDbSidecars": [
+    {
+      "name": "app.db-shm",
+      "size": 32768,
+      "mtimeMs": 1798087649861
+    },
+    {
+      "name": "app.db-wal",
+      "size": 0,
+      "mtimeMs": 1798076130836
+    }
+  ]
+}

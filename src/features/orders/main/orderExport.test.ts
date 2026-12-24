@@ -67,9 +67,9 @@ describe('P4 客户订单 Excel 导出（只写 Excel，不复制工程文件）
       qtyPerTower: 4
     })
 
-    const draft = createOrder({ customerName: '无锡测试客户', note: '月底交付', configurationId: cfg.config.id, towerQty: 2 })
+    const draft = await createOrder({ customerName: '无锡测试客户', note: '月底交付', configurationId: cfg.config.id, towerQty: 2 })
     const firstRowId = draft.calculation.base.rows.find((row) => row.spec === '6×L-100')!.rowId
-    const order = createOrder({
+    const order = await createOrder({
       customerName: '无锡测试客户',
       note: '月底交付',
       configurationId: cfg.config.id,

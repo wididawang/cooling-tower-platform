@@ -57,7 +57,7 @@ function resolveQuality(mode: BgAnimation, reducedMotion: boolean): EffectiveBac
 }
 
 /**
- * KELDE V4.0 · DYNAMIC QUANTUM INTERFACE 全局动态科技背景
+ * LCTERA V4.0 · DYNAMIC QUANTUM INTERFACE 全局动态科技背景
  *
  * 在 AppLayout 全局外壳里只挂载一次，所有路由共用同一实例，切换页面不重建。
  * 层级：深空渐变 → 动态极光 → 3D 空间网格 → Canvas 粒子网络 → 鼠标交互光球 → 可读性暗角

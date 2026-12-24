@@ -1,0 +1,38 @@
+{
+  "task": "任务A：2026-12-24 09:30:27–09:34:25 旧版客户端连接生产数据库启动来源溯源",
+  "eventTimeline": {
+    "source": "G:\\lc\\AI产出\\冷却塔平台数据\\logs\\app-2026-12-24.log + close-trace.log（只读）",
+    "entries": [
+      "08:31:48 旧客户端启动；08:31:50 备份完成 app-20261224-083148.db（schema 41，资料 7 个/1891024 字节，有失败项）；08:36:56 关窗落库",
+      "09:30:26.908 进程启动",
+      "09:30:27.086 数据库已就绪：G:\\LC\\AI产出\\冷却塔平台数据库\\app.db",
+      "09:30:28.318 备份完成：app-20261224-093027.db（DB 48017408 字节，sha256 3404269c2ded…，schema 41；资料 7 个/1891024 字节，有失败项）",
+      "09:30:28.318 清理过期备份：app-20261224-083148.db",
+      "09:34:25.295 关窗：渲染层已落库（close-trace: close 事件 allowClose=false flushing=false destroyed=false；flushDone；finishClose 渲染层已落库）"
+    ]
+  },
+  "directEvidence": [
+    "旧客户端可执行文件 G:\\lc\\AI产出\\冷却塔技术平台\\客户端\\LCTERA.exe 的 FileVersion/ProductVersion 为 4.0.0；其为解包目录客户端（resources/app.asar，未发现 updater/protocol/squirrel 文件）。",
+    "旧客户端 out/main/index.js 第43–56行：BOOTSTRAP_FILE='bootstrap-storage.json'；appDataRoamingDir()=process.env.APPDATA ?? path.join(os.homedir(),'AppData','Roaming')；getBootstrapDir() 默认返回 APPDATA\\KeldeCoolingPlatform。旧 main 中未发现 KELDE_BOOTSTRAP_DIR 读取逻辑。",
+    "生产 bootstrap C:\\Users\\admin\\AppData\\Roaming\\KeldeCoolingPlatform\\bootstrap-storage.json（SHA-256 c937c214...9c1d，mtime 2026-12-23 21:20:05）指向生产 app.db 及生产数据目录；因此正常启动旧客户端（未重定向 APPDATA/bootstrap）会按设计连接生产数据库。",
+    "旧客户端存在 requestSingleInstanceLock（旧 main 约5842行）；未发现 autoUpdater/electron-updater/setLoginItemSettings/setAsDefaultProtocolClient/open-url/checkForUpdates/process.argv 相关代码（扫描命中 0）。"
+  ],
+  "checksPerformed": {
+    "auditPolicyQuery": "auditpol /get 因当前会话非提权返回 0x522（A required privilege is not held by the client）；无法确认当时是否启用 4688。",
+    "securityEventLog": "Get-WinEvent/wevtutil 访问 Security 日志被拒绝（Security 日志文件存在，大小 20,975,616 字节，mtime 2026-12-24 10:06:14）；无法读取 4688 进程创建事件。",
+    "sysmon": "Sysmon 服务不存在；Microsoft-Windows-Sysmon/Operational 日志不存在。",
+    "taskScheduler": "Task Scheduler Operational 日志 enabled=False，窗口内无事件；计划任务总数 210 个，未发现 LCTERA/KELDE/冷却塔相关任务。",
+    "prefetch": "EnablePrefetcher=3；C:\\Windows\\Prefetch 列目录 Access denied，无 LCTERA Prefetch 记录可读。",
+    "applicationSystemLogs": "09:25–09:40 窗口内 Application 日志 3 条、System 日志 2 条，均无 LCTERA/KELDE/冷却塔命中。",
+    "startupEntries": "HKCU/HKLM Run/RunOnce/WOW6432 Run 共 6/0/6/0/0 条，无 LCTERA/KELDE/冷却塔；Startup 文件夹仅有 desktop.ini 与 AutoCAD、SOLIDWORKS、Tailscale 等条目，无 LCTERA。",
+    "shortcuts": "桌面快捷方式 C:\\Users\\admin\\Desktop\\新建文件夹\\LCTERA.lnk → G:\\LC\\AI产出\\冷却塔技术平台\\客户端\\LCTERA.exe（参数空，workingdir 旧客户端目录，lnk mtime 2026-12-23 14:28:12）。",
+    "recentInteractionSideEvidence": "C:\\Users\\admin\\AppData\\Roaming\\Microsoft\\Windows\\Recent\\CAD闭式冷却塔激光板件库.lnk → C:\\Users\\admin\\Desktop\\CAD闭式冷却塔激光板件库，lnk mtime 2026-12-24 09:31:36（位于09:30–09:34会话内）；该桌面CAD文件夹存在12个文件/5,385,067字节，目录 mtime 2026-12-24 09:31:37。该证据只能作为会话内有人机交互的旁证，不能直接证明谁启动了客户端。",
+    "privacyControl": "未读取无关个人文件、浏览器历史或其他私人数据；只读查询了与 LCTERA/KELDE/冷却塔相关的快捷方式、启动项、计划任务和日志；报告中不展开无关个人快捷方式名称。"
+  },
+  "conclusions": {
+    "confirmedDirectEvidence": "旧客户端已正常启动并连接生产数据库；其连接路径符合旧客户端默认 AppData bootstrap 设计；启动会话从09:30:26到09:34:25；未发现自动启动项、计划任务、协议唤起、自动更新或 updater 支持。",
+    "supportedButNotProven": "会话内存在人机交互旁证：09:31:36 Recent 出现桌面 CAD 文件夹快捷方式、桌面 CAD 文件夹 mtime 09:31:37、窗口 bounds 在关窗时由 1474×820@92,387 变为 1505×983@162,239、cadLibraryDir 在关窗落库时已出现；与“有人通过桌面快捷方式或资源管理器手动启动并操作旧客户端”相符，但操作者与点击动作无法直接追溯。",
+    "possibleOnly": "无法排除其他外部交互式启动方式；无测试命令启动记录不等于已证明用户手动启动。",
+    "unableToTrace": "无法从现有系统日志确认具体启动者：Security 4688 与审计策略不可读、Sysmon 不存在、TaskScheduler Operational 未启用、Prefetch 不可读；本阶段按“启动者/触发动作无法追溯”记录。"
+  }
+}

@@ -1,0 +1,193 @@
+{
+  "note": "在 D:\\_ai_temp\\kelde-931\\test-work\\sidecar 用真实 better-sqlite3 + 与 migrate.ts validateMigrationBackup 相同的 readonly 打开方式复现迁移前备份 sidecar；仅操作隔离副本，未操作生产备份",
+  "sourceJournalMode": "wal",
+  "before": [
+    {
+      "name": "app.db",
+      "size": 48017408
+    },
+    {
+      "name": "app.db-shm",
+      "size": 32768
+    },
+    {
+      "name": "app.db-wal",
+      "size": 0
+    }
+  ],
+  "step1_afterBackupBeforeValidate": [
+    {
+      "name": "app.db",
+      "size": 48017408
+    },
+    {
+      "name": "app.db-shm",
+      "size": 32768
+    },
+    {
+      "name": "app.db-wal",
+      "size": 0
+    },
+    {
+      "name": "pre-migrate-v41-test.db.tmp",
+      "size": 48017408
+    }
+  ],
+  "validate": {
+    "integrity": "ok",
+    "maxVersion": 41
+  },
+  "step2_afterValidateProbeClosed": [
+    {
+      "name": "app.db",
+      "size": 48017408
+    },
+    {
+      "name": "app.db-shm",
+      "size": 32768
+    },
+    {
+      "name": "app.db-wal",
+      "size": 0
+    },
+    {
+      "name": "pre-migrate-v41-test.db.tmp",
+      "size": 48017408
+    },
+    {
+      "name": "pre-migrate-v41-test.db.tmp-shm",
+      "size": 32768
+    },
+    {
+      "name": "pre-migrate-v41-test.db.tmp-wal",
+      "size": 0
+    }
+  ],
+  "step3_afterRenameTmpToFinal": [
+    {
+      "name": "app.db",
+      "size": 48017408
+    },
+    {
+      "name": "app.db-shm",
+      "size": 32768
+    },
+    {
+      "name": "app.db-wal",
+      "size": 0
+    },
+    {
+      "name": "pre-migrate-v41-test.db",
+      "size": 48017408
+    },
+    {
+      "name": "pre-migrate-v41-test.db.tmp-shm",
+      "size": 32768
+    },
+    {
+      "name": "pre-migrate-v41-test.db.tmp-wal",
+      "size": 0
+    }
+  ],
+  "finalSha256": "4d88dc168f202f0c28500fab185b9fb4ed07c4760e781a496ab91276e332bec7",
+  "finalMatchesTmpBeforeRename": true,
+  "step4_afterMinimalCleanupFix": [
+    {
+      "name": "app.db",
+      "size": 48017408
+    },
+    {
+      "name": "app.db-shm",
+      "size": 32768
+    },
+    {
+      "name": "app.db-wal",
+      "size": 0
+    },
+    {
+      "name": "pre-migrate-v41-test.db",
+      "size": 48017408
+    }
+  ],
+  "cleanedSidecars": [
+    "pre-migrate-v41-test.db.tmp-wal",
+    "pre-migrate-v41-test.db.tmp-shm"
+  ],
+  "failStep1_afterValidate": {
+    "integrity": "ok",
+    "files": [
+      {
+        "name": "app.db",
+        "size": 48017408
+      },
+      {
+        "name": "app.db-shm",
+        "size": 32768
+      },
+      {
+        "name": "app.db-wal",
+        "size": 0
+      },
+      {
+        "name": "pre-migrate-v41-fail.db.tmp",
+        "size": 48017408
+      },
+      {
+        "name": "pre-migrate-v41-fail.db.tmp-shm",
+        "size": 32768
+      },
+      {
+        "name": "pre-migrate-v41-fail.db.tmp-wal",
+        "size": 0
+      },
+      {
+        "name": "pre-migrate-v41-test.db",
+        "size": 48017408
+      }
+    ]
+  },
+  "failStep2_afterRmTmpOnly_existingBehavior": [
+    {
+      "name": "app.db",
+      "size": 48017408
+    },
+    {
+      "name": "app.db-shm",
+      "size": 32768
+    },
+    {
+      "name": "app.db-wal",
+      "size": 0
+    },
+    {
+      "name": "pre-migrate-v41-fail.db.tmp-shm",
+      "size": 32768
+    },
+    {
+      "name": "pre-migrate-v41-fail.db.tmp-wal",
+      "size": 0
+    },
+    {
+      "name": "pre-migrate-v41-test.db",
+      "size": 48017408
+    }
+  ],
+  "failStep3_afterFullCleanupFix": [
+    {
+      "name": "app.db",
+      "size": 48017408
+    },
+    {
+      "name": "app.db-shm",
+      "size": 32768
+    },
+    {
+      "name": "app.db-wal",
+      "size": 0
+    },
+    {
+      "name": "pre-migrate-v41-test.db",
+      "size": 48017408
+    }
+  ]
+}

@@ -1,0 +1,894 @@
+{
+  "source_snapshot": "D:\\_ai_temp\\kelde-930\\baseline\\prod-online-v41.db",
+  "audit_seconds": 16.62,
+  "fields": {
+    "library_files": [
+      "id",
+      "path",
+      "dir",
+      "name",
+      "ext",
+      "size_bytes",
+      "modified_at",
+      "category",
+      "category_source",
+      "scanned_at",
+      "root",
+      "summary",
+      "keywords",
+      "generation_id"
+    ],
+    "library_dirs": [
+      "path",
+      "generation_id",
+      "parent",
+      "name",
+      "direct_files",
+      "total_files",
+      "total_bytes"
+    ],
+    "library_scan_generations": [
+      "id",
+      "status",
+      "started_at",
+      "finished_at",
+      "file_count",
+      "dir_count",
+      "skipped_count",
+      "partial_scan",
+      "duration_ms",
+      "error",
+      "root_status_json",
+      "scanned_dir_count",
+      "stat_error_count",
+      "permission_error_count",
+      "skipped_rule_count",
+      "duplicate_path_count"
+    ]
+  },
+  "counts": {
+    "library_files": 30020,
+    "library_dirs": 2647,
+    "library_scan_generations": 1
+  },
+  "files": {
+    "extensions": [
+      [
+        "ipt",
+        15074
+      ],
+      [
+        "xml",
+        4357
+      ],
+      [
+        "iam",
+        2293
+      ],
+      [
+        "dwg",
+        1938
+      ],
+      [
+        "tr",
+        1100
+      ],
+      [
+        "idw",
+        963
+      ],
+      [
+        "xlf",
+        910
+      ],
+      [
+        "htm",
+        650
+      ],
+      [
+        "dxf",
+        475
+      ],
+      [
+        "ini",
+        455
+      ],
+      [
+        "xls",
+        325
+      ],
+      [
+        "pdf",
+        317
+      ],
+      [
+        "ipn",
+        264
+      ],
+      [
+        "md",
+        206
+      ],
+      [
+        "png",
+        195
+      ],
+      [
+        "ipj",
+        78
+      ],
+      [
+        "old",
+        72
+      ],
+      [
+        "iwl",
+        65
+      ],
+      [
+        "adsklib",
+        65
+      ],
+      [
+        "config",
+        65
+      ],
+      [
+        "csv",
+        44
+      ],
+      [
+        "xlsx",
+        25
+      ],
+      [
+        "json",
+        22
+      ],
+      [
+        "",
+        21
+      ],
+      [
+        "bak",
+        21
+      ],
+      [
+        "lnk",
+        6
+      ],
+      [
+        "rar",
+        6
+      ],
+      [
+        "shx",
+        4
+      ],
+      [
+        "mp4",
+        2
+      ],
+      [
+        "txt",
+        2
+      ]
+    ],
+    "extension_bytes": [
+      [
+        "ipt",
+        4438425088
+      ],
+      [
+        "iam",
+        1005174784
+      ],
+      [
+        "xlf",
+        870989145
+      ],
+      [
+        "dwg",
+        581740077
+      ],
+      [
+        "xml",
+        568547230
+      ],
+      [
+        "dxf",
+        292781491
+      ],
+      [
+        "idw",
+        216798208
+      ],
+      [
+        "xls",
+        134750720
+      ],
+      [
+        "pdf",
+        130491263
+      ],
+      [
+        "bak",
+        40597612
+      ],
+      [
+        "rar",
+        37296028
+      ],
+      [
+        "iwl",
+        25774450
+      ],
+      [
+        "ipn",
+        15234560
+      ],
+      [
+        "adsklib",
+        10121150
+      ],
+      [
+        "json",
+        3488143
+      ]
+    ],
+    "categories": [
+      [
+        "other",
+        29617
+      ],
+      [
+        "closed",
+        393
+      ],
+      [
+        "open",
+        10
+      ]
+    ],
+    "category_sources": [
+      [
+        "auto",
+        30020
+      ]
+    ],
+    "roots": [
+      {
+        "root": "G:\\LC\\AI产出\\闭式冷却塔零件装配库",
+        "count": 30020,
+        "bytes": 8387707985
+      }
+    ],
+    "drives": [
+      [
+        "G:",
+        30020
+      ]
+    ],
+    "generations": [
+      [
+        1,
+        30020
+      ]
+    ],
+    "unique_normalized_paths": 30020,
+    "duplicate_path_records": 0,
+    "duplicate_path_extra": 0,
+    "empty_paths": 0,
+    "empty_names": 0,
+    "empty_dirs": 0,
+    "invalid_format_paths_sample": [],
+    "db_size_bytes_sum": 8387707985,
+    "existing": 17860,
+    "missing": 12160,
+    "inaccessible_or_stat_error": 0,
+    "readable": 17860,
+    "existing_bytes": 4778798043,
+    "readable_bytes": 4778798043,
+    "missing_by_ext": [
+      [
+        "ipt",
+        6119
+      ],
+      [
+        "dwg",
+        1390
+      ],
+      [
+        "xml",
+        1275
+      ],
+      [
+        "iam",
+        799
+      ],
+      [
+        "idw",
+        526
+      ],
+      [
+        "dxf",
+        474
+      ],
+      [
+        "tr",
+        310
+      ],
+      [
+        "xlf",
+        266
+      ],
+      [
+        "htm",
+        190
+      ],
+      [
+        "pdf",
+        184
+      ],
+      [
+        "ini",
+        133
+      ],
+      [
+        "xls",
+        95
+      ],
+      [
+        "md",
+        78
+      ],
+      [
+        "ipn",
+        76
+      ],
+      [
+        "old",
+        72
+      ],
+      [
+        "png",
+        57
+      ],
+      [
+        "ipj",
+        25
+      ],
+      [
+        "iwl",
+        19
+      ],
+      [
+        "adsklib",
+        19
+      ],
+      [
+        "config",
+        19
+      ],
+      [
+        "csv",
+        13
+      ],
+      [
+        "json",
+        8
+      ],
+      [
+        "",
+        7
+      ],
+      [
+        "lnk",
+        2
+      ],
+      [
+        "xlsx",
+        2
+      ],
+      [
+        "txt",
+        2
+      ]
+    ],
+    "missing_by_root": [
+      [
+        "G:\\LC\\AI产出\\闭式冷却塔零件装配库",
+        12160
+      ]
+    ],
+    "existing_by_root": [
+      [
+        "G:\\LC\\AI产出\\闭式冷却塔零件装配库",
+        17860
+      ]
+    ],
+    "missing_samples": [
+      [
+        "missing",
+        "G:\\LC\\AI产出\\闭式冷却塔零件装配库\\_主数据\\1500T.csv"
+      ],
+      [
+        "missing",
+        "G:\\LC\\AI产出\\闭式冷却塔零件装配库\\_主数据\\500T出口6台风机长8500.csv"
+      ],
+      [
+        "missing",
+        "G:\\LC\\AI产出\\闭式冷却塔零件装配库\\_主数据\\550T.csv"
+      ],
+      [
+        "missing",
+        "G:\\LC\\AI产出\\闭式冷却塔零件装配库\\_主数据\\600T-HL-长5600宽3300.csv"
+      ],
+      [
+        "missing",
+        "G:\\LC\\AI产出\\闭式冷却塔零件装配库\\_主数据\\800t-卧式泵.csv"
+      ],
+      [
+        "missing",
+        "G:\\LC\\AI产出\\闭式冷却塔零件装配库\\80T-NL\\零件总览\\20T-NL-PVC板.dwg"
+      ],
+      [
+        "missing",
+        "G:\\LC\\AI产出\\闭式冷却塔零件装配库\\80T-NL\\零件总览\\20T-NL-PVC板.idw"
+      ],
+      [
+        "missing",
+        "G:\\LC\\AI产出\\闭式冷却塔零件装配库\\80T-NL\\零件总览\\40T-NL-PVC板.dwg"
+      ],
+      [
+        "missing",
+        "G:\\LC\\AI产出\\闭式冷却塔零件装配库\\80T-NL\\零件总览\\40T-NL-PVC板.idw"
+      ],
+      [
+        "missing",
+        "G:\\LC\\AI产出\\闭式冷却塔零件装配库\\80T-NL\\零件总览\\40T-NL-冷却器.ipj.old"
+      ]
+    ],
+    "stat_errors": [],
+    "summary_nonempty": 5028,
+    "keywords_nonempty": 941,
+    "modified_at_min": "2000-03-18T07:53:30.000Z",
+    "modified_at_max": "2026-12-08T10:48:00.259Z",
+    "scanned_at_distinct": 293,
+    "samples_by_extension": {
+      "md": [
+        {
+          "name": "README.md",
+          "relative": "README.md",
+          "size": 3245,
+          "mtime": "2026-12-09 09:04:40",
+          "modified_at_db": "2026-12-08T10:22:52.267Z"
+        },
+        {
+          "name": "README.md",
+          "relative": "80T-NL\\README.md",
+          "size": 2951,
+          "mtime": "2026-12-08 16:19:16",
+          "modified_at_db": "2026-12-08T08:19:16.644Z"
+        },
+        {
+          "name": "清单.md",
+          "relative": "80T-NL\\09_装配体_旧平铺\\清单.md",
+          "size": 364,
+          "mtime": "2026-12-08 16:13:57",
+          "modified_at_db": "2026-12-08T08:13:57.757Z"
+        }
+      ],
+      "csv": [
+        {
+          "name": "索引-全部.csv",
+          "relative": "索引-全部.csv",
+          "size": 460040,
+          "mtime": "2026-12-09 09:01:21",
+          "modified_at_db": "2026-12-08T10:23:54.522Z"
+        },
+        {
+          "name": "100T-1970宽.csv",
+          "relative": "_主数据\\100T-1970宽.csv",
+          "size": 21252,
+          "mtime": "2026-12-08 16:42:57",
+          "modified_at_db": "2026-12-08T08:42:57.381Z"
+        },
+        {
+          "name": "100T.csv",
+          "relative": "_主数据\\100T.csv",
+          "size": 19783,
+          "mtime": "2026-12-08 16:42:57",
+          "modified_at_db": "2026-12-08T08:42:57.380Z"
+        }
+      ],
+      "xlsx": [
+        {
+          "name": "闭式冷却塔零件主数据.xlsx",
+          "relative": "闭式冷却塔零件主数据.xlsx",
+          "size": 672136,
+          "mtime": "2026-12-08 16:39:37",
+          "modified_at_db": "2026-12-08T08:39:37.776Z"
+        },
+        {
+          "name": "主数据-全塔.xlsx",
+          "relative": "_主数据\\主数据-全塔.xlsx",
+          "size": 463456,
+          "mtime": "2026-12-09 09:03:57",
+          "modified_at_db": "2026-12-08T08:43:08.720Z"
+        },
+        {
+          "name": "600T闭式冷却塔.xlsx",
+          "relative": "600T\\零件总览\\600T闭式冷却塔.xlsx",
+          "size": 10540,
+          "mtime": "2026-04-27 08:48:39",
+          "modified_at_db": "2026-04-27T00:48:39.838Z"
+        }
+      ],
+      "iam": [
+        {
+          "name": "0.5t 水箱.iam",
+          "relative": "80T-NL\\零件总览\\0.5t 水箱.iam",
+          "size": 274432,
+          "mtime": "2024-07-17 15:20:48",
+          "modified_at_db": "2024-07-17T07:20:48.400Z"
+        },
+        {
+          "name": "10#风机.iam",
+          "relative": "80T-NL\\零件总览\\10#风机.iam",
+          "size": 376320,
+          "mtime": "2026-09-09 12:07:58",
+          "modified_at_db": "2026-09-09T04:07:58.640Z"
+        },
+        {
+          "name": "20T-NL-冷却器.iam",
+          "relative": "80T-NL\\零件总览\\20T-NL-冷却器.iam",
+          "size": 450048,
+          "mtime": "2026-11-24 10:28:39",
+          "modified_at_db": "2026-11-24T02:28:39.067Z"
+        }
+      ],
+      "ipt": [
+        {
+          "name": "0.5t上箱板.ipt",
+          "relative": "80T-NL\\零件总览\\0.5t上箱板.ipt",
+          "size": 273920,
+          "mtime": "2024-07-17 15:20:47",
+          "modified_at_db": "2024-07-17T07:20:47.930Z"
+        },
+        {
+          "name": "0.5t水箱底板.ipt",
+          "relative": "80T-NL\\零件总览\\0.5t水箱底板.ipt",
+          "size": 73728,
+          "mtime": "2024-07-17 15:20:47",
+          "modified_at_db": "2024-07-17T07:20:47.692Z"
+        },
+        {
+          "name": "0.5t水箱盖.ipt",
+          "relative": "80T-NL\\零件总览\\0.5t水箱盖.ipt",
+          "size": 317440,
+          "mtime": "2024-07-17 15:20:47",
+          "modified_at_db": "2024-07-17T07:20:47.568Z"
+        }
+      ],
+      "png": [
+        {
+          "name": "Autodesk_Logo_Black.png",
+          "relative": "80T-NL\\零件总览\\Autodesk_Logo_Black.png",
+          "size": 4906,
+          "mtime": "2013-02-06 03:53:30",
+          "modified_at_db": "2013-02-05T19:53:30.000Z"
+        },
+        {
+          "name": "minus.png",
+          "relative": "80T-NL\\零件总览\\minus.png",
+          "size": 167,
+          "mtime": "2008-07-22 20:45:44",
+          "modified_at_db": "2008-07-22T12:45:44.000Z"
+        },
+        {
+          "name": "plus.png",
+          "relative": "80T-NL\\零件总览\\plus.png",
+          "size": 172,
+          "mtime": "2008-07-22 20:45:48",
+          "modified_at_db": "2008-07-22T12:45:48.000Z"
+        }
+      ],
+      "xls": [
+        {
+          "name": "clearance.xls",
+          "relative": "80T-NL\\零件总览\\clearance.xls",
+          "size": 124416,
+          "mtime": "2009-04-13 23:30:45",
+          "modified_at_db": "2009-04-13T15:30:45.000Z"
+        },
+        {
+          "name": "PartsListGroup1.xls",
+          "relative": "80T-NL\\零件总览\\PartsListGroup1.xls",
+          "size": 67072,
+          "mtime": "2012-02-28 16:20:06",
+          "modified_at_db": "2012-02-28T08:20:06.000Z"
+        },
+        {
+          "name": "PartsListGroup1b.xls",
+          "relative": "80T-NL\\零件总览\\PartsListGroup1b.xls",
+          "size": 73216,
+          "mtime": "2012-02-28 16:20:24",
+          "modified_at_db": "2012-02-28T08:20:24.000Z"
+        }
+      ],
+      "pdf": [
+        {
+          "name": "Blank - DVR Carousel.pdf",
+          "relative": "80T-NL\\09_装配体\\_引用\\80T-NL\\Templates\\Blank - DVR Carousel.pdf",
+          "size": 55246,
+          "mtime": "2016-06-01 10:57:22",
+          "modified_at_db": "2016-06-01T02:57:22.000Z"
+        },
+        {
+          "name": "Blank.pdf",
+          "relative": "80T-NL\\09_装配体\\_引用\\80T-NL\\Templates\\Blank.pdf",
+          "size": 27298,
+          "mtime": "2016-05-12 04:54:48",
+          "modified_at_db": "2016-05-11T20:54:48.000Z"
+        },
+        {
+          "name": "Sample Assembly Template.pdf",
+          "relative": "80T-NL\\09_装配体\\_引用\\80T-NL\\Templates\\Sample Assembly Template.pdf",
+          "size": 1048232,
+          "mtime": "2016-06-01 16:50:27",
+          "modified_at_db": "2016-06-01T08:50:27.000Z"
+        }
+      ],
+      "dwg": [
+        {
+          "name": "Standard.dwg",
+          "relative": "80T-NL\\09_装配体\\_引用\\80T-NL\\Templates\\Standard.dwg",
+          "size": 161245,
+          "mtime": "2017-02-14 15:53:26",
+          "modified_at_db": "2017-02-14T07:53:26.000Z"
+        },
+        {
+          "name": "自动填写标题栏.dwg",
+          "relative": "80T-NL\\09_装配体\\_引用\\80T-NL\\Templates\\自动填写标题栏.dwg",
+          "size": 225781,
+          "mtime": "2023-11-04 09:26:07",
+          "modified_at_db": "2023-11-04T01:26:07.000Z"
+        },
+        {
+          "name": "am_bsi.dwg",
+          "relative": "80T-NL\\09_装配体\\_引用\\80T-NL\\Templates\\Metric\\am_bsi.dwg",
+          "size": 296992,
+          "mtime": "2017-02-17 09:13:55",
+          "modified_at_db": "2017-02-17T01:13:55.000Z"
+        }
+      ],
+      "dxf": [
+        {
+          "name": "400T排板图2026-7-16.dxf",
+          "relative": "400T\\09_装配体_旧平铺\\_引用\\400T\\400T排板图2026-7-16.dxf",
+          "size": 1722329,
+          "mtime": "2026-07-16 14:42:58",
+          "modified_at_db": "2026-07-16T06:42:58.910Z"
+        }
+      ]
+    }
+  },
+  "dirs": {
+    "count": 2647,
+    "by_generation": [
+      [
+        1,
+        2647
+      ]
+    ],
+    "exists": 1885,
+    "missing": 762,
+    "inaccessible": 0,
+    "duplicate_normalized_paths": 0,
+    "depth_relative_to_root": [
+      [
+        "0",
+        1
+      ],
+      [
+        "1",
+        22
+      ],
+      [
+        "10",
+        416
+      ],
+      [
+        "11",
+        11
+      ],
+      [
+        "2",
+        252
+      ],
+      [
+        "3",
+        25
+      ],
+      [
+        "4",
+        23
+      ],
+      [
+        "5",
+        85
+      ],
+      [
+        "6",
+        261
+      ],
+      [
+        "7",
+        658
+      ],
+      [
+        "8",
+        504
+      ],
+      [
+        "9",
+        389
+      ]
+    ],
+    "absolute_path_component_depth": [
+      [
+        3,
+        1
+      ],
+      [
+        4,
+        22
+      ],
+      [
+        5,
+        252
+      ],
+      [
+        6,
+        25
+      ],
+      [
+        7,
+        23
+      ],
+      [
+        8,
+        85
+      ],
+      [
+        9,
+        261
+      ],
+      [
+        10,
+        658
+      ],
+      [
+        11,
+        504
+      ],
+      [
+        12,
+        389
+      ],
+      [
+        13,
+        416
+      ],
+      [
+        14,
+        11
+      ]
+    ],
+    "roots_actual": [
+      {
+        "root": "G:\\LC\\AI产出\\闭式冷却塔零件装配库",
+        "indexed_files": 30020,
+        "indexed_bytes": 8387707985,
+        "exists": true,
+        "actual_dirs": 2164,
+        "actual_files": 20681,
+        "walk_error": 0
+      }
+    ]
+  },
+  "scan_generations": [
+    {
+      "id": 1,
+      "status": "active",
+      "started_at": "2026-12-08T11:07:52.770Z",
+      "finished_at": "2026-12-18T07:27:29.397Z",
+      "file_count": 30020,
+      "dir_count": 2647,
+      "skipped_count": 0,
+      "partial_scan": 0,
+      "duration_ms": null,
+      "error": null,
+      "root_status_json": null,
+      "scanned_dir_count": 0,
+      "stat_error_count": 0,
+      "permission_error_count": 0,
+      "skipped_rule_count": 0,
+      "duplicate_path_count": 0
+    }
+  ],
+  "related": {
+    "settings_library_keys": {
+      "libraryRoot": "G:\\LC\\AI产出\\闭式冷却塔零件装配库",
+      "libraryRoots": "[\"G:\\\\LC\\\\AI产出\\\\闭式冷却塔零件装配库\"]",
+      "libraryLastScanAt": "2026-12-08T11:09:17.323Z",
+      "rootDir": "G:\\LC\\AI产出\\冷却塔资料"
+    },
+    "tower_configurations_count": 18,
+    "projects": [
+      {
+        "id": "048f5639-5dfc-4623-b6cb-3c7fe938a92a",
+        "code": "KBL-100T-2026-12-10",
+        "name": "福州聚利泰合国际贸易有限公司 KBL-100T 2026-12-10",
+        "root_dir": "G:\\LC\\AI产出\\冷却塔资料\\KBL-100T-2026-12-10"
+      },
+      {
+        "id": "20b8094b-a750-472e-a6e9-f6aef08c8549",
+        "code": "KBL-300T-400T-500T-2026-9-3",
+        "name": "江阴鑫之东科技有限公司",
+        "root_dir": "G:\\LC\\AI产出\\冷却塔资料\\KBL-300T-400T-500T-2026-9-3"
+      },
+      {
+        "id": "21d52262-de86-483a-b0db-70da587afebf",
+        "code": "KBL-50T-2026-12-10",
+        "name": "福州聚利泰合国际贸易有限公司 KBL-50T 2026-12-10",
+        "root_dir": "G:\\LC\\AI产出\\冷却塔资料\\KBL-50T-2026-12-10"
+      },
+      {
+        "id": "6a25000f-bd0c-4ea9-8a43-c7043638d1a4",
+        "code": "KBL-300T-2026-12-08",
+        "name": "福州景城贸易有限公司 KBL-300T 2026-12-08",
+        "root_dir": "G:\\LC\\AI产出\\冷却塔资料\\KBL-300T-2026-12-08"
+      },
+      {
+        "id": "968db64c-6d71-4281-8827-f6cb89046dac",
+        "code": "KBL-500T-2026-12-08-2#删除2026-12-08T0600",
+        "name": "福州聚利泰合国际贸易有限公司 KBL-500T 2026-12-08",
+        "root_dir": "G:\\LC\\AI产出\\冷却塔资料\\KBL-500T-2026-12-08-2"
+      },
+      {
+        "id": "9be4ec21-8ac8-4c72-a0a8-30ae29b8ed75",
+        "code": "KBL-300T-2026-12-10",
+        "name": "聚利泰合国际贸易有限公司配置表.300T-400T-500T",
+        "root_dir": "G:\\LC\\AI产出\\冷却塔资料\\KBL-300T-2026-12-10"
+      },
+      {
+        "id": "9f9a6476-b833-4a5b-95e7-5cce1b92a2b5",
+        "code": "KBL-350T-2026-12-14",
+        "name": "KBL-350T 2026-12-14",
+        "root_dir": "G:\\LC\\AI产出\\冷却塔资料\\KBL-350T-2026-12-14"
+      },
+      {
+        "id": "bc5932cc-200a-4c93-8d0c-9f2e86e1247c",
+        "code": "KBL-500T-2026-12-08",
+        "name": "福州聚利泰合国际贸易有限公司 KBL-500T 2026-12-08",
+        "root_dir": "G:\\LC\\AI产出\\冷却塔资料\\KBL-500T-2026-12-08"
+      },
+      {
+        "id": "e2fc2d12-ac8c-4b1f-8565-af704c0a2f96",
+        "code": "江阴鑫之东-KBL-300T-400T-500T#删除2026-12-09T0422",
+        "name": "江阴鑫之东科技有限公司",
+        "root_dir": "G:\\LC\\AI产出\\冷却塔资料\\江阴鑫之东-KBL-300T-400T-500T"
+      },
+      {
+        "id": "f193dda0-57a5-4a60-b156-a05e9588ccdb",
+        "code": "KBL-3-KBL-8-2026-12-07#删除2026-12-08T0012",
+        "name": "上海兆力电炉设备有限公司 KBL-3# / KBL-8# 2026-12-07",
+        "root_dir": "G:\\LC\\AI产出\\冷却塔资料\\KBL-3-KBL-8-2026-12-07"
+      }
+    ],
+    "old_document_fts_rows": 0,
+    "old_library_tables_have_version_or_config_binding": false
+  }
+}

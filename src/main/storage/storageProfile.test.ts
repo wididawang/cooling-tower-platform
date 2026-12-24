@@ -138,6 +138,21 @@ describe('TASK-01 存储位置固定与阻断', () => {
     expect(resolveStorageProfile({ bootstrapDirOverride: bootstrapDir }).status).toBe('needs-choice')
   })
 
+  it('已有配置且无未确认双库时，启动探测不打开旧库/便携库的 SQLite 文件（不调用 inspectDb）', () => {
+    const legacyDb = legacyProfile().dbPath
+    createDbFile(legacyDb)
+    const custom = customProfile(path.join(dir, 'custom-data'))
+    saveStoredProfile(custom, bootstrapDir)
+    const inspectDb = vi.fn(() => ({
+      schemaVersion: 41,
+      counts: { projects: 1, purchaseOrders: 0, libraryFiles: 0, coolingProducts: 0 }
+    }))
+    const result = resolveStorageProfile({ bootstrapDirOverride: bootstrapDir, inspectDb })
+    expect(result.status).toBe('ready')
+    if (result.status === 'ready') expect(result.profile.mode).toBe('custom')
+    expect(inspectDb).not.toHaveBeenCalled()
+  })
+
   it('备份目录不可写（被同名文件占用）或配置损坏时阻断', () => {
     const profile = customProfile(path.join(dir, 'custom-data'))
     createDbFile(profile.backupDir) // 用普通文件占住备份目录路径，导致 cannot write dir

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { DragEvent } from 'react'
-import { ChevronDown, ChevronRight, Copy, RefreshCw, SquareArrowOutUpRight } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
+import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react'
 import type {
   ConfigDetail,
   ConfigMaterial,
@@ -29,12 +30,13 @@ import { askConfirm } from '@renderer/store/confirmStore'
 import { toastError, toastSuccess } from '@renderer/store/toastStore'
 import { formatDateTime } from '@renderer/utils/format'
 import MaterialImportModal from './MaterialImportModal'
+import ConfigurationLibraryPanel from './ConfigurationLibraryPanel'
 
 /**
  * 工程资料库（V4.0 极简商务风）：
- * 左：产品型号与配置树  |  中：资料列表（型号 / 规格 / 配置 / 资料状态 / 文件状态 / 更新时间）
- * 右：详情面板（基本参数 / 单台用料 / CAD 文件 / Inventor 文件 / 版本）。
- * 业务逻辑与接口沿用 V4.0 P1/P3：配置改动自动升版；工程文件只读绑定，不复制、不改原始文件。
+ * 左：产品型号与配置树  |  中：资料列表（型号 / 规格 / 配置 / 资料状态 / 历史文件 / 更新时间）
+ * 右：详情面板（基本参数 / 单台用料 / 关联资料库 / 历史 CAD / 历史 Inventor / 版本）。
+ * 业务逻辑与接口沿用既有实现：新资料统一走受管资料库；旧工程文件路径绑定只保留只读兼容，不再提供选择/保存入口。
  */
 
 const CATEGORY_LABELS: Record<string, string> = { closed: '闭式', open: '开式' }
@@ -86,37 +88,12 @@ function statusLabel(status: string): string {
   return status
 }
 
-const ROLE_LABELS: Record<string, string> = {
-  cad_main: 'CAD 主图',
-  cad: 'CAD 图纸',
-  iam: 'Inventor 装配',
-  ipt: 'Inventor 零件',
-  other: '其他'
-}
-
-interface BindingForm {
-  sourceRoot: string
-  cadDirectory: string
-  cadMainFile: string
-  inventorDirectory: string
-  inventorAssemblyFile: string
-}
-
-const EMPTY_BINDING: BindingForm = {
-  sourceRoot: '',
-  cadDirectory: '',
-  cadMainFile: '',
-  inventorDirectory: '',
-  inventorAssemblyFile: ''
-}
-
-/** 列表里的两列实时状态：由 configDetail + fileSet 现算，不新增后端字段 */
+/** 列表实时状态：仅由 configDetail 现算 */
 interface ConfigLiveStatus {
   data: 'complete' | 'incomplete' | 'error'
-  file: 'bound' | 'unbound' | 'missing'
 }
 
-type DetailTabKey = 'basic' | 'materials' | 'cad' | 'inventor' | 'versions'
+type DetailTabKey = 'basic' | 'materials' | 'cad' | 'inventor' | 'library' | 'versions'
 
 function dataStatusBadge(state: ConfigLiveStatus['data'] | undefined): JSX.Element {
   if (state === 'complete') return <StatusBadge tone="success" dot>完整</StatusBadge>
@@ -125,23 +102,11 @@ function dataStatusBadge(state: ConfigLiveStatus['data'] | undefined): JSX.Eleme
   return <StatusBadge tone="neutral">—</StatusBadge>
 }
 
-function fileStatusBadge(state: ConfigLiveStatus['file'] | undefined): JSX.Element {
-  if (state === 'bound') return <StatusBadge tone="success" dot>已绑定</StatusBadge>
-  if (state === 'missing') return <StatusBadge tone="danger" dot>缺失</StatusBadge>
-  if (state === 'unbound') return <StatusBadge tone="neutral">未绑定</StatusBadge>
-  return <StatusBadge tone="neutral">—</StatusBadge>
-}
-
-async function copyText(text: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text)
-    toastSuccess('已复制完整路径')
-  } catch {
-    toastError('复制失败：系统剪贴板不可用')
-  }
-}
-
 export default function EngineeringPage(): JSX.Element {
+  const [searchParams] = useSearchParams()
+  const queryModelId = searchParams.get('model')
+  const queryConfigId = searchParams.get('config')
+  const queryKeyword = searchParams.get('q') ?? ''
   const [models, setModels] = useState<EngineeringModel[]>([])
   const [configs, setConfigs] = useState<ConfigSummary[]>([])
   const [selectedModelId, setSelectedModelId] = useState<string | null>(null)
@@ -152,7 +117,7 @@ export default function EngineeringPage(): JSX.Element {
   const [refreshing, setRefreshing] = useState(false)
 
   // 列表筛选
-  const [keyword, setKeyword] = useState('')
+  const [keyword, setKeyword] = useState(queryKeyword)
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
   const [dataFilter, setDataFilter] = useState('all')
@@ -171,8 +136,6 @@ export default function EngineeringPage(): JSX.Element {
   const [dragOverMaterialId, setDragOverMaterialId] = useState<string | null>(null)
 
   const [fileSet, setFileSet] = useState<FileSetDetail | null>(null)
-  const [binding, setBinding] = useState<BindingForm>(EMPTY_BINDING)
-  const [fileBusy, setFileBusy] = useState(false)
   const configId = detail?.config.id ?? null
   const configRevision = detail?.config.currentRevisionId ?? null
 
@@ -200,25 +163,48 @@ export default function EngineeringPage(): JSX.Element {
     setDetail(res.data)
   }, [])
 
-  // 首次进入：拉塔型与配置，自动选中第一个塔型的第一套配置
+  // 首次进入：拉塔型与配置；支持全局搜索带 model / config / q 参数定位
   useEffect(() => {
     let cancelled = false
     void (async () => {
       const lists = await refreshLists()
       if (cancelled) return
-      const firstModel = lists.models[0]?.id ?? null
-      setSelectedModelId(firstModel)
-      const firstConfig = lists.configs.find((item) => item.towerModelId === firstModel)?.id ?? null
-      setSelectedConfigId(firstConfig)
+      const urlConfig = queryConfigId ? lists.configs.find((item) => item.id === queryConfigId) : undefined
+      const urlModel = queryModelId ? lists.models.find((item) => item.id === queryModelId) : undefined
+      const targetModel =
+        urlConfig?.towerModelId ?? urlModel?.id ?? lists.models[0]?.id ?? null
+      const targetConfig =
+        urlConfig?.id ?? lists.configs.find((item) => item.towerModelId === targetModel)?.id ?? null
+      setSelectedModelId(targetModel)
+      setSelectedConfigId(targetConfig)
       setLoading(false)
-      await loadDetail(firstConfig)
+      await loadDetail(targetConfig)
     })()
     return () => {
       cancelled = true
     }
-  }, [refreshLists, loadDetail])
+  }, [refreshLists, loadDetail, queryModelId, queryConfigId])
 
-  // 列表的「资料状态 / 文件状态」：逐套配置取详情与工程文件状态现算
+  // 全局搜索跳到本页时同步关键词与选中项
+  useEffect(() => {
+    setKeyword(queryKeyword)
+  }, [queryKeyword])
+
+  useEffect(() => {
+    if (!queryConfigId && !queryModelId) return
+    const targetConfig =
+      (queryConfigId ? configs.find((item) => item.id === queryConfigId)?.id : undefined) ??
+      (queryModelId ? configs.find((item) => item.towerModelId === queryModelId)?.id : undefined)
+    const targetModel =
+      (queryConfigId ? configs.find((item) => item.id === queryConfigId)?.towerModelId : undefined) ?? queryModelId
+    if (targetModel) setSelectedModelId(targetModel)
+    if (targetConfig) {
+      setSelectedConfigId(targetConfig)
+      void loadDetail(targetConfig)
+    }
+  }, [queryConfigId, queryModelId, configs, loadDetail])
+
+  // 列表的资料状态：只读取配置详情（数据库），不再访问任何外部工程目录
   useEffect(() => {
     let cancelled = false
     void (async () => {
@@ -228,20 +214,13 @@ export default function EngineeringPage(): JSX.Element {
       }
       const pairs = await Promise.all(
         configs.map(async (cfg) => {
-          const [detailRes, fileRes] = await Promise.all([
-            window.api.engineering.configDetail(cfg.id),
-            window.api.engineering.fileSet(cfg.id)
-          ])
+          const detailRes = await window.api.engineering.configDetail(cfg.id)
           let data: ConfigLiveStatus['data'] = 'complete'
           if (detailRes.ok) {
             if (detailRes.data.issues.some((issue) => issue.level === 'error')) data = 'error'
             else if (detailRes.data.issues.some((issue) => issue.level === 'warn')) data = 'incomplete'
           }
-          let file: ConfigLiveStatus['file'] = 'unbound'
-          if (fileRes.ok && fileRes.data.set) {
-            file = fileRes.data.issues.some((issue) => issue.level === 'error') ? 'missing' : 'bound'
-          }
-          return [cfg.id, { data, file }] as const
+          return [cfg.id, { data }] as const
         })
       )
       if (cancelled) return
@@ -256,7 +235,6 @@ export default function EngineeringPage(): JSX.Element {
   useEffect(() => {
     if (!configId) {
       setFileSet(null)
-      setBinding(EMPTY_BINDING)
       return
     }
     let cancelled = false
@@ -268,104 +246,11 @@ export default function EngineeringPage(): JSX.Element {
         return
       }
       setFileSet(res.data)
-      setBinding({
-        sourceRoot: res.data.set?.sourceRoot ?? '',
-        cadDirectory: res.data.set?.cadDirectory ?? '',
-        cadMainFile: res.data.set?.cadMainFile ?? '',
-        inventorDirectory: res.data.set?.inventorDirectory ?? '',
-        inventorAssemblyFile: res.data.set?.inventorAssemblyFile ?? ''
-      })
     })()
     return () => {
       cancelled = true
     }
   }, [configId, configRevision])
-
-  const runFileAction = async (
-    action: () => Promise<{ ok: true; data: FileSetDetail } | { ok: false; error: string }>,
-    successText?: string
-  ): Promise<void> => {
-    if (fileBusy) return
-    setFileBusy(true)
-    try {
-      const res = await action()
-      if (!res.ok) {
-        toastError(res.error)
-        return
-      }
-      setFileSet(res.data)
-      if (successText) toastSuccess(successText)
-    } finally {
-      setFileBusy(false)
-    }
-  }
-
-  const pickBindingPath = async (field: keyof BindingForm, mode: 'dir' | 'file'): Promise<void> => {
-    const labels: Record<keyof BindingForm, string> = {
-      sourceRoot: '选择原始资料根目录',
-      cadDirectory: '选择 CAD 图纸目录',
-      cadMainFile: '选择 CAD 主图',
-      inventorDirectory: '选择 Inventor 模型目录',
-      inventorAssemblyFile: '选择 Inventor 装配主文件'
-    }
-    const current = binding[field].trim()
-    const fallbackDir = binding.cadDirectory.trim() || binding.inventorDirectory.trim() || undefined
-    const input = {
-      title: labels[field],
-      defaultPath: mode === 'dir' ? current || fallbackDir : fallbackDir,
-      extensions: field === 'cadMainFile' ? ['dwg', 'dxf'] : field === 'inventorAssemblyFile' ? ['iam'] : undefined
-    }
-    const picked =
-      mode === 'dir' ? await window.api.engineering.pickDir(input) : await window.api.engineering.pickFile(input)
-    if (!picked.ok) {
-      toastError(picked.error)
-      return
-    }
-    if (!picked.data) return
-    setBinding((prev) => ({ ...prev, [field]: picked.data as string }))
-  }
-
-  const saveBinding = async (): Promise<void> => {
-    if (!detail) return
-    const toValue = (value: string): string | null => value.trim() || null
-    await runFileAction(
-      () =>
-        window.api.engineering.saveFileBinding({
-          configurationId: detail.config.id,
-          sourceRoot: toValue(binding.sourceRoot),
-          cadDirectory: toValue(binding.cadDirectory),
-          cadMainFile: toValue(binding.cadMainFile),
-          inventorDirectory: toValue(binding.inventorDirectory),
-          inventorAssemblyFile: toValue(binding.inventorAssemblyFile)
-        }),
-      '工程文件绑定已保存'
-    )
-    await refreshLists()
-    await loadDetail(detail.config.id)
-  }
-
-  const scanFiles = async (): Promise<void> => {
-    if (!detail) return
-    await runFileAction(
-      () => window.api.engineering.scanFileSet({ configurationId: detail.config.id }),
-      '目录扫描完成，已刷新文件索引（原始文件未改动）'
-    )
-  }
-
-  const checkFiles = async (): Promise<void> => {
-    if (!detail) return
-    await runFileAction(() => window.api.engineering.checkFileSet(detail.config.id), '文件状态已检查')
-  }
-
-  const openFile = async (absPath: string): Promise<void> => {
-    const res = await window.api.engineering.openFile(absPath)
-    if (!res.ok) toastError(res.error)
-  }
-
-  const openFolder = async (absPath: string): Promise<void> => {
-    const res = await window.api.engineering.openFolder(absPath)
-    if (!res.ok) toastError(res.error)
-  }
 
   const selectModel = (modelId: string): void => {
     setSelectedModelId(modelId)
@@ -384,18 +269,12 @@ export default function EngineeringPage(): JSX.Element {
     void loadDetail(configId)
   }
 
-  /** 刷新索引：重拉列表 + 对当前配置做一次只读目录扫描 */
+  /** 刷新索引：重拉列表与配置详情；历史工程文件不再自动扫描旧目录 */
   const refreshIndex = async (): Promise<void> => {
     if (refreshing) return
     setRefreshing(true)
     try {
       await refreshLists()
-      const canScan = Boolean(fileSet?.set && (fileSet.set.cadDirectory || fileSet.set.inventorDirectory))
-      if (detail && canScan) {
-        const res = await window.api.engineering.scanFileSet({ configurationId: detail.config.id })
-        if (!res.ok) toastError(res.error)
-        else setFileSet(res.data)
-      }
       if (detail) await loadDetail(detail.config.id)
       toastSuccess('索引已刷新')
     } finally {
@@ -706,28 +585,31 @@ export default function EngineeringPage(): JSX.Element {
     )
   }
 
-  /** 拖入采购清单 Excel：拿真实路径交给主进程解析，识别结果先进预览窗 */
+  /** 拖入采购清单 Excel：直接把文件字节交给主进程，先归档到内置资料库，再从受管副本解析 */
   const readDroppedMaterialFile = async (files: File[]): Promise<void> => {
     if (!detail || files.length === 0) return
-    const paths = window.api.purchase.pathsFromDrop(files)
-    const target = paths.find((item) => /\.(xlsx|xlsm)$/i.test(item)) ?? paths[0]
+    const target = files.find((item) => /\.(xlsx|xlsm)$/i.test(item.name)) ?? files[0]
     if (!target) {
-      toastError('没拿到文件路径，请从资源管理器直接拖 Excel 文件进来')
+      toastError('请选择 .xlsx 格式的采购清单或订单配置表')
       return
     }
-    if (!/\.(xlsx|xlsm)$/i.test(target)) {
+    if (!/\.(xlsx|xlsm)$/i.test(target.name)) {
       toastError('只认 .xlsx 格式的采购清单或订单配置表')
       return
     }
     if (materialImportBusy) return
     setMaterialImportBusy(true)
     try {
-      const res = await window.api.engineering.parseMaterialImport(target)
+      const bytes = new Uint8Array(await target.arrayBuffer())
+      const res = await window.api.engineering.parseMaterialImport({ fileName: target.name, bytes })
       if (!res.ok) {
         toastError(res.error)
         return
       }
       if (res.data.rows.length === 0) {
+        if (res.data.libraryFileId) {
+          await window.api.library.deleteFile({ fileId: res.data.libraryFileId })
+        }
         toastError(res.data.skipped.length > 0 ? '这个文件里的行都缺型号规格，没识别出能导入的物料' : '这个文件里没识别出物料行')
         return
       }
@@ -845,8 +727,6 @@ export default function EngineeringPage(): JSX.Element {
 
   const issueCount = detail ? detail.issues.length : 0
   const missingQtyIssueCount = detail ? detail.issues.filter((issue) => issue.code === 'QTY_MISSING').length : 0
-  const fileErrorMessage = fileSet?.issues.some((issue) => issue.level === 'error')
-
   // ---------- 表格列 ----------
   const listColumns: DataTableColumn<ConfigSummary>[] = [
     {
@@ -870,7 +750,6 @@ export default function EngineeringPage(): JSX.Element {
       )
     },
     { key: 'dataStatus', title: '资料状态', width: 76, render: (cfg) => dataStatusBadge(statusMap[cfg.id]?.data) },
-    { key: 'fileStatus', title: '文件状态', width: 76, render: (cfg) => fileStatusBadge(statusMap[cfg.id]?.file) },
     {
       key: 'updatedAt',
       title: '更新时间',
@@ -997,6 +876,14 @@ export default function EngineeringPage(): JSX.Element {
     }
   ]
 
+  const ROLE_LABELS: Record<string, string> = {
+    cad_main: 'CAD 主图',
+    cad: 'CAD 图纸',
+    iam: 'Inventor 装配',
+    ipt: 'Inventor 零件',
+    other: '其他'
+  }
+
   const fileEntryColumns: DataTableColumn<FileSetDetail['entries'][number]>[] = [
     {
       key: 'fileRole',
@@ -1006,9 +893,9 @@ export default function EngineeringPage(): JSX.Element {
     },
     {
       key: 'relativePath',
-      title: '相对路径',
+      title: '历史相对路径（归档）',
       render: (entry) => (
-        <span className="block max-w-[220px] truncate font-mono text-[11.5px] text-primary" title={entry.absolutePath}>
+        <span className="block max-w-[260px] truncate font-mono text-[11.5px] text-primary" title={entry.absolutePath}>
           {entry.relativePath}
         </span>
       )
@@ -1024,35 +911,10 @@ export default function EngineeringPage(): JSX.Element {
       )
     },
     {
-      key: 'existsStatus',
+      key: 'archived',
       title: '状态',
-      width: 72,
-      render: (entry) =>
-        entry.existsStatus === 'exists' ? <StatusBadge tone="success">存在</StatusBadge> : <StatusBadge tone="danger">丢失</StatusBadge>
-    },
-    {
-      key: 'actions',
-      title: '操作',
-      width: 150,
-      render: (entry) =>
-        entry.existsStatus === 'exists' ? (
-          <span className="inline-flex items-center gap-3">
-            <button type="button" className="v4-link" onClick={() => void openFile(entry.absolutePath)}>
-              打开
-            </button>
-            <button
-              type="button"
-              className="v4-link v4-link-muted"
-              onClick={() => void openFolder(entry.absolutePath.replace(/[\\/][^\\/]+$/, ''))}
-            >
-              文件夹
-            </button>
-          </span>
-        ) : (
-          <span className="block max-w-[180px] truncate text-[11.5px] text-critical" title={entry.absolutePath}>
-            {entry.absolutePath}
-          </span>
-        )
+      width: 96,
+      render: () => <StatusBadge tone="neutral">仅归档</StatusBadge>
     }
   ]
 
@@ -1076,86 +938,11 @@ export default function EngineeringPage(): JSX.Element {
   const tabList: DetailTab[] = [
     { key: 'basic', label: '基本参数' },
     { key: 'materials', label: '单台用料' },
-    { key: 'cad', label: 'CAD' },
-    { key: 'inventor', label: 'Inventor' },
+    { key: 'library', label: '关联资料库' },
+    { key: 'cad', label: '历史 CAD 归档' },
+    { key: 'inventor', label: '历史 Inventor 归档' },
     { key: 'versions', label: '版本' }
   ]
-
-  const bindingRowsForCad: Array<[keyof BindingForm, string, 'dir' | 'file']> = [
-    ['sourceRoot', '原始资料根目录', 'dir'],
-    ['cadDirectory', 'CAD 图纸目录', 'dir'],
-    ['cadMainFile', 'CAD 主图（.dwg/.dxf）', 'file']
-  ]
-  const bindingRowsForInventor: Array<[keyof BindingForm, string, 'dir' | 'file']> = [
-    ['inventorDirectory', 'Inventor 模型目录', 'dir'],
-    ['inventorAssemblyFile', 'Inventor 装配主文件（.iam）', 'file']
-  ]
-
-  const renderBindingRow = ([field, label, mode]: [keyof BindingForm, string, 'dir' | 'file']): JSX.Element => (
-    <div key={field} className="grid gap-1.5 md:grid-cols-[132px_minmax(0,1fr)_auto] md:items-center">
-      <label className="text-[12px] text-secondary">{label}</label>
-      <input
-        className="v4-input"
-        value={binding[field]}
-        placeholder={mode === 'dir' ? '绝对路径，支持本地磁盘与网络共享（UNC）' : '文件绝对路径'}
-        onChange={(event) => setBinding((prev) => ({ ...prev, [field]: event.target.value }))}
-      />
-      <div className="flex gap-1.5">
-        <SecondaryButton size="sm" disabled={fileBusy} onClick={() => void pickBindingPath(field, mode)}>
-          {mode === 'dir' ? '选择目录' : '选择文件'}
-        </SecondaryButton>
-        {binding[field].trim() ? (
-          <SecondaryButton
-            size="sm"
-            onClick={() => void (mode === 'dir' ? openFolder(binding[field].trim()) : openFile(binding[field].trim()))}
-          >
-            打开
-          </SecondaryButton>
-        ) : null}
-      </div>
-    </div>
-  )
-
-  const renderBindingActions = (): JSX.Element => (
-    <div className="flex flex-wrap items-center gap-2">
-      <PrimaryButton size="sm" disabled={fileBusy} onClick={() => void saveBinding()}>
-        保存绑定
-      </PrimaryButton>
-      <SecondaryButton size="sm" disabled={fileBusy} onClick={() => void scanFiles()}>
-        {fileBusy ? '处理中…' : '扫描目录'}
-      </SecondaryButton>
-      <SecondaryButton size="sm" disabled={fileBusy} onClick={() => void checkFiles()}>
-        检查文件状态
-      </SecondaryButton>
-      <span className="text-[11.5px] text-tertiary">
-        {fileSet ? `已索引 ${fileSet.entries.filter((entry) => entry.existsStatus === 'exists').length} 个文件` : '尚未读取'}
-        {fileErrorMessage ? ' · 有文件异常' : ''}
-      </span>
-    </div>
-  )
-
-  const renderFileIssues = (): JSX.Element | null => {
-    if (!fileSet) return null
-    if (fileSet.issues.length > 0) {
-      return (
-        <div className="mt-2 space-y-1.5">
-          {fileSet.issues.map((issue, index) => (
-            <div
-              key={`${issue.code}-${index}`}
-              className={issue.level === 'error' ? 'v4-notice v4-notice-error' : 'v4-notice v4-notice-warning'}
-            >
-              {issue.level === 'error' ? '错误：' : '提示：'}
-              {issue.message}
-            </div>
-          ))}
-        </div>
-      )
-    }
-    if (fileSet.set) {
-      return <div className="v4-notice v4-notice-success mt-2">工程文件已绑定，已索引的文件都存在</div>
-    }
-    return null
-  }
 
   const renderEntries = (prefix: 'cad/' | 'inventor/'): JSX.Element | null => {
     if (!fileSet) return null
@@ -1163,7 +950,7 @@ export default function EngineeringPage(): JSX.Element {
     if (entries.length === 0) return null
     return (
       <div className="mt-3">
-        <div className="mb-1.5 text-[12px] text-secondary">已索引文件（{entries.length} 个）</div>
+        <div className="mb-1.5 text-[12px] text-secondary">历史归档记录（{entries.length} 个，不可访问本地路径）</div>
         <div className="overflow-hidden rounded-[10px] border border-line">
           <DataTable
             columns={fileEntryColumns}
@@ -1171,34 +958,12 @@ export default function EngineeringPage(): JSX.Element {
             rowKey={(entry) => entry.id}
             density="compact"
             maxHeight={220}
-            ariaLabel="工程文件索引"
+            ariaLabel="历史工程文件归档记录"
           />
         </div>
       </div>
     )
   }
-
-  const renderPathValue = (value: string | null, onOpen?: () => void): JSX.Element => (
-    <div className="v4-path flex-1">
-      <span className="v4-path-text" title={value ?? undefined}>
-        {value ?? '未绑定'}
-      </span>
-      {value ? (
-        <>
-          <button type="button" className="v4-copy-btn" title="复制完整路径" onClick={() => void copyText(value)}>
-            <Copy size={12} aria-hidden="true" />
-            复制
-          </button>
-          {onOpen ? (
-            <button type="button" className="v4-copy-btn" title="打开" onClick={onOpen}>
-              <SquareArrowOutUpRight size={12} aria-hidden="true" />
-              打开
-            </button>
-          ) : null}
-        </>
-      ) : null}
-    </div>
-  )
 
   return (
     <PageContainer className="min-[1360px]:!px-6">
@@ -1674,56 +1439,57 @@ export default function EngineeringPage(): JSX.Element {
                 </div>
               ) : null}
 
-              {/* CAD 文件 */}
+              {/* 历史 CAD 绑定：数据库归档信息，不访问/扫描/打开本地路径 */}
               {activeTab === 'cad' ? (
                 <div className="space-y-3">
-                  <div className="space-y-2 text-[12.5px]">
-                    <div className="flex items-center gap-2">
-                      <span className="w-[132px] shrink-0 text-[12px] text-secondary">CAD 图纸目录</span>
-                      {renderPathValue(fileSet?.set?.cadDirectory ?? null, fileSet?.set?.cadDirectory ? () => void openFolder(fileSet.set!.cadDirectory!) : undefined)}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="w-[132px] shrink-0 text-[12px] text-secondary">CAD 主图</span>
-                      {renderPathValue(fileSet?.set?.cadMainFile ?? null, fileSet?.set?.cadMainFile ? () => void openFile(fileSet.set!.cadMainFile!) : undefined)}
-                    </div>
+                  <div className="v4-notice">
+                    工程资料已统一切换到内置资料库：CAD 图纸请到「关联资料库」页签通过资料库文件 ID 与版本管理；这里的旧本地路径仅作历史归档展示，平台不再访问或打开。
                   </div>
-                  <div className="border-t border-line pt-3">
-                    <div className="space-y-2">{bindingRowsForCad.map(renderBindingRow)}</div>
-                    <div className="mt-3">{renderBindingActions()}</div>
-                    {renderFileIssues()}
-                  </div>
-                  {renderEntries('cad/')}
-                  <div className="text-[11.5px] text-tertiary">只读引用原始文件，不复制、不移动、不重命名、不修改。</div>
+                  {fileSet?.set ? (
+                    <>
+                      <div className="space-y-1.5 rounded-[10px] border border-line bg-surface3 p-3 font-mono text-[11.5px] text-secondary">
+                        <div>历史 CAD 目录：{fileSet.set.cadDirectory ?? '未记录'}</div>
+                        <div>历史 CAD 主图：{fileSet.set.cadMainFile ?? '未记录'}</div>
+                      </div>
+                      {renderEntries('cad/')}
+                    </>
+                  ) : (
+                    <div className="text-[12.5px] leading-6 text-secondary">
+                      当前配置没有历史 CAD 路径归档记录。请在「关联资料库」页签关联资料库文件夹，并在资料库中管理 CAD 文件。
+                    </div>
+                  )}
                 </div>
               ) : null}
 
-              {/* Inventor 文件 */}
+              {/* 历史 Inventor 绑定：数据库归档信息，不访问/扫描/打开本地路径 */}
               {activeTab === 'inventor' ? (
                 <div className="space-y-3">
-                  <div className="space-y-2 text-[12.5px]">
-                    <div className="flex items-center gap-2">
-                      <span className="w-[132px] shrink-0 text-[12px] text-secondary">Inventor 模型目录</span>
-                      {renderPathValue(
-                        fileSet?.set?.inventorDirectory ?? null,
-                        fileSet?.set?.inventorDirectory ? () => void openFolder(fileSet.set!.inventorDirectory!) : undefined
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="w-[132px] shrink-0 text-[12px] text-secondary">装配主文件</span>
-                      {renderPathValue(
-                        fileSet?.set?.inventorAssemblyFile ?? null,
-                        fileSet?.set?.inventorAssemblyFile ? () => void openFile(fileSet.set!.inventorAssemblyFile!) : undefined
-                      )}
-                    </div>
+                  <div className="v4-notice">
+                    工程资料已统一切换到内置资料库：Inventor 模型请到「关联资料库」页签通过资料库文件 ID 与版本管理；这里的旧本地路径仅作历史归档展示，平台不再访问或打开。
                   </div>
-                  <div className="border-t border-line pt-3">
-                    <div className="space-y-2">{bindingRowsForInventor.map(renderBindingRow)}</div>
-                    <div className="mt-3">{renderBindingActions()}</div>
-                    {renderFileIssues()}
-                  </div>
-                  {renderEntries('inventor/')}
-                  <div className="text-[11.5px] text-tertiary">只读引用原始文件，不复制、不移动、不重命名、不修改。</div>
+                  {fileSet?.set ? (
+                    <>
+                      <div className="space-y-1.5 rounded-[10px] border border-line bg-surface3 p-3 font-mono text-[11.5px] text-secondary">
+                        <div>历史 Inventor 目录：{fileSet.set.inventorDirectory ?? '未记录'}</div>
+                        <div>历史装配主文件：{fileSet.set.inventorAssemblyFile ?? '未记录'}</div>
+                      </div>
+                      {renderEntries('inventor/')}
+                    </>
+                  ) : (
+                    <div className="text-[12.5px] leading-6 text-secondary">
+                      当前配置没有历史 Inventor 路径归档记录。请在「关联资料库」页签关联资料库文件夹，并在资料库中管理 Inventor 文件。
+                    </div>
+                  )}
                 </div>
+              ) : null}
+
+              {/* 关联资料库 */}
+              {activeTab === 'library' ? (
+                <ConfigurationLibraryPanel
+                  key={detail.config.id}
+                  configurationId={detail.config.id}
+                  configurationName={detail.config.configurationName}
+                />
               ) : null}
 
               {/* 版本 */}

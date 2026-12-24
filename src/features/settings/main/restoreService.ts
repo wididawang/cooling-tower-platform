@@ -1,4 +1,5 @@
-import { copyFile, lstat, mkdir, readFile, rename, rm, writeFile } from 'fs/promises'
+import { randomUUID } from 'crypto'
+import { appendFile, copyFile, lstat, mkdir, readFile, rename, rm, writeFile } from 'fs/promises'
 import { existsSync } from 'fs'
 import path from 'path'
 import { app } from 'electron'
@@ -8,6 +9,7 @@ import { closeDb } from '@main/db'
 import { maxMigrationVersion } from '@main/db/migrate'
 import {
   backupFilesDir,
+  createPreRestoreBackup,
   emptyBackupSummary,
   isSafeManifestRelativePath,
   readBackupManifest,
@@ -17,9 +19,10 @@ import {
 import type { BackupManifestCompat } from '@features/settings/main/backupService'
 import { isInside } from '@main/utils/dir'
 import { logger } from '@main/utils/logger'
-import { getBackupDir, getDbPath } from '@main/utils/paths'
+import { writeFileAtomic } from '@main/utils/atomicWrite'
+import { getBackupDir, getDbPath, getLibraryStorageDir } from '@main/utils/paths'
 import { AppError } from '@main/utils/result'
-import { stampOf } from '@main/utils/time'
+import { withAuditAsync } from '@main/utils/auditLog'
 
 /**
  * 从备份恢复数据。
@@ -60,13 +63,30 @@ export interface RestoreInboxCommitPlan {
   keptDir: string
 }
 
+export type RestoreStepStatus = 'pending' | 'old-moved' | 'done'
+
+export interface RestoreCommitStep {
+  db: RestoreStepStatus
+  inbox?: RestoreStepStatus
+  library?: RestoreStepStatus
+}
+
+export interface RestoreCommitHooks {
+  onStep?: (step: RestoreCommitStep) => Promise<void>
+  onAllCommitted?: () => Promise<void>
+}
+
 export interface RestoreCommitInput {
   dbPath: string
   retiredDbPath: string
   stagingDbPath: string
   markerPath: string
   inbox?: RestoreInboxCommitPlan
+  /** 受管资料库存储目录（dataDir/library）与数据库、附件一起原子切换 */
+  library?: RestoreInboxCommitPlan
   onWarn?: (message: string, error?: unknown) => void
+  /** 第 9 阶段：每一步切换后持久化事务状态（崩溃恢复用）；失败则触发正常回滚 */
+  hooks?: RestoreCommitHooks
 }
 
 export interface RestoreCommitOutcome {
@@ -75,21 +95,28 @@ export interface RestoreCommitOutcome {
 
 /**
  * 纯提交编排器（不依赖 Electron，文件系统操作全部注入）：
- * 提交数据库 → 提交附件 → 全成功后清理；任一步失败按相反顺序恢复附件与数据库。
+ * 提交数据库 → 提交附件/受管资料库目录 → 全成功后清理；任一步失败按相反顺序恢复目录与数据库。
  */
 export async function commitRestoreTransaction(
   input: RestoreCommitInput,
   fsOps: RestoreCommitFs
 ): Promise<RestoreCommitOutcome> {
-  const { dbPath, retiredDbPath, stagingDbPath, markerPath, inbox, onWarn } = input
+  const { dbPath, retiredDbPath, stagingDbPath, markerPath, inbox, library, onWarn, hooks } = input
   const walPath = `${dbPath}-wal`
   const shmPath = `${dbPath}-shm`
   const rollbackTemp = `${dbPath}.rollback-new`
   let movedOld = false
   let dbCommitted = false
-  let inboxMovedOld = false
-  let inboxCommitted = false
-  let keptOldDir = ''
+  const dirPlans: Array<{ key: 'inbox' | 'library'; plan: RestoreInboxCommitPlan }> = []
+  if (inbox) dirPlans.push({ key: 'inbox', plan: inbox })
+  if (library) dirPlans.push({ key: 'library', plan: library })
+  const dirStates = dirPlans.map(({ key, plan }) => ({ key, plan, movedOld: false, committed: false }))
+  const stepState: RestoreCommitStep = { db: 'pending' }
+  if (inbox) stepState.inbox = 'pending'
+  if (library) stepState.library = 'pending'
+  const notifyStep = async (): Promise<void> => {
+    if (hooks?.onStep) await hooks.onStep({ ...stepState })
+  }
 
   try {
     await fsOps.rm(retiredDbPath, { force: true })
@@ -99,23 +126,34 @@ export async function commitRestoreTransaction(
     if (await fsOps.exists(dbPath)) {
       await fsOps.rename(dbPath, retiredDbPath)
       movedOld = true
+      stepState.db = 'old-moved'
+      await notifyStep()
     }
     await fsOps.rm(walPath, { force: true })
     await fsOps.rm(shmPath, { force: true })
     await fsOps.rename(stagingDbPath, dbPath)
     dbCommitted = true
+    stepState.db = 'done'
+    await notifyStep()
 
-    if (inbox) {
-      if (await fsOps.exists(inbox.currentDir)) {
-        await fsOps.rename(inbox.currentDir, inbox.keptDir)
-        inboxMovedOld = true
-        keptOldDir = inbox.keptDir
+    for (const state of dirStates) {
+      const plan = state.plan
+      if (await fsOps.exists(plan.currentDir)) {
+        await fsOps.rename(plan.currentDir, plan.keptDir)
+        state.movedOld = true
+        stepState[state.key] = 'old-moved'
+        await notifyStep()
       }
-      await fsOps.rename(inbox.stagingDir, inbox.currentDir)
-      inboxCommitted = true
+      await fsOps.rename(plan.stagingDir, plan.currentDir)
+      state.committed = true
+      stepState[state.key] = 'done'
+      await notifyStep()
     }
 
-    // 只有数据库与附件都提交成功后才清理；清理失败只记 warning，不把成功报成失败
+    // 所有目录 + 数据库都已切换，但还没清理旧目录/标记：先把 finalizing 状态落盘
+    await hooks?.onAllCommitted?.()
+
+    // 只有数据库与全部文件目录都提交成功后才清理；清理失败只记 warning，不把成功报成失败
     if (movedOld) {
       try {
         await fsOps.rm(retiredDbPath, { force: true })
@@ -123,11 +161,12 @@ export async function commitRestoreTransaction(
         onWarn?.('清理恢复前的旧数据库失败，可稍后手动删除', error)
       }
     }
-    if (keptOldDir) {
+    for (const state of dirStates) {
+      if (!state.movedOld) continue
       try {
-        await fsOps.rm(keptOldDir, { recursive: true, force: true })
+        await fsOps.rm(state.plan.keptDir, { recursive: true, force: true })
       } catch (error) {
-        onWarn?.('清理恢复前的旧附件目录失败，可稍后手动删除', error)
+        onWarn?.(`清理恢复前的旧目录失败：${state.plan.keptDir}，可稍后手动删除`, error)
       }
     }
     try {
@@ -135,22 +174,35 @@ export async function commitRestoreTransaction(
     } catch (error) {
       onWarn?.('删除恢复标记失败，下次启动前请检查恢复标记', error)
     }
-    return { attachmentKeptDir: keptOldDir || undefined }
+    const inboxState = dirStates.find((state) => state.key === 'inbox')
+    return { attachmentKeptDir: inbox && inboxState?.movedOld ? inbox.keptDir : undefined }
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
-    let attachmentRolledBack = true
-    if (inbox && inboxMovedOld && !inboxCommitted) {
+    let dirsRolledBack = true
+    let rollbackHint = ''
+    for (let index = dirStates.length - 1; index >= 0; index -= 1) {
+      const state = dirStates[index]!
+      const { plan } = state
       try {
-        if (await fsOps.exists(inbox.keptDir)) {
-          if (await fsOps.exists(inbox.currentDir)) {
-            await fsOps.rm(inbox.currentDir, { recursive: true, force: true })
+        if (state.committed) {
+          if (await fsOps.exists(plan.currentDir)) {
+            await fsOps.rm(plan.currentDir, { recursive: true, force: true })
           }
-          await fsOps.rename(inbox.keptDir, inbox.currentDir)
-          inboxMovedOld = false
+          state.committed = false
+        }
+        if (state.movedOld) {
+          if (await fsOps.exists(plan.currentDir)) {
+            await fsOps.rm(plan.currentDir, { recursive: true, force: true })
+          }
+          if (await fsOps.exists(plan.keptDir)) {
+            await fsOps.rename(plan.keptDir, plan.currentDir)
+          }
+          state.movedOld = false
         }
       } catch (rollbackError) {
-        attachmentRolledBack = false
-        onWarn?.(`恢复旧附件目录失败：${inbox.keptDir}`, rollbackError)
+        dirsRolledBack = false
+        rollbackHint = `原目录保留在：${plan.keptDir}；关闭程序后请把它改回 ${plan.currentDir}`
+        onWarn?.(`恢复旧目录失败：${plan.keptDir}`, rollbackError)
       }
     }
 
@@ -194,21 +246,336 @@ export async function commitRestoreTransaction(
       }
     }
 
-    const rolledBack = dbRolledBack && attachmentRolledBack
-    if (!rolledBack && !dbRolledBack) {
+    if (!dbRolledBack) {
       throw new RestoreApplyError(
         `恢复失败，新数据库已启用，自动回滚没有完成：${reason}。旧数据库暂存路径：${retiredDbPath}；请不要继续写入或录入数据，关闭程序后把该文件改回 ${dbPath}（并删除同名 -wal/-shm 文件），按此路径人工恢复。`,
         { rolledBack: false, retiredDbPath, cause: error }
       )
     }
-    if (!rolledBack && dbRolledBack) {
+    if (!dirsRolledBack) {
       throw new RestoreApplyError(
-        `恢复失败，数据库已回滚到原库，但原附件目录未能自动还原：${reason}。原附件保留在：${inbox?.keptDir ?? ''}；请不要继续写入，关闭程序后把该目录改回 ${inbox?.currentDir ?? 'inbox-files'} 后重试。`,
+        `恢复失败，数据库已回滚到原库，但原文件目录未能自动还原：${reason}。${rollbackHint}；请不要继续写入，关闭程序后手动恢复目录后重试。`,
         { rolledBack: false, cause: error }
       )
     }
     throw new RestoreApplyError(`恢复失败，已回滚，原数据未变：${reason}`, { rolledBack: true, cause: error })
   }
+}
+
+export interface RestoreComponentJournal extends RestoreInboxCommitPlan {
+  oldExisted: boolean
+  status: RestoreStepStatus
+}
+
+export interface RestoreTransactionJournal {
+  version: 1
+  transactionId: string
+  backupFile: string
+  markerPath: string
+  phase: 'staging' | 'committing' | 'finalizing'
+  dbPath: string
+  stagingDbPath: string
+  retiredDbPath: string
+  db: { oldExisted: boolean; status: RestoreStepStatus }
+  inbox: RestoreComponentJournal | null
+  library: RestoreComponentJournal | null
+  safetyBackupPath: string | null
+  startedAt: string
+  updatedAt: string
+}
+
+type RestoreRecoveryResult =
+  | { kind: 'finalized'; restoredFile: string }
+  | { kind: 'rolled-back'; reason: string }
+  | { kind: 'staging-cleaned' }
+  | { kind: 'ambiguous'; reason: string }
+
+function restoreJournalPath(): string {
+  return path.join(app.getPath('userData'), 'restore-transaction.json')
+}
+
+/** 上一版事务状态：主文件损坏或替换中断时回退用 */
+function restoreJournalPrevPath(): string {
+  return `${restoreJournalPath()}.prev`
+}
+
+/** 新状态先写到这里并 fsync，确认落盘后再替换正式状态文件 */
+function restoreJournalNextPath(): string {
+  return `${restoreJournalPath()}.next`
+}
+
+function restoreTransactionLogPath(): string {
+  return path.join(app.getPath('userData'), 'restore-transactions.log')
+}
+
+async function appendRestoreLog(message: string): Promise<void> {
+  try {
+    await mkdir(app.getPath('userData'), { recursive: true })
+    await appendFile(restoreTransactionLogPath(), `[${new Date().toISOString()}] ${message}\n`, 'utf8')
+  } catch {
+    /* 恢复日志写失败不影响事务状态文件；主日志仍会记录 */
+  }
+}
+
+/** 仅冒烟构建支持指定崩溃点强制终止进程，用于真实进程终止与重启测试；正式构建编译期消除 */
+function smokeCrashAt(point: string): void {
+  if (typeof __KELDE_SMOKE__ !== 'undefined' && __KELDE_SMOKE__ && process.env.KELDE_SMOKE_RESTORE_CRASH_AT === point) {
+    process.kill(process.pid, 'SIGKILL')
+  }
+}
+
+/**
+ * 事务状态写入（第 9.1 阶段加固）：
+ * 1) 新内容先写到独立 .next 文件：临时文件 fsync 后原子改名（writeFileAtomic）；
+ * 2) 现有主文件存在时，把它原样复制成 .prev（复制出的临时文件 fsync 后原子改名）；
+ * 3) 最后把已落盘的 .next 原子改名成正式状态文件。
+ * 任一步中断，正式状态文件要么仍是上一版完整内容（.prev 可回退），要么是已 fsync 的新完整内容，不会出现半截 JSON。
+ * 说明：Node 在 Windows 上无法对目录句柄 fsync，rename 的目录项持久化属于 NTFS 层的理论保证，
+ * 未做真实断电验证；已验证的是真实进程强杀后重启能读到完整状态。
+ */
+export async function writeRestoreJournal(journal: RestoreTransactionJournal): Promise<void> {
+  const file = restoreJournalPath()
+  const next = restoreJournalNextPath()
+  const prev = restoreJournalPrevPath()
+  journal.updatedAt = new Date().toISOString()
+  const payload = JSON.stringify(journal, null, 2)
+  await mkdir(path.dirname(file), { recursive: true })
+  await writeFileAtomic(next, async (tempPath) => {
+    await writeFile(tempPath, payload, 'utf8')
+  })
+  if (existsSync(file)) {
+    await writeFileAtomic(prev, async (tempPath) => {
+      await copyFile(file, tempPath)
+    })
+  }
+  try {
+    await rename(next, file)
+  } catch (error) {
+    await rm(next, { force: true }).catch(() => undefined)
+    throw error
+  }
+}
+
+function parseRestoreJournalText(text: string): RestoreTransactionJournal | null {
+  try {
+    const parsed = JSON.parse(text) as Partial<RestoreTransactionJournal>
+    if (
+      parsed.version !== 1 ||
+      typeof parsed.transactionId !== 'string' ||
+      typeof parsed.backupFile !== 'string' ||
+      typeof parsed.dbPath !== 'string' ||
+      typeof parsed.stagingDbPath !== 'string' ||
+      typeof parsed.retiredDbPath !== 'string' ||
+      typeof parsed.phase !== 'string' ||
+      !parsed.db
+    ) {
+      return null
+    }
+    return parsed as RestoreTransactionJournal
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 读取事务状态（第 9.1 阶段加固）：
+ * - 主状态文件完整 → 使用主文件；
+ * - 主文件缺失或因写入中断损坏 → 尝试 .prev 上一版，成功后记日志；
+ * - 主文件和 .prev 都不可用 → 抛错停止自动恢复，绝不凭猜测覆盖现有数据。
+ */
+async function readRestoreJournal(): Promise<RestoreTransactionJournal | null> {
+  const file = restoreJournalPath()
+  const prev = restoreJournalPrevPath()
+  const mainExists = existsSync(file)
+  const prevExists = existsSync(prev)
+  if (!mainExists && !prevExists) return null
+  if (mainExists) {
+    let mainText: string | null = null
+    try {
+      mainText = await readFile(file, 'utf8')
+    } catch {
+      mainText = null
+    }
+    const main = mainText === null ? null : parseRestoreJournalText(mainText)
+    if (main) return main
+  }
+  if (prevExists) {
+    let prevText: string | null = null
+    try {
+      prevText = await readFile(prev, 'utf8')
+    } catch {
+      prevText = null
+    }
+    const backup = prevText === null ? null : parseRestoreJournalText(prevText)
+    if (backup) {
+      logger.warn('恢复事务主状态文件缺失或损坏，已回退到上一版（.prev）状态文件继续判断')
+      return backup
+    }
+  }
+  throw new AppError('检测到损坏的恢复事务状态文件，已停止自动恢复；请保留该文件并联系维护人员处理')
+}
+
+/** 清理事务状态文件（正式 + 上一版 + 待替换文件）；只在事务已收尾或归档时调用 */
+async function removeRestoreJournalFiles(): Promise<void> {
+  await rm(restoreJournalPath(), { force: true }).catch(() => undefined)
+  await rm(restoreJournalPrevPath(), { force: true }).catch(() => undefined)
+  await rm(restoreJournalNextPath(), { force: true }).catch(() => undefined)
+}
+
+async function archiveRestoreJournal(journal: RestoreTransactionJournal, suffix: string): Promise<void> {
+  const file = restoreJournalPath()
+  if (existsSync(file)) {
+    const target = path.join(app.getPath('userData'), `restore-transaction.${suffix}-${journal.transactionId}.json`)
+    try {
+      await rm(target, { force: true })
+      await rename(file, target)
+    } catch (error) {
+      logger.warn('归档恢复事务状态文件失败', error)
+    }
+  }
+  await rm(restoreJournalPrevPath(), { force: true }).catch(() => undefined)
+  await rm(restoreJournalNextPath(), { force: true }).catch(() => undefined)
+}
+
+function planLooksCommitted(plan: RestoreComponentJournal, phase: RestoreTransactionJournal['phase']): boolean {
+  if (!existsSync(plan.currentDir) || existsSync(plan.stagingDir)) return false
+  if (phase === 'finalizing') return true
+  return plan.oldExisted ? existsSync(plan.keptDir) : true
+}
+
+function dbLooksCommitted(journal: RestoreTransactionJournal): boolean {
+  if (!existsSync(journal.dbPath) || existsSync(journal.stagingDbPath)) return false
+  if (journal.phase === 'finalizing') return true
+  return journal.db.oldExisted ? existsSync(journal.retiredDbPath) : true
+}
+
+/** 所有目录已切换完成：清理旧副本、恢复标记和事务状态，保留新恢复的数据 */
+async function finalizeRestoreJournal(journal: RestoreTransactionJournal): Promise<void> {
+  await rm(journal.retiredDbPath, { force: true }).catch((error) => logger.warn('清理恢复前旧数据库失败', error))
+  await rm(`${journal.retiredDbPath}-wal`, { force: true }).catch(() => undefined)
+  await rm(`${journal.retiredDbPath}-shm`, { force: true }).catch(() => undefined)
+  for (const plan of [journal.inbox, journal.library].filter((item): item is RestoreComponentJournal => Boolean(item))) {
+    if (existsSync(plan.keptDir)) {
+      await rm(plan.keptDir, { recursive: true, force: true }).catch((error) =>
+        logger.warn(`清理恢复前旧目录失败：${plan.keptDir}`, error)
+      )
+    }
+    await rm(plan.stagingDir, { recursive: true, force: true }).catch(() => undefined)
+  }
+  await rm(journal.stagingDbPath, { force: true }).catch(() => undefined)
+  await rm(journal.markerPath, { force: true }).catch(() => undefined)
+  await removeRestoreJournalFiles()
+  await appendRestoreLog(`transaction ${journal.transactionId} finalized; restored ${journal.backupFile}`)
+}
+
+/** 回滚未完成的提交：优先保证恢复前的旧数据库/旧目录原样可用；任何状态不明确时不动数据，交由人工处理 */
+async function rollbackRestoreJournal(
+  journal: RestoreTransactionJournal
+): Promise<{ ok: true; reason: string } | { ok: false; reason: string }> {
+  // 先只读检查能否确定回滚，全部可确定后才真正改动磁盘
+  if (!journal.db.oldExisted && !existsSync(journal.dbPath) && existsSync(journal.stagingDbPath)) {
+    // 原本没有数据库：新库还在暂存区，无需回滚数据库
+  } else if (journal.db.oldExisted) {
+    if (!existsSync(journal.retiredDbPath) && !existsSync(journal.dbPath)) {
+      return { ok: false, reason: '原数据库既不在正式路径也不在旧库暂存路径，状态不明确' }
+    }
+  }
+  for (const plan of [journal.inbox, journal.library].filter((item): item is RestoreComponentJournal => Boolean(item))) {
+    const current = existsSync(plan.currentDir)
+    const kept = existsSync(plan.keptDir)
+    const staging = existsSync(plan.stagingDir)
+    if (plan.oldExisted) {
+      if (kept) continue
+      if (current && staging) continue
+      return {
+        ok: false,
+        reason: `目录 ${plan.currentDir} 的旧副本状态不明确（current=${current}, kept=${kept}, staging=${staging}）`
+      }
+    }
+  }
+
+  try {
+    // 数据库回滚（若旧库已移动到 retired，则用旧库换回正式路径）
+    if (existsSync(journal.retiredDbPath)) {
+      await rm(`${journal.dbPath}-wal`, { force: true })
+      await rm(`${journal.dbPath}-shm`, { force: true })
+      if (existsSync(journal.dbPath)) await rm(journal.dbPath, { force: true })
+      await rename(journal.retiredDbPath, journal.dbPath)
+    } else if (!journal.db.oldExisted && existsSync(journal.dbPath)) {
+      await rm(`${journal.dbPath}-wal`, { force: true })
+      await rm(`${journal.dbPath}-shm`, { force: true })
+      await rm(journal.dbPath, { force: true })
+    }
+    // 目录回滚
+    for (const plan of [journal.inbox, journal.library].filter((item): item is RestoreComponentJournal => Boolean(item))) {
+      if (existsSync(plan.keptDir)) {
+        if (existsSync(plan.currentDir)) await rm(plan.currentDir, { recursive: true, force: true })
+        await rename(plan.keptDir, plan.currentDir)
+      } else if (!plan.oldExisted && existsSync(plan.currentDir)) {
+        await rm(plan.currentDir, { recursive: true, force: true })
+      }
+      await rm(plan.stagingDir, { recursive: true, force: true }).catch(() => undefined)
+    }
+    await rm(journal.stagingDbPath, { force: true }).catch(() => undefined)
+    await rm(`${journal.stagingDbPath}-wal`, { force: true }).catch(() => undefined)
+    await rm(`${journal.stagingDbPath}-shm`, { force: true }).catch(() => undefined)
+
+    // 已回滚成功：把待恢复标记移到中断失败文件，避免重启后反复自动重试
+    if (existsSync(journal.markerPath)) {
+      const failedMarker = path.join(
+        app.getPath('userData'),
+        `pending-restore.interrupted-${journal.transactionId}.json`
+      )
+      try {
+        await rm(failedMarker, { force: true })
+        await rename(journal.markerPath, failedMarker)
+      } catch {
+        await rm(journal.markerPath, { force: true }).catch(() => undefined)
+      }
+    }
+    await archiveRestoreJournal(journal, 'rolledback')
+    await appendRestoreLog(`transaction ${journal.transactionId} rolled back; original data preserved`)
+    return { ok: true, reason: '上次恢复提交中断，已回滚到恢复前的数据' }
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    await appendRestoreLog(`transaction ${journal.transactionId} rollback failed: ${reason}`)
+    return { ok: false, reason }
+  }
+}
+
+/** 启动时检查未完成的恢复事务：全部目录已切换则完成收尾，部分切换则回滚旧数据，状态不明则停止自动恢复 */
+export async function recoverRestoreTransaction(): Promise<RestoreRecoveryResult | null> {
+  const journal = await readRestoreJournal()
+  if (!journal) return null
+  await appendRestoreLog(`detected unfinished transaction ${journal.transactionId} phase=${journal.phase}`)
+  if (journal.phase === 'staging') {
+    if (existsSync(journal.retiredDbPath)) {
+      return { kind: 'ambiguous', reason: '暂存阶段事务状态与磁盘文件不一致（已存在旧库暂存文件）' }
+    }
+    await rm(journal.stagingDbPath, { force: true }).catch(() => undefined)
+    await rm(`${journal.stagingDbPath}-wal`, { force: true }).catch(() => undefined)
+    await rm(`${journal.stagingDbPath}-shm`, { force: true }).catch(() => undefined)
+    for (const plan of [journal.inbox, journal.library].filter((item): item is RestoreComponentJournal => Boolean(item))) {
+      await rm(plan.stagingDir, { recursive: true, force: true }).catch(() => undefined)
+    }
+    await removeRestoreJournalFiles()
+    await appendRestoreLog(`transaction ${journal.transactionId} staging cleaned, will retry restore from marker`)
+    return { kind: 'staging-cleaned' }
+  }
+  const plans = [journal.inbox, journal.library].filter((item): item is RestoreComponentJournal => Boolean(item))
+  const allCommitted = dbLooksCommitted(journal) && plans.every((plan) => planLooksCommitted(plan, journal.phase))
+  if (allCommitted) {
+    await finalizeRestoreJournal(journal)
+    return { kind: 'finalized', restoredFile: path.basename(journal.backupFile) }
+  }
+  if (journal.phase === 'finalizing') {
+    await appendRestoreLog(`transaction ${journal.transactionId} finalizing state is not fully committed; refusing auto overwrite`)
+    return { kind: 'ambiguous', reason: '事务处于完成收尾阶段但磁盘状态不一致，已停止自动覆盖，请人工检查旧目录与恢复日志' }
+  }
+  const rolled = await rollbackRestoreJournal(journal)
+  if (rolled.ok) return { kind: 'rolled-back', reason: rolled.reason }
+  await appendRestoreLog(`transaction ${journal.transactionId} ambiguous: ${rolled.reason}`)
+  return { kind: 'ambiguous', reason: rolled.reason }
 }
 
 function markerPath(): string {
@@ -267,6 +634,10 @@ async function verifyBackupDetailed(file: string): Promise<VerifiedBackup> {
     const dbMeta = manifest.database
     if (!dbMeta || typeof dbMeta !== 'object' || typeof dbMeta.sha256 !== 'string') {
       throw new AppError('备份清单 v2 缺少数据库哈希，无法校验，已拒绝恢复')
+    }
+    // 第 11 阶段：不完整备份（资料复制有失败项）可能缺少受管资料文件，恢复会把资料库换成缺文件版本，直接拒绝
+    if (manifest.complete !== true) {
+      throw new AppError('这份备份不完整（有资料文件没有复制成功），不能用于恢复；请选择一份完整备份')
     }
     if (dbMeta.file !== path.basename(resolved)) {
       throw new AppError('备份清单记录的数据库文件名不一致，已拒绝恢复')
@@ -386,7 +757,13 @@ export async function copyBackupFilesToNewDir(file: string, targetParent: string
   const warnings: string[] = []
   try {
     for (const entry of manifest.files) {
-      if (!entry || (entry.root !== 'project-data' && entry.root !== 'cad-library' && entry.root !== 'inbox-files')) {
+      if (
+        !entry ||
+        (entry.root !== 'project-data' &&
+          entry.root !== 'cad-library' &&
+          entry.root !== 'inbox-files' &&
+          entry.root !== 'library-storage')
+      ) {
         throw new AppError('资料清单中存在未知的来源目录，已拒绝恢复')
       }
       if (!isSafeManifestRelativePath(entry.path)) {
@@ -436,6 +813,14 @@ export async function copyBackupFilesToNewDir(file: string, targetParent: string
 
 /** 界面确认「恢复」：校验一遍再写标记，真正的替换在下次启动前 */
 export async function scheduleRestore(file: string, createdAt = ''): Promise<RestoreStatus> {
+  return withAuditAsync(
+    { operation: 'restore.schedule', objectType: 'backup', objectId: path.basename(file), detail: { createdAt } },
+    () => scheduleRestoreCore(file, createdAt),
+    (status) => ({ objectId: path.basename(status.file), detail: { sizeBytes: status.sizeBytes, files: status.summary?.files ?? 0 } })
+  )
+}
+
+async function scheduleRestoreCore(file: string, createdAt: string): Promise<RestoreStatus> {
   const verified = await verifyBackupFile(file)
   const resolved = verified.file
   const existing = await readMarker()
@@ -467,6 +852,13 @@ export async function getRestoreStatus(): Promise<RestoreStatus | null> {
 }
 
 export async function cancelRestore(): Promise<void> {
+  return withAuditAsync(
+    { operation: 'restore.cancel', objectType: 'backup' },
+    () => cancelRestoreCore()
+  )
+}
+
+async function cancelRestoreCore(): Promise<void> {
   await rm(markerPath(), { force: true })
   logger.info('已取消待执行的数据库恢复')
 }
@@ -480,18 +872,11 @@ async function pathExists(target: string): Promise<boolean> {
   }
 }
 
-interface PreparedInboxRestore extends RestoreInboxCommitPlan {
-  entriesCount: number
-}
-
-/**
- * 恢复收件箱附件：准备阶段只写 .inbox-restore-* 暂存目录并逐文件校验哈希，
- * 不改当前 inbox-files；真正交换机箱目录由 commitRestoreTransaction 执行。
- */
-async function prepareInboxRestore(
+function buildInboxRestorePlan(
   manifest: BackupManifestCompat | null,
-  sourceDir: string | null
-): Promise<PreparedInboxRestore | null> {
+  sourceDir: string | null,
+  transactionId: string
+): RestoreInboxCommitPlan | null {
   const inboxEntries = (manifest?.files ?? []).filter((entry) => entry.root === 'inbox-files')
   const hasInboxRoot = Boolean(manifest?.roots?.some((root) => root.label === 'inbox-files'))
   if (!manifest || !sourceDir || (!hasInboxRoot && inboxEntries.length === 0)) {
@@ -500,34 +885,40 @@ async function prepareInboxRestore(
   }
   const userData = app.getPath('userData')
   const currentDir = path.join(userData, 'inbox-files')
-  let stagingDir = path.join(userData, `.inbox-restore-${Date.now()}`)
-  let suffix = 2
-  while (existsSync(stagingDir)) {
-    stagingDir = path.join(userData, `.inbox-restore-${Date.now()}-${suffix}`)
-    suffix += 1
+  return {
+    stagingDir: path.join(userData, `.inbox-restore-${transactionId}`),
+    currentDir,
+    keptDir: `${currentDir}.pre-restore-${transactionId}`
   }
-  let keptDir = `${currentDir}.pre-restore-${stampOf(new Date())}`
-  let keptIndex = 2
-  while (existsSync(keptDir)) {
-    keptDir = `${currentDir}.pre-restore-${stampOf(new Date())}-${keptIndex}`
-    keptIndex += 1
-  }
+}
+
+/**
+ * 恢复收件箱附件：准备阶段只写事务专属的隐藏暂存目录并逐文件校验哈希，
+ * 不触碰当前 inbox-files；真正交换机箱目录由 commitRestoreTransaction 执行。
+ */
+async function prepareInboxRestore(
+  manifest: BackupManifestCompat | null,
+  sourceDir: string | null,
+  plan: RestoreInboxCommitPlan
+): Promise<number> {
+  const inboxEntries = (manifest?.files ?? []).filter((entry) => entry.root === 'inbox-files')
+  const { stagingDir } = plan
   await rm(stagingDir, { recursive: true, force: true })
   await mkdir(stagingDir, { recursive: true })
   try {
     for (const entry of inboxEntries) {
       if (!isSafeManifestRelativePath(entry.path)) throw new AppError(`备份附件清单路径不安全：${String(entry.path)}`)
-      const src = path.join(sourceDir, 'inbox-files', ...entry.path.split('/'))
+      const src = path.join(sourceDir ?? '', 'inbox-files', ...entry.path.split('/'))
       const dest = path.join(stagingDir, ...entry.path.split('/'))
-      if (!isInside(sourceDir, src) || !isInside(stagingDir, dest)) throw new AppError('备份附件路径越界，已拒绝恢复')
+      if (!isInside(sourceDir ?? '', src) || !isInside(stagingDir, dest)) throw new AppError('备份附件路径越界，已拒绝恢复')
       await mkdir(path.dirname(dest), { recursive: true })
       await copyFile(src, dest)
-      if (manifest.version === 2 && entry.sha256) {
+      if (manifest?.version === 2 && entry.sha256) {
         const actual = await sha256File(dest)
         if (actual !== entry.sha256) throw new AppError(`备份附件校验失败（哈希不一致）：${entry.path}`)
       }
     }
-    return { stagingDir, currentDir, keptDir, entriesCount: inboxEntries.length }
+    return inboxEntries.length
   } catch (error) {
     await rm(stagingDir, { recursive: true, force: true }).catch(() => undefined)
     if (error instanceof AppError) throw error
@@ -535,20 +926,140 @@ async function prepareInboxRestore(
   }
 }
 
+function buildLibraryRestorePlan(
+  manifest: BackupManifestCompat | null,
+  sourceDir: string | null,
+  transactionId: string
+): RestoreInboxCommitPlan | null {
+  const libraryEntries = (manifest?.files ?? []).filter((entry) => entry.root === 'library-storage')
+  const hasLibraryRoot = Boolean(manifest?.roots?.some((root) => root.label === 'library-storage'))
+  if (!manifest || !sourceDir || (!hasLibraryRoot && libraryEntries.length === 0)) {
+    logger.info('该备份不含受管资料库存储，保留当前受管资料库文件不动')
+    return null
+  }
+  const currentDir = getLibraryStorageDir()
+  const parentDir = path.dirname(currentDir)
+  const baseName = path.basename(currentDir)
+  return {
+    stagingDir: path.join(parentDir, `.${baseName}-restore-${transactionId}`),
+    currentDir,
+    keptDir: path.join(parentDir, `${baseName}.pre-restore-${transactionId}`)
+  }
+}
+
+/**
+ * 准备受管资料库存储（dataDir/library）恢复：只写同级事务专属隐藏暂存目录，逐文件校验路径安全、大小与 SHA-256，
+ * 不触碰当前 library 目录；真正切换由 commitRestoreTransaction 与数据库一起完成。
+ */
+async function prepareManagedLibraryRestore(
+  manifest: BackupManifestCompat | null,
+  sourceDir: string | null,
+  plan: RestoreInboxCommitPlan
+): Promise<number> {
+  const libraryEntries = (manifest?.files ?? []).filter((entry) => entry.root === 'library-storage')
+  const { stagingDir } = plan
+  await rm(stagingDir, { recursive: true, force: true })
+  await mkdir(stagingDir, { recursive: true })
+  try {
+    for (const entry of libraryEntries) {
+      if (!isSafeManifestRelativePath(entry.path)) {
+        throw new AppError(`受管资料库清单路径不安全：${String(entry.path)}`)
+      }
+      const src = path.join(sourceDir ?? '', 'library-storage', ...entry.path.split('/'))
+      const dest = path.join(stagingDir, ...entry.path.split('/'))
+      if (!isInside(sourceDir ?? '', src) || !isInside(stagingDir, dest)) {
+        throw new AppError(`受管资料库路径越界，已拒绝恢复：${entry.path}`)
+      }
+      let sourceStat
+      try {
+        sourceStat = await lstat(src)
+      } catch {
+        throw new AppError(`备份受管资料缺失或已损坏：${entry.path}`)
+      }
+      if (sourceStat.isSymbolicLink() || !sourceStat.isFile()) {
+        throw new AppError(`备份受管资料不是普通文件或为符号链接（${entry.path}），已拒绝恢复`)
+      }
+      await mkdir(path.dirname(dest), { recursive: true })
+      await copyFile(src, dest)
+      if (manifest?.version === 2) {
+        const destStat = await lstat(dest)
+        if (typeof entry.sizeBytes === 'number' && destStat.size !== entry.sizeBytes) {
+          throw new AppError(`受管资料库恢复校验失败（大小不一致）：${entry.path}`)
+        }
+        if (entry.sha256) {
+          const actual = await sha256File(dest)
+          if (actual !== entry.sha256) {
+            throw new AppError(`受管资料库恢复校验失败（哈希不一致）：${entry.path}`)
+          }
+        }
+      }
+    }
+    return libraryEntries.length
+  } catch (error) {
+    await rm(stagingDir, { recursive: true, force: true }).catch(() => undefined)
+    if (error instanceof AppError) throw error
+    throw new AppError(`受管资料库恢复失败：${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
 /**
  * 启动前执行：在 initDb() 之前调用。
- * 返回实际恢复的备份文件名；没有待恢复任务时返回 null。
- * 所有准备（安全网、数据库暂存哈希、附件暂存哈希）完成后才关闭数据库并提交；
- * 提交失败会按真实结果抛出 RestoreApplyError，供启动提示区分“已回滚”和“需人工恢复”。
+ * 先检查上次未完成的恢复事务（restore-transaction.json）：全部切换完成则收尾，部分切换则回滚旧数据，
+ * 状态不明确时停止自动覆盖并保留现场。没有未完成任务且没有待恢复标记时返回 null。
  */
 export async function applyPendingRestore(): Promise<string | null> {
+  return withAuditAsync(
+    { operation: 'restore.apply', objectType: 'restore_transaction' },
+    () => applyPendingRestoreCore(),
+    (restoredFile) => ({ objectId: restoredFile, detail: { restored: restoredFile !== null } })
+  )
+}
+
+async function applyPendingRestoreCore(): Promise<string | null> {
+  let recovery: RestoreRecoveryResult | null = null
+  try {
+    recovery = await recoverRestoreTransaction()
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    logger.error('检查未完成恢复事务失败', error)
+    throw new RestoreApplyError(`检测到未完成的恢复事务，但无法安全自动处理：${reason}。请保留现有数据文件和恢复日志，联系维护人员处理。`, {
+      rolledBack: false,
+      cause: error
+    })
+  }
+  if (recovery) {
+    if (recovery.kind === 'finalized') {
+      logger.info(`检测到恢复事务已完成全部目录切换，已收尾并保留恢复后的数据：${recovery.restoredFile}`)
+      return recovery.restoredFile
+    }
+    if (recovery.kind === 'rolled-back') {
+      logger.warn(recovery.reason)
+      throw new RestoreApplyError(`${recovery.reason}。恢复前的数据保持可用；本次待恢复任务已中止，请关闭程序后重新发起恢复。`, {
+        rolledBack: true
+      })
+    }
+    if (recovery.kind === 'ambiguous') {
+      logger.error(`恢复事务状态不明确：${recovery.reason}`)
+      throw new RestoreApplyError(
+        `检测到未完成的恢复事务，但磁盘状态不明确，已停止自动覆盖任何数据库或文件目录：${recovery.reason}。请保留现有数据目录和恢复日志，联系维护人员处理。`,
+        { rolledBack: false }
+      )
+    }
+    logger.info('上次恢复在提交前中断，已清理暂存文件，继续执行待恢复任务')
+  }
+
   const marker = await readMarker()
   if (!marker) return null
 
   const dbPath = getDbPath()
   const dbDir = path.dirname(dbPath)
   const staging = `${dbPath}.restoring`
-  let preparedInbox: PreparedInboxRestore | null = null
+  let preparedInboxCount: number | null = null
+  let preparedLibraryCount: number | null = null
+  let inboxPlan: RestoreInboxCommitPlan | null = null
+  let libraryPlan: RestoreInboxCommitPlan | null = null
+  let journal: RestoreTransactionJournal | null = null
+  let safetyBackupPath: string | null = null
 
   try {
     const verified = await verifyBackupDetailed(marker.file)
@@ -559,16 +1070,25 @@ export async function applyPendingRestore(): Promise<string | null> {
     // 上次中断可能留下半成品，先清掉
     await rm(staging, { force: true })
 
-    // 1) 当前库先留一份安全网。当前库打不开就直接中止，绝不盲目覆盖。
+    // 1) 恢复前必须先生成一份完整安全备份（数据库 + inbox-files + 受管资料库 + manifest v2）。
+    //    它是可再次被恢复的 -pre-restore 备份；创建或校验任何一步失败都中止恢复，原数据不动。
     if (existsSync(dbPath)) {
-      const safeFile = path.join(getBackupDir(), `app-${stampOf(new Date())}-pre-restore.db`)
-      await rm(safeFile, { force: true })
       const current = new Database(dbPath)
       try {
-        current.exec(`VACUUM INTO '${safeFile.replace(/'/g, "''")}'`)
+        const safety = await createPreRestoreBackup(current)
+        if (safety.includesFiles !== true || safety.manifestVersion !== 2) {
+          throw new Error('恢复前安全备份不完整')
+        }
+        safetyBackupPath = safety.file
+        await appendRestoreLog(
+          `transaction pre-restore safety backup created: ${path.basename(safety.file)} files=${safety.fileCount ?? 0} bytes=${safety.fileBytes ?? 0}`
+        )
+        logger.info(
+          `恢复前已生成完整安全备份：${safety.file}（资料 ${safety.fileCount ?? 0} 个 / ${safety.fileBytes ?? 0} 字节）`
+        )
       } catch (error) {
-        logger.error('恢复前备份当前数据库失败，已取消恢复', error)
-        throw new AppError('当前数据库无法读取，已取消恢复以免丢数据')
+        logger.error('恢复前生成完整安全备份失败，已取消恢复', error)
+        throw new AppError('恢复前自动生成完整安全备份失败，已取消恢复，原数据未动')
       } finally {
         try {
           current.close()
@@ -576,8 +1096,29 @@ export async function applyPendingRestore(): Promise<string | null> {
           /* ignore */
         }
       }
-      logger.info(`恢复前已备份当前数据库：${safeFile}`)
     }
+
+    const transactionId = randomUUID()
+    inboxPlan = buildInboxRestorePlan(verified.manifest, sourceDir, transactionId)
+    libraryPlan = buildLibraryRestorePlan(verified.manifest, sourceDir, transactionId)
+    journal = {
+      version: 1,
+      transactionId,
+      backupFile: target,
+      markerPath: markerPath(),
+      phase: 'staging',
+      dbPath,
+      stagingDbPath: staging,
+      retiredDbPath: `${dbPath}.old`,
+      db: { oldExisted: existsSync(dbPath), status: 'pending' },
+      inbox: inboxPlan ? { ...inboxPlan, oldExisted: existsSync(inboxPlan.currentDir), status: 'pending' } : null,
+      library: libraryPlan ? { ...libraryPlan, oldExisted: existsSync(libraryPlan.currentDir), status: 'pending' } : null,
+      safetyBackupPath,
+      startedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    }
+    await writeRestoreJournal(journal)
+    await appendRestoreLog(`transaction ${transactionId} started; backup=${target}; oldDb=${journal.db.oldExisted}`)
 
     // 2) 先完整复制到临时文件并复核哈希；v2 再校验一次，避免“复制一半”把库搞坏
     await copyFile(target, staging)
@@ -588,18 +1129,50 @@ export async function applyPendingRestore(): Promise<string | null> {
       }
     }
 
-    // 3) 附件也只做暂存与哈希校验；所有准备完成前不 closeDb、不改任何正式路径
-    preparedInbox = await prepareInboxRestore(verified.manifest, sourceDir)
+    // 3) 附件与受管资料库也只做暂存与哈希校验；所有准备完成前不 closeDb、不改任何正式路径
+    if (inboxPlan) preparedInboxCount = await prepareInboxRestore(verified.manifest, sourceDir, inboxPlan)
+    if (libraryPlan) preparedLibraryCount = await prepareManagedLibraryRestore(verified.manifest, sourceDir, libraryPlan)
+    await appendRestoreLog(
+      `transaction ${transactionId} staged: db hash verified; inbox=${preparedInboxCount ?? 0}; library=${preparedLibraryCount ?? 0}`
+    )
+    smokeCrashAt('staging')
 
     closeDb()
+    journal.phase = 'committing'
+    await writeRestoreJournal(journal)
+    await appendRestoreLog(`transaction ${transactionId} committing`)
+
     await commitRestoreTransaction(
       {
         dbPath,
-        retiredDbPath: `${dbPath}.old`,
+        retiredDbPath: journal.retiredDbPath,
         stagingDbPath: staging,
         markerPath: markerPath(),
-        inbox: preparedInbox ?? undefined,
-        onWarn: (message, error) => logger.warn(message, error)
+        inbox: inboxPlan ?? undefined,
+        library: libraryPlan ?? undefined,
+        onWarn: (message, error) => logger.warn(message, error),
+        hooks: {
+          onStep: async (step) => {
+            if (!journal) return
+            journal.db.status = step.db
+            if (journal.inbox && step.inbox) journal.inbox.status = step.inbox
+            if (journal.library && step.library) journal.library.status = step.library
+            await writeRestoreJournal(journal)
+            await appendRestoreLog(
+              `transaction ${journal.transactionId} step db=${journal.db.status} inbox=${journal.inbox?.status ?? '-'} library=${journal.library?.status ?? '-'}`
+            )
+            if (step.db === 'done') smokeCrashAt('after-db')
+            if (step.inbox === 'done') smokeCrashAt('after-inbox')
+            if (step.library === 'done') smokeCrashAt('after-library')
+          },
+          onAllCommitted: async () => {
+            if (!journal) return
+            journal.phase = 'finalizing'
+            await writeRestoreJournal(journal)
+            await appendRestoreLog(`transaction ${journal.transactionId} all components committed, finalizing`)
+            smokeCrashAt('before-finalize')
+          }
+        }
       },
       {
         exists: pathExists,
@@ -607,8 +1180,13 @@ export async function applyPendingRestore(): Promise<string | null> {
         rm: (target, options) => rm(target, options)
       }
     )
-    const attachmentNote = preparedInbox ? `附件恢复 ${preparedInbox.entriesCount} 个` : ''
-    logger.info(`已从备份恢复数据库：${target}${attachmentNote ? `；${attachmentNote}` : ''}`)
+    await removeRestoreJournalFiles()
+    await appendRestoreLog(`transaction ${journal.transactionId} completed`)
+    const attachmentNote = inboxPlan && preparedInboxCount !== null ? `附件恢复 ${preparedInboxCount} 个` : ''
+    const libraryNote = libraryPlan && preparedLibraryCount !== null ? `受管资料库恢复 ${preparedLibraryCount} 个文件` : ''
+    logger.info(
+      `已从备份恢复数据库：${target}${attachmentNote ? `；${attachmentNote}` : ''}${libraryNote ? `；${libraryNote}` : ''}`
+    )
     return path.basename(target)
   } catch (error) {
     const failure =
@@ -632,7 +1210,15 @@ export async function applyPendingRestore(): Promise<string | null> {
       } catch {
         /* ignore */
       }
-      if (preparedInbox) await rm(preparedInbox.stagingDir, { recursive: true, force: true }).catch(() => undefined)
+      if (inboxPlan) await rm(inboxPlan.stagingDir, { recursive: true, force: true }).catch(() => undefined)
+      if (libraryPlan) await rm(libraryPlan.stagingDir, { recursive: true, force: true }).catch(() => undefined)
+      if (journal) {
+        await archiveRestoreJournal(journal, 'failed')
+        await appendRestoreLog(`transaction ${journal.transactionId} failed and rolled back: ${failure.message}`)
+      }
+    } else if (journal) {
+      await writeRestoreJournal(journal).catch(() => undefined)
+      await appendRestoreLog(`transaction ${journal.transactionId} failed without confirmed rollback: ${failure.message}`)
     }
     // 回滚未完成时保留恢复标记、retired 旧库与暂存内容，等待人工按错误里的路径处理
     logger.error('从备份恢复数据库失败', failure)

@@ -1,0 +1,39 @@
+{
+  "version": 2,
+  "createdAt": "2026-12-24T04:34:29.361Z",
+  "complete": true,
+  "roots": [
+    {
+      "label": "inbox-files",
+      "source": "D:\\_ai_temp\\kelde-11\\rehearsal\\data\\inbox-files",
+      "target": "D:\\_ai_temp\\kelde-11\\rehearsal\\backup\\.staging-20261224-123146\\files-20261224-123146\\inbox-files",
+      "fileCount": 0,
+      "bytes": 0
+    },
+    {
+      "label": "library-storage",
+      "source": "D:\\_ai_temp\\kelde-11\\rehearsal\\data\\library",
+      "target": "D:\\_ai_temp\\kelde-11\\rehearsal\\backup\\.staging-20261224-123146\\files-20261224-123146\\library-storage",
+      "fileCount": 24701,
+      "bytes": 5963562828
+    }
+  ],
+  "database": {
+    "file": "app-20261224-123146.db",
+    "sizeBytes": 702660608,
+    "sha256": "0f6606cff029bb7ea853d24c43540a689ea49fb0908a0086fb32b9f1f1561b59",
+    "schemaVersion": 47
+  },
+  "fileCount": 24701,
+  "totalBytes": 5963562828,
+  "byRoot": {
+    "library-storage:derived": {
+      "count": 4120,
+      "bytes": 229330376
+    },
+    "library-storage:files": {
+      "count": 20581,
+      "bytes": 5734232452
+    }
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "at": "2026-12-24 13:20:19",
+  "dbSha": "f824dc10b7371af6c1a70a190dc5aab211d5a8e7a92dfff1a19ec3b94924013f",
+  "dbSize": 48017408,
+  "dbMtime": "2026-12-24 12:59:15",
+  "bootstrapSha": "c937c214d8b86f177d556761787baef21a5b29a5d9322e1e44e7d1fed68b9c1d",
+  "backups": [
+    "app-20261223-091952.db|48017408",
+    "app-20261224-093027.db|48017408",
+    "app-20261224-125908.db|48017408",
+    "files-20261223-091952|1",
+    "files-20261224-093027|1",
+    "files-20261224-125908|1",
+    "pre-migrate-v35-20261223-103853.db|48017408",
+    "pre-migrate-v35-20261223-103853.db.tmp-shm|32768",
+    "pre-migrate-v35-20261223-103853.db.tmp-wal|0",
+    "pre-migrate-v39-20261223-114813.db|48017408",
+    "pre-migrate-v39-20261223-114813.db.tmp-shm|32768",
+    "pre-migrate-v39-20261223-114813.db.tmp-wal|0",
+    "pre-migrate-v40-20261223-115835.db|48017408",
+    "pre-migrate-v40-20261223-115835.db.tmp-shm|32768",
+    "pre-migrate-v40-20261223-115835.db.tmp-wal|0",
+    "pre-migrate-v41-20261224-125904.db|48017408",
+    "pre-migrate-v41-20261224-125904.db.tmp-shm|32768",
+    "pre-migrate-v41-20261224-125904.db.tmp-wal|0"
+  ]
+}

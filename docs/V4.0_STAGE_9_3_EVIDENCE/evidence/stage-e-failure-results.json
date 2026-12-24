@@ -1,0 +1,330 @@
+{
+  "baseline": {
+    "maxVersion": 41,
+    "tableCount": 88,
+    "counts": {
+      "library_files": 30020,
+      "library_dirs": 2647,
+      "library_scan_generations": 1,
+      "settings": 9,
+      "tower_configurations": 18
+    }
+  },
+  "results": [
+    {
+      "case": "0042 执行前失败（备份目录不可用）",
+      "expectedError": "迁移前备份失败并阻断升级",
+      "actualError": "数据库升级前自动备份失败，已中止升级，原数据没有改动；请检查备份目录权限和磁盘空间后重试",
+      "backupCreated": false,
+      "backupValid": false,
+      "backupTmpResidue": [],
+      "dataDirLibraryExists": false,
+      "bootstrapUnchanged": true,
+      "v41": {
+        "ok": true,
+        "summary": {
+          "integrity": "ok",
+          "fkViolations": 0,
+          "maxVersion": 41,
+          "tableCount": 88,
+          "hasLegacyOrNewLibraryTables": false,
+          "counts": {
+            "library_files": 30020,
+            "library_dirs": 2647,
+            "library_scan_generations": 1,
+            "settings": 9,
+            "tower_configurations": 18
+          },
+          "digests": {
+            "library_files": "00bc44449db9a3cead398760f5ade13dddf90d3554d973b91a8e6e8d0ae4fdc0",
+            "library_dirs": "1a802af92f409766ca2f539a497900efb57000a13f1bbd370cbc4b2005f52302",
+            "library_scan_generations": "e05034ab710b8d6d1f2d57145291074f5c2861d2c69e5ae2e6edcd30b8740dde",
+            "settings": "2cefaeeff7f02b36ee27b0dca298fd16b3142182b918c50f4eb6ebee55dfa949",
+            "tower_configurations": "4a29c56259c433d9ec63f1517a54f50cd3b4023e1145c067f4b430eebd24a39e"
+          }
+        },
+        "differences": []
+      }
+    },
+    {
+      "case": "0042 执行前失败（备份文件无效/校验阻断）",
+      "expectedError": "",
+      "actualError": "数据库升级前自动备份失败，已中止升级，原数据没有改动；请检查备份目录权限和磁盘空间后重试",
+      "backupCreated": false,
+      "backupValid": false,
+      "backupTmpResidue": [],
+      "dataDirLibraryExists": false,
+      "bootstrapUnchanged": true,
+      "v41": {
+        "ok": true,
+        "summary": {
+          "integrity": "ok",
+          "fkViolations": 0,
+          "maxVersion": 41,
+          "tableCount": 88,
+          "hasLegacyOrNewLibraryTables": false,
+          "counts": {
+            "library_files": 30020,
+            "library_dirs": 2647,
+            "library_scan_generations": 1,
+            "settings": 9,
+            "tower_configurations": 18
+          },
+          "digests": {
+            "library_files": "00bc44449db9a3cead398760f5ade13dddf90d3554d973b91a8e6e8d0ae4fdc0",
+            "library_dirs": "1a802af92f409766ca2f539a497900efb57000a13f1bbd370cbc4b2005f52302",
+            "library_scan_generations": "e05034ab710b8d6d1f2d57145291074f5c2861d2c69e5ae2e6edcd30b8740dde",
+            "settings": "2cefaeeff7f02b36ee27b0dca298fd16b3142182b918c50f4eb6ebee55dfa949",
+            "tower_configurations": "4a29c56259c433d9ec63f1517a54f50cd3b4023e1145c067f4b430eebd24a39e"
+          }
+        },
+        "differences": []
+      }
+    },
+    {
+      "case": "0042 执行过程中失败",
+      "expectedError": "",
+      "actualError": "迁移文件 0042_library_module.sql 执行失败，整批迁移已回滚：no such table: definitely_missing_0042",
+      "backupCreated": true,
+      "backupValid": true,
+      "backupTmpResidue": [],
+      "dataDirLibraryExists": false,
+      "bootstrapUnchanged": true,
+      "v41": {
+        "ok": true,
+        "summary": {
+          "integrity": "ok",
+          "fkViolations": 0,
+          "maxVersion": 41,
+          "tableCount": 88,
+          "hasLegacyOrNewLibraryTables": false,
+          "counts": {
+            "library_files": 30020,
+            "library_dirs": 2647,
+            "library_scan_generations": 1,
+            "settings": 9,
+            "tower_configurations": 18
+          },
+          "digests": {
+            "library_files": "00bc44449db9a3cead398760f5ade13dddf90d3554d973b91a8e6e8d0ae4fdc0",
+            "library_dirs": "1a802af92f409766ca2f539a497900efb57000a13f1bbd370cbc4b2005f52302",
+            "library_scan_generations": "e05034ab710b8d6d1f2d57145291074f5c2861d2c69e5ae2e6edcd30b8740dde",
+            "settings": "2cefaeeff7f02b36ee27b0dca298fd16b3142182b918c50f4eb6ebee55dfa949",
+            "tower_configurations": "4a29c56259c433d9ec63f1517a54f50cd3b4023e1145c067f4b430eebd24a39e"
+          }
+        },
+        "differences": []
+      }
+    },
+    {
+      "case": "0043 执行过程中失败",
+      "expectedError": "",
+      "actualError": "迁移文件 0043_library_parse_tasks.sql 执行失败，整批迁移已回滚：no such table: definitely_missing_0043",
+      "backupCreated": true,
+      "backupValid": true,
+      "backupTmpResidue": [],
+      "dataDirLibraryExists": false,
+      "bootstrapUnchanged": true,
+      "v41": {
+        "ok": true,
+        "summary": {
+          "integrity": "ok",
+          "fkViolations": 0,
+          "maxVersion": 41,
+          "tableCount": 88,
+          "hasLegacyOrNewLibraryTables": false,
+          "counts": {
+            "library_files": 30020,
+            "library_dirs": 2647,
+            "library_scan_generations": 1,
+            "settings": 9,
+            "tower_configurations": 18
+          },
+          "digests": {
+            "library_files": "00bc44449db9a3cead398760f5ade13dddf90d3554d973b91a8e6e8d0ae4fdc0",
+            "library_dirs": "1a802af92f409766ca2f539a497900efb57000a13f1bbd370cbc4b2005f52302",
+            "library_scan_generations": "e05034ab710b8d6d1f2d57145291074f5c2861d2c69e5ae2e6edcd30b8740dde",
+            "settings": "2cefaeeff7f02b36ee27b0dca298fd16b3142182b918c50f4eb6ebee55dfa949",
+            "tower_configurations": "4a29c56259c433d9ec63f1517a54f50cd3b4023e1145c067f4b430eebd24a39e"
+          }
+        },
+        "differences": []
+      }
+    },
+    {
+      "case": "0044 执行过程中失败",
+      "expectedError": "",
+      "actualError": "迁移文件 0044_library_usage_snapshots.sql 执行失败，整批迁移已回滚：no such table: definitely_missing_0044",
+      "backupCreated": true,
+      "backupValid": true,
+      "backupTmpResidue": [],
+      "dataDirLibraryExists": false,
+      "bootstrapUnchanged": true,
+      "v41": {
+        "ok": true,
+        "summary": {
+          "integrity": "ok",
+          "fkViolations": 0,
+          "maxVersion": 41,
+          "tableCount": 88,
+          "hasLegacyOrNewLibraryTables": false,
+          "counts": {
+            "library_files": 30020,
+            "library_dirs": 2647,
+            "library_scan_generations": 1,
+            "settings": 9,
+            "tower_configurations": 18
+          },
+          "digests": {
+            "library_files": "00bc44449db9a3cead398760f5ade13dddf90d3554d973b91a8e6e8d0ae4fdc0",
+            "library_dirs": "1a802af92f409766ca2f539a497900efb57000a13f1bbd370cbc4b2005f52302",
+            "library_scan_generations": "e05034ab710b8d6d1f2d57145291074f5c2861d2c69e5ae2e6edcd30b8740dde",
+            "settings": "2cefaeeff7f02b36ee27b0dca298fd16b3142182b918c50f4eb6ebee55dfa949",
+            "tower_configurations": "4a29c56259c433d9ec63f1517a54f50cd3b4023e1145c067f4b430eebd24a39e"
+          }
+        },
+        "differences": []
+      }
+    },
+    {
+      "case": "0045 执行过程中失败",
+      "expectedError": "",
+      "actualError": "迁移文件 0045_library_search_fts.sql 执行失败，整批迁移已回滚：no such table: definitely_missing_0045",
+      "backupCreated": true,
+      "backupValid": true,
+      "backupTmpResidue": [],
+      "dataDirLibraryExists": false,
+      "bootstrapUnchanged": true,
+      "v41": {
+        "ok": true,
+        "summary": {
+          "integrity": "ok",
+          "fkViolations": 0,
+          "maxVersion": 41,
+          "tableCount": 88,
+          "hasLegacyOrNewLibraryTables": false,
+          "counts": {
+            "library_files": 30020,
+            "library_dirs": 2647,
+            "library_scan_generations": 1,
+            "settings": 9,
+            "tower_configurations": 18
+          },
+          "digests": {
+            "library_files": "00bc44449db9a3cead398760f5ade13dddf90d3554d973b91a8e6e8d0ae4fdc0",
+            "library_dirs": "1a802af92f409766ca2f539a497900efb57000a13f1bbd370cbc4b2005f52302",
+            "library_scan_generations": "e05034ab710b8d6d1f2d57145291074f5c2861d2c69e5ae2e6edcd30b8740dde",
+            "settings": "2cefaeeff7f02b36ee27b0dca298fd16b3142182b918c50f4eb6ebee55dfa949",
+            "tower_configurations": "4a29c56259c433d9ec63f1517a54f50cd3b4023e1145c067f4b430eebd24a39e"
+          }
+        },
+        "differences": []
+      }
+    },
+    {
+      "case": "完整性检查失败（提交前拦截并回滚）",
+      "expectedError": "",
+      "actualError": "迁移后完整性检查未通过，整批迁移已回滚：integrity_check 返回异常：*** injected corruption for integrity_check failure test ***",
+      "backupCreated": true,
+      "backupValid": true,
+      "backupTmpResidue": [],
+      "dataDirLibraryExists": false,
+      "bootstrapUnchanged": true,
+      "v41": {
+        "ok": true,
+        "summary": {
+          "integrity": "ok",
+          "fkViolations": 0,
+          "maxVersion": 41,
+          "tableCount": 88,
+          "hasLegacyOrNewLibraryTables": false,
+          "counts": {
+            "library_files": 30020,
+            "library_dirs": 2647,
+            "library_scan_generations": 1,
+            "settings": 9,
+            "tower_configurations": 18
+          },
+          "digests": {
+            "library_files": "00bc44449db9a3cead398760f5ade13dddf90d3554d973b91a8e6e8d0ae4fdc0",
+            "library_dirs": "1a802af92f409766ca2f539a497900efb57000a13f1bbd370cbc4b2005f52302",
+            "library_scan_generations": "e05034ab710b8d6d1f2d57145291074f5c2861d2c69e5ae2e6edcd30b8740dde",
+            "settings": "2cefaeeff7f02b36ee27b0dca298fd16b3142182b918c50f4eb6ebee55dfa949",
+            "tower_configurations": "4a29c56259c433d9ec63f1517a54f50cd3b4023e1145c067f4b430eebd24a39e"
+          }
+        },
+        "differences": []
+      }
+    },
+    {
+      "case": "磁盘空间不足（备份阶段 ENOSPC，迁移未开始）",
+      "expectedError": "",
+      "actualError": "数据库升级前自动备份失败，已中止升级，原数据没有改动；请检查备份目录权限和磁盘空间后重试",
+      "backupCreated": false,
+      "backupValid": false,
+      "backupTmpResidue": [],
+      "dataDirLibraryExists": false,
+      "bootstrapUnchanged": true,
+      "v41": {
+        "ok": true,
+        "summary": {
+          "integrity": "ok",
+          "fkViolations": 0,
+          "maxVersion": 41,
+          "tableCount": 88,
+          "hasLegacyOrNewLibraryTables": false,
+          "counts": {
+            "library_files": 30020,
+            "library_dirs": 2647,
+            "library_scan_generations": 1,
+            "settings": 9,
+            "tower_configurations": 18
+          },
+          "digests": {
+            "library_files": "00bc44449db9a3cead398760f5ade13dddf90d3554d973b91a8e6e8d0ae4fdc0",
+            "library_dirs": "1a802af92f409766ca2f539a497900efb57000a13f1bbd370cbc4b2005f52302",
+            "library_scan_generations": "e05034ab710b8d6d1f2d57145291074f5c2861d2c69e5ae2e6edcd30b8740dde",
+            "settings": "2cefaeeff7f02b36ee27b0dca298fd16b3142182b918c50f4eb6ebee55dfa949",
+            "tower_configurations": "4a29c56259c433d9ec63f1517a54f50cd3b4023e1145c067f4b430eebd24a39e"
+          }
+        },
+        "differences": []
+      }
+    },
+    {
+      "case": "磁盘空间不足（0042 执行阶段 SQLITE_FULL，整批回滚）",
+      "expectedError": "",
+      "actualError": "迁移文件 0042_library_module.sql 执行失败，整批迁移已回滚：database or disk is full",
+      "backupCreated": true,
+      "backupValid": true,
+      "backupTmpResidue": [],
+      "dataDirLibraryExists": false,
+      "bootstrapUnchanged": true,
+      "v41": {
+        "ok": true,
+        "summary": {
+          "integrity": "ok",
+          "fkViolations": 0,
+          "maxVersion": 41,
+          "tableCount": 88,
+          "hasLegacyOrNewLibraryTables": false,
+          "counts": {
+            "library_files": 30020,
+            "library_dirs": 2647,
+            "library_scan_generations": 1,
+            "settings": 9,
+            "tower_configurations": 18
+          },
+          "digests": {
+            "library_files": "00bc44449db9a3cead398760f5ade13dddf90d3554d973b91a8e6e8d0ae4fdc0",
+            "library_dirs": "1a802af92f409766ca2f539a497900efb57000a13f1bbd370cbc4b2005f52302",
+            "library_scan_generations": "e05034ab710b8d6d1f2d57145291074f5c2861d2c69e5ae2e6edcd30b8740dde",
+            "settings": "2cefaeeff7f02b36ee27b0dca298fd16b3142182b918c50f4eb6ebee55dfa949",
+            "tower_configurations": "4a29c56259c433d9ec63f1517a54f50cd3b4023e1145c067f4b430eebd24a39e"
+          }
+        },
+        "differences": []
+      }
+    }
+  ]
+}

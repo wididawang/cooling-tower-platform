@@ -1,0 +1,37 @@
+{
+  "after": {
+    "comparedAt": "2026-12-24 13:12:17",
+    "prodDbSha": "f824dc10b7371af6c1a70a190dc5aab211d5a8e7a92dfff1a19ec3b94924013f",
+    "prodDbSize": 48017408,
+    "prodDbMtime": "2026-12-24 12:59:15",
+    "prodDbDir": [
+      "backups|1|2026-12-19 08:05:19",
+      "app.db|48017408|2026-12-24 12:59:15"
+    ],
+    "prodBootstrapSha": "c937c214d8b86f177d556761787baef21a5b29a5d9322e1e44e7d1fed68b9c1d",
+    "prodBootstrapMtime": "2026-12-23 21:20:05",
+    "realLogs": [
+      {
+        "name": "app-2026-12-18.log",
+        "size": 46,
+        "mtime": "2026-12-18 16:52:27.443"
+      },
+      {
+        "name": "app-2026-12-23.log",
+        "size": 10952,
+        "mtime": "2026-12-23 22:11:21.287"
+      },
+      {
+        "name": "app-2026-12-24.log",
+        "size": 368346,
+        "mtime": "2026-12-24 12:51:19.898"
+      }
+    ]
+  },
+  "compare": {
+    "prodDbUnchanged": true,
+    "prodBootstrapUnchanged": true,
+    "realLogDirUnchanged": true,
+    "note": "before-fixes 记录于本轮修复与测试前（prod DB 已处于 12:59 由旧版 v45 客户端迁移后的状态）；after 记录于 typecheck/lint/48 文件 259 项测试全部跑完之后。"
+  }
+}

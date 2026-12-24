@@ -1,0 +1,199 @@
+{
+  "restore_dir": "D:\\_ai_temp\\kelde-930\\envs\\restore-v41",
+  "startedAt": "2026-12-24T09:44:14",
+  "backupSource": {
+    "file": "G:\\lc\\AI产出\\冷却塔平台备份\\app-20261224-093027.db",
+    "sizeBytes": 48017408,
+    "sha256": "3404269c2ded98f218a8c2df5dfd69014ec7dce7aad63d3e903ede63ecd7d84f",
+    "manifestVersion": 2,
+    "manifestComplete": false,
+    "schemaVersion": 41
+  },
+  "restoredDbBeforeOldClient": {
+    "integrity": "ok",
+    "fkViolations": 0,
+    "maxVersion": 41,
+    "migrationCount": 41,
+    "tableCount": 88,
+    "counts": {
+      "library_files": 30020,
+      "library_dirs": 2647,
+      "library_scan_generations": 1,
+      "settings": 9,
+      "tower_configurations": 18,
+      "customer_orders": 0,
+      "projects": 10
+    },
+    "hasLegacyTables": false,
+    "hasNewLibraryTables": false
+  },
+  "restoredDbMatchesStageABaseline": true,
+  "restoredDbSettings": {
+    "library_files": "f2e132836c956a029e445f936f02bf6ca444aed9fc00385fa80d66e5e0155e81",
+    "library_dirs": "841ca27591256833695918df808bfbb5d7cb7266e4a0ee2e433acbca3066b6f6",
+    "library_scan_generations": "f83936eb9c42b5c5c4637688b62bfe9d8b22c1937e2def5011c9c496cf810840",
+    "settings": "8bdba6530959a8d6a8aac340dea584e84926c734fb191a52b94595d8ed1627c6",
+    "tower_configurations": "bcea949a53b732e14cd3e65350a6a5bc2eaf0c61cae1061ecac6f05ad551ae88",
+    "settings_keys": [
+      "backupKeep",
+      "dashboard.prefs",
+      "inventoryExportDir",
+      "libraryLastScanAt",
+      "libraryRoot",
+      "libraryRoots",
+      "materialExportDir",
+      "rootDir",
+      "windowBounds"
+    ],
+    "libraryRoot": [
+      "G:\\LC\\AI产出\\闭式冷却塔零件装配库"
+    ]
+  },
+  "dataDirRestored": {
+    "source": "G:\\lc\\AI产出\\冷却塔平台数据",
+    "files": 460,
+    "bytes": 37198248
+  },
+  "prodDataSpecialDirs": {
+    "library": false,
+    "inbox-files": false,
+    "attachments": false
+  },
+  "backupFilesRestore": {
+    "manifestFiles": 7,
+    "verifiedCopied": 7,
+    "verifiedBytes": 1891024,
+    "failed": [],
+    "target": "D:\\_ai_temp\\kelde-930\\envs\\restore-v41\\data\\restored-files\\资料恢复-20261224-093027"
+  },
+  "isolatedBootstrap": {
+    "file": "D:\\_ai_temp\\kelde-930\\envs\\restore-v41\\bootstrap\\bootstrap-storage.json",
+    "appdataBootstrap": "D:\\_ai_temp\\kelde-930\\envs\\restore-v41\\appdata\\KeldeCoolingPlatform\\bootstrap-storage.json",
+    "sha256": "98dd245cf48e520d09ec87beb1a2a1b5ff7035b24a400ecb87401eca8b101231",
+    "paths": {
+      "dbPath": "D:\\_ai_temp\\kelde-930\\envs\\restore-v41\\database\\app.db",
+      "dataDir": "D:\\_ai_temp\\kelde-930\\envs\\restore-v41\\data",
+      "backupDir": "D:\\_ai_temp\\kelde-930\\envs\\restore-v41\\backup",
+      "tempDir": "D:\\_ai_temp\\kelde-930\\envs\\restore-v41\\temp",
+      "defaultRootDir": "D:\\_ai_temp\\kelde-930\\envs\\restore-v41\\data\\restored-files\\资料恢复-20261224-093027\\project-data",
+      "defaultPurchaseDir": "D:\\_ai_temp\\kelde-930\\envs\\restore-v41\\defaults\\采购清单库",
+      "defaultInventoryDir": "D:\\_ai_temp\\kelde-930\\envs\\restore-v41\\defaults\\库存材料库",
+      "defaultCadDir": "D:\\_ai_temp\\kelde-930\\envs\\restore-v41\\data\\attachments\\cad-library"
+    }
+  },
+  "oldClientRuns": [
+    {
+      "label": "首次启动",
+      "ready": true,
+      "elapsedToReadySec": 29.7,
+      "pid": 37824,
+      "exitCode": 0,
+      "closedGracefully": true,
+      "windowsSeen": [
+        {
+          "title": "LCTERA"
+        }
+      ],
+      "newLogLines": [
+        "[2026-12-24 09:44:19.392] [INFO] 应用已就绪，开始初始化",
+        "[2026-12-24 09:44:19.236] [INFO] 进程启动",
+        "[2026-12-24 09:44:19.507] [INFO] 主窗口已创建",
+        "[2026-12-24 09:44:19.466] [INFO] IPC 通道注册完成",
+        "[2026-12-24 09:44:19.465] [INFO] 数据库已就绪：D:\\_ai_temp\\kelde-930\\envs\\restore-v41\\database\\app.db",
+        "[2026-12-24 09:44:20.245] [INFO] 备份完成：D:\\_ai_temp\\kelde-930\\envs\\restore-v41\\backup\\app-20261224-094419.db（DB 48017408 字节，sha256 3404269c2ded…，schema 41）；资料 7 个 / 1891024 字节（有失败项）",
+        "[2026-12-24 09:44:20.245] [INFO] 清理过期备份：D:\\_ai_temp\\kelde-930\\envs\\restore-v41\\backup\\app-20261224-093027.db",
+        "[2026-12-24 09:44:46.240] [INFO] 关窗：渲染层已落库"
+      ],
+      "screenshot": "screenshot_failed:No module named 'PIL'",
+      "stdout": "\n",
+      "stderr": "",
+      "readyDetectionNote": "原脚本自动字段因对已存在日志按总行数比较的缺陷记为 false；复核 newLogLines 含 数据库已就绪（指向 restore-v41）→ 主窗口已创建 → 关窗：渲染层已落库，窗口枚举 LCTERA，exit 0，判定为启动成功"
+    },
+    {
+      "label": "第二次启动（关闭重启后）",
+      "ready": true,
+      "elapsedToReadySec": 29.58,
+      "pid": 31512,
+      "exitCode": 0,
+      "closedGracefully": true,
+      "windowsSeen": [
+        {
+          "title": "LCTERA"
+        }
+      ],
+      "newLogLines": [
+        "[2026-12-24 09:44:49.431] [INFO] 应用已就绪，开始初始化",
+        "[2026-12-24 09:44:49.272] [INFO] 进程启动",
+        "[2026-12-24 09:44:49.527] [INFO] 主窗口已创建",
+        "[2026-12-24 09:44:49.494] [INFO] IPC 通道注册完成",
+        "[2026-12-24 09:44:49.492] [INFO] 数据库已就绪：D:\\_ai_temp\\kelde-930\\envs\\restore-v41\\database\\app.db",
+        "[2026-12-24 09:44:50.127] [INFO] 清理过期备份：D:\\_ai_temp\\kelde-930\\envs\\restore-v41\\backup\\app-20261224-094419.db",
+        "[2026-12-24 09:44:50.127] [INFO] 备份完成：D:\\_ai_temp\\kelde-930\\envs\\restore-v41\\backup\\app-20261224-094449.db（DB 48017408 字节，sha256 3404269c2ded…，schema 41）；资料 7 个 / 1891024 字节（有失败项）",
+        "[2026-12-24 09:45:16.259] [INFO] 关窗：渲染层已落库"
+      ],
+      "screenshot": "screenshot_failed:No module named 'PIL'",
+      "stdout": "\n",
+      "stderr": "",
+      "readyDetectionNote": "原脚本自动字段因对已存在日志按总行数比较的缺陷记为 false；复核 newLogLines 含 数据库已就绪（指向 restore-v41）→ 主窗口已创建 → 关窗：渲染层已落库，窗口枚举 LCTERA，exit 0，判定为启动成功"
+    }
+  ],
+  "restoredDbAfterRun1": {
+    "integrity": "ok",
+    "fkViolations": 0,
+    "maxVersion": 41,
+    "migrationCount": 41,
+    "tableCount": 88,
+    "counts": {
+      "library_files": 30020,
+      "library_dirs": 2647,
+      "library_scan_generations": 1,
+      "settings": 9,
+      "tower_configurations": 18,
+      "customer_orders": 0,
+      "projects": 10
+    },
+    "hasLegacyTables": false,
+    "hasNewLibraryTables": false
+  },
+  "restoredDbAfterRun2": {
+    "integrity": "ok",
+    "fkViolations": 0,
+    "maxVersion": 41,
+    "migrationCount": 41,
+    "tableCount": 88,
+    "counts": {
+      "library_files": 30020,
+      "library_dirs": 2647,
+      "library_scan_generations": 1,
+      "settings": 9,
+      "tower_configurations": 18,
+      "customer_orders": 0,
+      "projects": 10
+    },
+    "hasLegacyTables": false,
+    "hasNewLibraryTables": false
+  },
+  "oldClientChangedSettings": {
+    "run1SettingsKeys": [
+      "backupKeep",
+      "dashboard.prefs",
+      "inventoryExportDir",
+      "libraryLastScanAt",
+      "libraryRoot",
+      "libraryRoots",
+      "materialExportDir",
+      "rootDir",
+      "windowBounds"
+    ],
+    "run1WindowBounds": null,
+    "run2WindowBounds": "{\"width\":1474,\"height\":820,\"x\":92,\"y\":387}"
+  },
+  "restoredDbStillV41": true,
+  "legacyIndexCountsAfterOldClient": {
+    "library_files": 30020,
+    "library_dirs": 2647,
+    "library_scan_generations": 1
+  },
+  "productionBootstrapUnchangedCheck": null,
+  "endedAt": "2026-12-24T09:45:19"
+}

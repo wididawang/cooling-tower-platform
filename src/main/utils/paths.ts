@@ -54,6 +54,11 @@ export function getTempDir(): string {
   return requireProfile().tempDir
 }
 
+/** 受管资料库存储根目录：放在永久数据目录下，不使用临时缓存目录；软件更新替换客户端目录不会清空 */
+export function getLibraryStorageDir(): string {
+  return path.join(getDataDir(), 'library')
+}
+
 export function getDefaultRootDir(): string {
   return requireProfile().defaultRootDir
 }

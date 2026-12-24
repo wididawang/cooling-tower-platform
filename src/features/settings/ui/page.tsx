@@ -5,8 +5,8 @@ import type {
   AppLogTail,
   BackupInfo,
   BackupInspect,
-  RestoreStatus,
-  Settings as SettingsData
+  BackupVerifyResult,
+  RestoreStatus
 } from '@shared/types'
 import { toastError, toastSuccess } from '@renderer/store/toastStore'
 import { formatBytes, formatDateTime } from '@renderer/utils/format'
@@ -37,7 +37,7 @@ const SECTIONS: Array<{ key: SectionKey; label: string; hint: string }> = [
   { key: 'appearance', label: '外观设置', hint: '动态背景、主题与桌面' },
   { key: 'basic', label: '基本信息', hint: '版本与运行日志' },
   { key: 'storage', label: '数据存储', hint: '数据库与数据目录' },
-  { key: 'library', label: '工程资料库', hint: '资料库 / CAD / Inventor 目录' },
+  { key: 'library', label: '工程资料库', hint: '受管资料库说明' },
   { key: 'backup', label: '备份与恢复', hint: '备份、恢复与资料文件' }
 ]
 
@@ -70,9 +70,11 @@ function InfoRow({ label, value, onCopy }: { label: string; value: string; onCop
 export default function Settings(): JSX.Element {
   const [section, setSection] = useState<SectionKey>('appearance')
   const [info, setInfo] = useState<AppInfo | null>(null)
-  const [settings, setSettings] = useState<SettingsData | null>(null)
   const [busy, setBusy] = useState(false)
   const [keepInput, setKeepInput] = useState('30')
+  const [offsiteInput, setOffsiteInput] = useState('')
+  const [verifyBusyFile, setVerifyBusyFile] = useState<string | null>(null)
+  const [verifyResults, setVerifyResults] = useState<Record<string, BackupVerifyResult>>({})
   const [backups, setBackups] = useState<BackupInfo[]>([])
   const [pendingRestore, setPendingRestore] = useState<RestoreStatus | null>(null)
   const [inspecting, setInspecting] = useState<{ item: BackupInfo; data: BackupInspect } | null>(null)
@@ -85,8 +87,8 @@ export default function Settings(): JSX.Element {
     if (infoResult.ok) setInfo(infoResult.data)
     else toastError(infoResult.error)
     if (settingsResult.ok) {
-      setSettings(settingsResult.data)
       setKeepInput(String(settingsResult.data.backupKeep))
+      setOffsiteInput(settingsResult.data.offsiteBackupDir ?? '')
     } else {
       toastError(settingsResult.error)
     }
@@ -117,64 +119,6 @@ export default function Settings(): JSX.Element {
     void loadLog()
   }, [refresh, refreshBackups, loadLog])
 
-  const pickLibraryRoot = async (): Promise<void> => {
-    const picked = await window.api.settings.pickLibraryRoot()
-    if (!picked.ok) {
-      toastError(picked.error)
-      return
-    }
-    if (!picked.data) return
-    const saved = await window.api.settings.set({ libraryRoot: picked.data })
-    if (!saved.ok) {
-      toastError(saved.error)
-      return
-    }
-    setSettings(saved.data)
-    toastSuccess('资料库根目录已保存')
-  }
-
-  const pickCadDir = async (): Promise<void> => {
-    const picked = await window.api.settings.pickCadDir()
-    if (!picked.ok) {
-      toastError(picked.error)
-      return
-    }
-    if (!picked.data) return
-    const saved = await window.api.settings.set({ cadLibraryDir: picked.data })
-    if (!saved.ok) {
-      toastError(saved.error)
-      return
-    }
-    setSettings(saved.data)
-    toastSuccess('CAD 目录已保存')
-  }
-
-  const pickInventorDir = async (): Promise<void> => {
-    const picked = await window.api.settings.pickInventorDir()
-    if (!picked.ok) {
-      toastError(picked.error)
-      return
-    }
-    if (!picked.data) return
-    const saved = await window.api.settings.set({ inventorDir: picked.data })
-    if (!saved.ok) {
-      toastError(saved.error)
-      return
-    }
-    setSettings(saved.data)
-    toastSuccess('Inventor 模型目录已保存')
-  }
-
-  const clearInventorDir = async (): Promise<void> => {
-    const saved = await window.api.settings.set({ inventorDir: '' })
-    if (!saved.ok) {
-      toastError(saved.error)
-      return
-    }
-    setSettings(saved.data)
-    toastSuccess('Inventor 模型目录已清除')
-  }
-
   const runBackup = async (): Promise<void> => {
     setBusy(true)
     const result = await window.api.app.backupNow()
@@ -185,7 +129,57 @@ export default function Settings(): JSX.Element {
     }
     toastSuccess(`备份完成：数据库 + ${result.data.fileCount ?? 0} 个资料文件`)
     if (result.data.fileWarning) toastError(`数据库已备份，但资料没有全部复制：${result.data.fileWarning}`)
+    if (result.data.mirror) {
+      if (result.data.mirror.ok) toastSuccess(`异盘备份已同步：${result.data.mirror.dir}`)
+      else toastError(`本地备份成功，但异盘备份失败：${result.data.mirror.error ?? '未知原因'}`)
+    }
     await refreshBackups()
+  }
+
+  const chooseOffsiteDir = async (): Promise<void> => {
+    const picked = await window.api.app.pickOffsiteBackupDir()
+    if (!picked.ok) {
+      toastError(picked.error)
+      return
+    }
+    if (!picked.data) return
+    const result = await window.api.settings.set({ offsiteBackupDir: picked.data })
+    if (!result.ok) {
+      toastError(result.error)
+      return
+    }
+    setOffsiteInput(result.data.offsiteBackupDir)
+    toastSuccess('异盘备份目录已保存')
+  }
+
+  const clearOffsiteDir = async (): Promise<void> => {
+    const result = await window.api.settings.set({ offsiteBackupDir: '' })
+    if (!result.ok) {
+      toastError(result.error)
+      return
+    }
+    setOffsiteInput(result.data.offsiteBackupDir)
+    toastSuccess('已关闭异盘备份')
+  }
+
+  const verifyBackup = async (item: BackupInfo): Promise<void> => {
+    if (verifyBusyFile) return
+    setVerifyBusyFile(item.file)
+    try {
+      const result = await window.api.app.backupVerify(item.file)
+      if (!result.ok) {
+        toastError(result.error)
+        return
+      }
+      setVerifyResults((prev) => ({ ...prev, [item.file]: result.data }))
+      if (result.data.ok) {
+        toastSuccess(`校验通过：数据库 + ${result.data.checkedFiles} 个资料文件（${formatBytes(result.data.checkedBytes)}）`)
+      } else {
+        toastError(`校验未通过：${result.data.failureCount} 项问题（${result.data.failures[0] ?? '详情见备份列表'}）`)
+      }
+    } finally {
+      setVerifyBusyFile(null)
+    }
   }
 
   const saveBackupKeep = async (): Promise<void> => {
@@ -199,7 +193,6 @@ export default function Settings(): JSX.Element {
       toastError(result.error)
       return
     }
-    setSettings(result.data)
     toastSuccess('备份保留份数已保存')
   }
 
@@ -280,17 +273,37 @@ export default function Settings(): JSX.Element {
     {
       key: 'actions',
       title: '操作',
-      width: 150,
-      render: (item) => (
-        <span className="inline-flex items-center gap-3">
-          <button type="button" className="v4-link" disabled={restoreBusy} onClick={() => void previewRestore(item)}>
-            恢复…
-          </button>
-          <button type="button" className="v4-link v4-link-muted" disabled={restoreBusy} onClick={() => void copyBackupFiles(item)}>
-            复制资料文件
-          </button>
-        </span>
-      )
+      width: 230,
+      render: (item) => {
+        const verified = verifyResults[item.file]
+        return (
+          <span className="inline-flex flex-col gap-0.5">
+            <span className="inline-flex items-center gap-3">
+              <button type="button" className="v4-link" disabled={restoreBusy} onClick={() => void previewRestore(item)}>
+                恢复…
+              </button>
+              <button type="button" className="v4-link v4-link-muted" disabled={restoreBusy} onClick={() => void copyBackupFiles(item)}>
+                复制资料文件
+              </button>
+              <button
+                type="button"
+                className="v4-link v4-link-muted"
+                disabled={verifyBusyFile !== null}
+                onClick={() => void verifyBackup(item)}
+              >
+                {verifyBusyFile === item.file ? '校验中…' : '校验'}
+              </button>
+            </span>
+            {verified ? (
+              <span className={verified.ok ? 'text-[11px] text-tertiary' : 'text-[11px] text-amber-200'}>
+                {verified.ok
+                  ? `校验通过 · ${verified.checkedFiles} 个资料文件`
+                  : `校验失败 · ${verified.failureCount} 项问题：${verified.failures[0] ?? ''}`}
+              </span>
+            ) : null}
+          </span>
+        )
+      }
     }
   ]
 
@@ -333,7 +346,7 @@ export default function Settings(): JSX.Element {
             <>
               <InfoCard title="版本信息">
                 <InfoRow label="程序版本" value={info ? `v${info.version}` : '—'} />
-                <InfoRow label="版本说明" value="KELDE 科尔德 · 冷却塔智能选型与采购方案 V4.0" />
+                <InfoRow label="版本说明" value="LCTERA · 冷却塔智能选型与采购方案 V4.0" />
               </InfoCard>
 
               <InfoCard
@@ -374,74 +387,17 @@ export default function Settings(): JSX.Element {
           ) : null}
 
           {section === 'library' ? (
-            <InfoCard title="工程资料库" description="资料库、CAD 与 Inventor 目录；只读引用原始文件，不复制、不改动。">
-              <div className="space-y-4">
-                <div>
-                  <div className="mb-1.5 flex items-center justify-between">
-                    <span className="text-[12px] font-medium text-secondary">资料库根目录</span>
-                    <SecondaryButton size="sm" onClick={() => void pickLibraryRoot()}>
-                      选择目录
-                    </SecondaryButton>
-                  </div>
-                  <div className="v4-path rounded-[10px] border border-line bg-surface3 px-3 py-2">
-                    <span className="v4-path-text" title={settings?.libraryRoot || undefined}>
-                      {settings?.libraryRoot || '未设置'}
-                    </span>
-                    {settings?.libraryRoot ? (
-                      <button type="button" className="v4-copy-btn" title="复制完整路径" onClick={() => void copyText(settings.libraryRoot)}>
-                        <Copy size={12} aria-hidden="true" />
-                        复制
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="mb-1.5 flex items-center justify-between">
-                    <span className="text-[12px] font-medium text-secondary">CAD 目录</span>
-                    <SecondaryButton size="sm" onClick={() => void pickCadDir()}>
-                      选择目录
-                    </SecondaryButton>
-                  </div>
-                  <div className="v4-path rounded-[10px] border border-line bg-surface3 px-3 py-2">
-                    <span className="v4-path-text" title={settings?.cadLibraryDir || undefined}>
-                      {settings?.cadLibraryDir || '未设置'}
-                    </span>
-                    {settings?.cadLibraryDir ? (
-                      <button type="button" className="v4-copy-btn" title="复制完整路径" onClick={() => void copyText(settings.cadLibraryDir)}>
-                        <Copy size={12} aria-hidden="true" />
-                        复制
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="mb-1.5 flex items-center justify-between">
-                    <span className="text-[12px] font-medium text-secondary">Inventor 目录</span>
-                    <div className="flex gap-2">
-                      <SecondaryButton size="sm" onClick={() => void pickInventorDir()}>
-                        选择目录
-                      </SecondaryButton>
-                      {settings?.inventorDir ? (
-                        <SecondaryButton size="sm" onClick={() => void clearInventorDir()}>
-                          清除
-                        </SecondaryButton>
-                      ) : null}
-                    </div>
-                  </div>
-                  <div className="v4-path rounded-[10px] border border-line bg-surface3 px-3 py-2">
-                    <span className="v4-path-text" title={settings?.inventorDir || undefined}>
-                      {settings?.inventorDir || '未设置（只读引用，不复制文件）'}
-                    </span>
-                    {settings?.inventorDir ? (
-                      <button type="button" className="v4-copy-btn" title="复制完整路径" onClick={() => void copyText(settings.inventorDir)}>
-                        <Copy size={12} aria-hidden="true" />
-                        复制
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
+            <InfoCard
+              title="工程资料库"
+              description="工程资料统一使用 KELDE 受管资料库，不再配置本机外部文件夹路径。"
+            >
+              <div className="space-y-2 text-[12.5px] leading-6 text-secondary">
+                <p>
+                  在左侧「资料库」导入、整理、预览和下载文件；在「工程资料库 → 配置详情 → 关联资料库」为配置关联资料库文件夹。
+                </p>
+                <p>
+                  旧版本保存的本地路径配置仅作为历史数据保留，不再作为新业务的资料来源，也不会被自动清空。
+                </p>
               </div>
             </InfoCard>
           ) : null}
@@ -450,7 +406,7 @@ export default function Settings(): JSX.Element {
             <>
               <InfoCard
                 title="备份与恢复"
-                description="数据库备份与资料文件一起保存；恢复在重启程序后生效，恢复前会先自动备份当前数据。"
+                description="数据库、受管资料库与收件箱附件一起备份；恢复在重启程序后生效，恢复前会先自动生成一份完整的恢复前安全备份。"
                 actions={
                   <>
                     <label className="text-[12px] text-secondary" htmlFor="backup-keep">
@@ -489,6 +445,24 @@ export default function Settings(): JSX.Element {
                   </div>
                 ) : null}
 
+                <div className="mb-3 flex flex-wrap items-center gap-2 rounded-[10px] border border-line bg-surface3 px-3 py-2 text-[12px]">
+                  <span className="shrink-0 text-secondary">异盘备份目录</span>
+                  <span
+                    className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-primary"
+                    title={offsiteInput || '未启用'}
+                  >
+                    {offsiteInput || '未启用（只在当前盘保存备份）'}
+                  </span>
+                  <SecondaryButton size="sm" onClick={() => void chooseOffsiteDir()}>
+                    选择异盘目录
+                  </SecondaryButton>
+                  {offsiteInput ? (
+                    <SecondaryButton size="sm" onClick={() => void clearOffsiteDir()}>
+                      关闭异盘备份
+                    </SecondaryButton>
+                  ) : null}
+                </div>
+
                 <div className="overflow-hidden rounded-[10px] border border-line">
                   <DataTable
                     columns={backupColumns}
@@ -501,7 +475,7 @@ export default function Settings(): JSX.Element {
                   />
                 </div>
                 <div className="mt-2 text-[11.5px] text-tertiary">
-                  备份文件会按保留份数自动清理旧备份；恢复不会改动磁盘上的 CAD / Inventor 原始文件。
+                  完整备份会按保留份数自动清理旧备份；配置异盘目录后每次完整备份会自动同步过去（异盘保留最近 2 份，且必须位于另一块磁盘）。「校验」只读核对数据库和每个资料文件的 SHA-256，不会改动数据。
                 </div>
               </InfoCard>
             </>
@@ -544,7 +518,7 @@ export default function Settings(): JSX.Element {
               </div>
             </div>
             <div className="text-secondary">
-              恢复不会立即改动当前数据：点「安排恢复」后，重启程序时才会用这份备份替换数据库；当前数据会先自动备份。
+              恢复不会立即改动当前数据：点「安排恢复」后，重启程序时才会用这份备份替换数据库和资料库；替换前会自动生成一份完整的恢复前安全备份（数据库 + 受管资料库 + 收件箱附件），可用于回退。
             </div>
           </div>
         ) : null}

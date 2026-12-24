@@ -38,12 +38,16 @@ vi.mock('better-sqlite3', async () => ({
 vi.mock('electron', () => ({ app: { getPath: () => state.userData } }))
 vi.mock('@main/utils/logger', () => ({ logger: { info: () => {}, warn: () => {}, error: () => {} } }))
 vi.mock('@main/db', () => ({ getDb: () => state.db, closeDb: () => undefined }))
-vi.mock('@main/db/migrate', () => ({ maxMigrationVersion: async () => 41 }))
+vi.mock('@main/db/migrate', () => ({ maxMigrationVersion: async () => 47 }))
 vi.mock('@main/utils/paths', () => ({
   getBackupDir: () => state.backupDir,
-  getDbPath: () => state.dbPath
+  getDbPath: () => state.dbPath,
+  getLibraryStorageDir: () => path.join(state.userData, 'library')
 }))
-vi.mock('@features/settings/main/settingsService', () => ({ getSettings: () => state.settings }))
+vi.mock('@features/settings/main/settingsService', () => ({
+  getSettings: () => state.settings,
+  getLegacyPathSettings: () => ({ libraryRoot: '', cadLibraryDir: state.settings.cadLibraryDir })
+}))
 
 import { backupNow, listBackups } from '@features/settings/main/backupService'
 import { copyBackupFilesToNewDir, inspectBackup, scheduleRestore } from '@features/settings/main/restoreService'
@@ -65,6 +69,9 @@ beforeEach(() => {
   const projectDir = path.join(dir, 'project-data')
   mkdirSync(path.join(projectDir, 'sub'), { recursive: true })
   writeFileSync(path.join(projectDir, 'sub', 'plan.txt'), 'fault-injection-attachment', 'utf8')
+  const seedLibFile = path.join(state.userData, 'library', 'files', 'f-seed', 'v1.txt')
+  mkdirSync(path.dirname(seedLibFile), { recursive: true })
+  writeFileSync(seedLibFile, 'fault-injection-attachment', 'utf8')
   state.settings = { rootDir: projectDir, cadLibraryDir: '', backupKeep: 5 }
 })
 
@@ -117,7 +124,7 @@ describe('V1.17 备份/恢复故障注入', () => {
   it('备份后附件缺失：资料恢复拒绝并清理目标目录；数据库备份校验仍独立给出结论', async () => {
     const backup = await backupNow()
     const filesDir = path.join(state.backupDir, `files-${path.basename(backup.file).replace(/^app-|\.db$/g, '')}`)
-    const dataFile = path.join(filesDir, 'project-data', 'sub', 'plan.txt')
+    const dataFile = path.join(filesDir, 'library-storage', 'files', 'f-seed', 'v1.txt')
     expect(existsSync(dataFile)).toBe(true)
     rmSync(dataFile)
     expect((await inspectBackup(backup.file)).hashVerified).toBe(true)

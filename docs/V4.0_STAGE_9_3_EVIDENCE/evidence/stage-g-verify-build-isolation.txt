@@ -1,0 +1,14 @@
+构建隔离校验通过：正式构建 G:\lc\AI产出\冷却塔技术平台\cooling-platform\out\main KELDE_SMOKE_EXPORT_DIR 命中 0 次，期望 0 次
+构建隔离校验通过：正式构建 G:\lc\AI产出\冷却塔技术平台\cooling-platform\out\main KELDE_CAPTURE_PLAN 命中 0 次，期望 0 次
+构建隔离校验通过：正式构建 G:\lc\AI产出\冷却塔技术平台\cooling-platform\out\main KELDE_BOOTSTRAP_DIR 命中 0 次，期望 0 次
+构建隔离校验通过：正式构建 G:\lc\AI产出\冷却塔技术平台\cooling-platform\out\main KELDE_SMOKE_IMPORT_FOLDER 命中 0 次，期望 0 次
+构建隔离校验通过：正式构建 G:\lc\AI产出\冷却塔技术平台\cooling-platform\out\main KELDE_SMOKE_MIGRATE_TARGET 命中 0 次，期望 0 次
+构建隔离校验通过：正式构建 G:\lc\AI产出\冷却塔技术平台\cooling-platform\out\main KELDE_SMOKE_RESTORE_CRASH_AT 命中 0 次，期望 0 次
+构建隔离校验通过：正式构建 G:\lc\AI产出\冷却塔技术平台\cooling-platform\out\main KELDE_SMOKE_LIBRARY_CRASH_AT 命中 0 次，期望 0 次
+构建隔离校验通过：冒烟构建 G:\lc\AI产出\冷却塔技术平台\cooling-platform\out-smoke\main KELDE_SMOKE_EXPORT_DIR 命中 1 次，期望至少 1 次
+构建隔离校验通过：冒烟构建 G:\lc\AI产出\冷却塔技术平台\cooling-platform\out-smoke\main KELDE_CAPTURE_PLAN 命中 1 次，期望至少 1 次
+构建隔离校验通过：冒烟构建 G:\lc\AI产出\冷却塔技术平台\cooling-platform\out-smoke\main KELDE_BOOTSTRAP_DIR 命中 2 次，期望至少 1 次
+构建隔离校验通过：冒烟构建 G:\lc\AI产出\冷却塔技术平台\cooling-platform\out-smoke\main KELDE_SMOKE_IMPORT_FOLDER 命中 1 次，期望至少 1 次
+构建隔离校验通过：冒烟构建 G:\lc\AI产出\冷却塔技术平台\cooling-platform\out-smoke\main KELDE_SMOKE_MIGRATE_TARGET 命中 1 次，期望至少 1 次
+构建隔离校验通过：冒烟构建 G:\lc\AI产出\冷却塔技术平台\cooling-platform\out-smoke\main KELDE_SMOKE_RESTORE_CRASH_AT 命中 1 次，期望至少 1 次
+构建隔离校验通过：冒烟构建 G:\lc\AI产出\冷却塔技术平台\cooling-platform\out-smoke\main KELDE_SMOKE_LIBRARY_CRASH_AT 命中 1 次，期望至少 1 次

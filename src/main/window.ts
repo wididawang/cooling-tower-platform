@@ -122,6 +122,8 @@ export function createMainWindow(): BrowserWindow {
       nodeIntegration: false,
       sandbox: true,
       webSecurity: true,
+      // 启动动画是纯视频轨，窗口不在前台时 Chromium 会暂停它省电；关闭后台节流保证启动动画正常播放
+      backgroundThrottling: false,
       devTools: !app.isPackaged || isDevServerRuntime()
     }
   })

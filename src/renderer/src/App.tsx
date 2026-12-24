@@ -10,19 +10,9 @@ import { flushAllRows } from '@renderer/utils/rowFlush'
 import { toastSuccess, toastWarning } from '@renderer/store/toastStore'
 
 export default function App(): JSX.Element {
-  // 启动动画：默认播放一次；设置页点「保存并预览」时重新播放。
+  // 启动动画：每次启动播放一次，结束后进入业务界面。
   const [bootOpen, setBootOpen] = useState(true)
-  const [bootKey, setBootKey] = useState(0)
   const closeBoot = useCallback(() => setBootOpen(false), [])
-
-  useEffect(() => {
-    const replay = (): void => {
-      setBootKey((key) => key + 1)
-      setBootOpen(true)
-    }
-    window.addEventListener('lctera-boot-preview', replay)
-    return () => window.removeEventListener('lctera-boot-preview', replay)
-  }, [])
   // 关窗前把在编辑的行落库，再放主进程关窗口。
   // 放在根上而不是某个页面里：用户可能停在别的页面点关闭。
   useEffect(() => {
@@ -60,7 +50,7 @@ export default function App(): JSX.Element {
       <Toast />
       <ConfirmHost />
       <IssueDialog />
-      {bootOpen ? <BootSplash key={bootKey} onDone={closeBoot} /> : null}
+      {bootOpen ? <BootSplash onDone={closeBoot} /> : null}
     </>
   )
 }

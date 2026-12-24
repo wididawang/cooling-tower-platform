@@ -1,0 +1,897 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>塔型资料库 · 冷却塔</title>
+<style>
+  :root{
+    --paper:#faf6ec;
+    --paper-2:#fffdf6;
+    --ink:#2c3252;
+    --ink-soft:#6b7290;
+    --blue:#2f7fd1;
+    --blue-deep:#1f4f8f;
+    --rose:#e06a86;
+    --mint:#8ed3bb;
+    --yellow:#f5d478;
+    --lilac:#c3b3e6;
+    --line:#d9d2c0;
+    --hand:"KaiTi","STKaiti","Kaiti SC","楷体",serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    min-height:100vh;
+    color:var(--ink);
+    font-family:"Microsoft YaHei","PingFang SC","Hiragino Sans GB",system-ui,sans-serif;
+    background-color:var(--paper);
+    background-image:radial-gradient(rgba(44,50,82,.14) 1.1px, transparent 1.1px);
+    background-size:22px 22px;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1180px;margin:0 auto;padding:30px 24px 64px}
+
+  /* ---------- 页眉 ---------- */
+  .masthead{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
+  .brand{display:flex;align-items:center;gap:16px}
+  .whale-sticker{
+    width:76px;height:76px;flex:0 0 76px;border-radius:50%;
+    background:var(--paper-2);border:2px solid var(--ink);
+    box-shadow:4px 5px 0 rgba(44,50,82,.15);
+    display:flex;align-items:center;justify-content:center;
+    transform:rotate(-5deg);
+  }
+  .whale-sticker svg{width:56px;height:56px}
+  .wordmark{
+    margin:0;font-family:var(--hand);font-size:36px;line-height:1.1;letter-spacing:2px;
+    text-shadow:3px 3px 0 var(--paper-2),-1px -1px 0 var(--paper-2),2px 0 0 var(--paper-2),0 2px 0 var(--paper-2),4px 5px 0 rgba(44,50,82,.12);
+    display:flex;align-items:center;gap:8px;
+  }
+  .wordmark .spark{width:22px;height:22px;transform:translateY(-6px) rotate(8deg)}
+  .wordmark-sub{margin:5px 0 0;font-size:11.5px;letter-spacing:2.4px;color:var(--ink-soft)}
+  .stats{display:flex;gap:10px;flex-wrap:wrap}
+  .stat{
+    display:flex;align-items:center;gap:8px;padding:7px 15px;font-size:12.5px;
+    border:2px solid var(--ink);border-radius:999px;background:var(--yellow);
+    box-shadow:3px 3px 0 rgba(44,50,82,.15);transform:rotate(-1.2deg);
+  }
+  .stat:nth-child(2){background:var(--mint);transform:rotate(1.2deg)}
+  .stat:nth-child(3){background:var(--lilac);transform:rotate(-.6deg)}
+  .stat b{font-family:var(--hand);font-size:20px;line-height:1}
+
+  /* ---------- 工具栏 ---------- */
+  .toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:28px 0 22px}
+  .grow{flex:1}
+  .btn{
+    border:2px solid var(--ink);border-radius:999px;background:var(--paper-2);color:var(--ink);
+    padding:9px 16px;font:inherit;font-size:14px;cursor:pointer;
+    box-shadow:3px 3px 0 rgba(44,50,82,.16);
+    transition:transform .12s ease,box-shadow .12s ease,background .12s ease;
+  }
+  .btn:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 rgba(44,50,82,.2)}
+  .btn:active{transform:translate(1px,1px);box-shadow:2px 2px 0 rgba(44,50,82,.18)}
+  .btn-primary{background:var(--blue);border-color:var(--blue-deep);color:#fff;box-shadow:3px 3px 0 var(--blue-deep)}
+  .btn-primary:hover{background:#3a8bdb;box-shadow:4px 4px 0 var(--blue-deep)}
+  .btn-sm{padding:6px 12px;font-size:13px}
+  .btn-ghost{color:var(--rose);border-color:var(--rose);box-shadow:3px 3px 0 rgba(224,106,134,.3)}
+  .search{
+    display:flex;align-items:center;gap:8px;padding:8px 14px;
+    border:2px solid var(--ink);border-radius:999px;background:var(--paper-2);
+    box-shadow:3px 3px 0 rgba(44,50,82,.16);
+  }
+  .search svg{width:16px;height:16px;flex:0 0 16px;opacity:.55}
+  .search input{border:0;background:transparent;outline:none;font:inherit;font-size:14px;color:var(--ink);width:170px}
+
+  /* ---------- 卡片网格 ---------- */
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(282px,1fr));gap:26px 22px}
+  .tower-card{
+    position:relative;display:flex;flex-direction:column;
+    background:var(--paper-2);border:2px solid var(--ink);border-radius:16px;
+    padding:24px 20px 18px;box-shadow:5px 6px 0 rgba(44,50,82,.14);
+    transform:rotate(var(--rot,-.6deg));
+    transition:transform .16s ease,box-shadow .16s ease;
+  }
+  .tower-card:nth-child(2n){--rot:.5deg}
+  .tower-card:nth-child(3n){--rot:-.2deg}
+  .tower-card:hover{transform:rotate(0) translateY(-3px);box-shadow:7px 9px 0 rgba(44,50,82,.18)}
+  .tape{
+    position:absolute;top:-13px;left:24px;width:92px;height:24px;
+    background:repeating-linear-gradient(45deg,#f7dfa4 0 7px,#fdf0cd 7px 14px);
+    border:1px solid rgba(44,50,82,.16);
+    clip-path:polygon(0 4%,100% 0,98% 100%,3% 94%);
+  }
+  .tower-card:nth-child(2n) .tape{
+    background:repeating-linear-gradient(45deg,#a8e0cd 0 7px,#d8f0e8 7px 14px);
+    left:auto;right:26px;
+  }
+  .card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+  .model{margin:0;font-family:var(--hand);font-size:26px;line-height:1.2;word-break:break-all}
+  .config{margin:5px 0 0;font-size:12.5px;color:var(--ink-soft);min-height:17px}
+  .badge{
+    flex:0 0 auto;font-size:11.5px;padding:4px 10px;border-radius:999px;
+    border:2px solid var(--ink);box-shadow:2px 2px 0 rgba(44,50,82,.15);white-space:nowrap;
+  }
+  .badge-draft{background:var(--yellow)}
+  .badge-active{background:var(--mint)}
+  .badge-archived{background:var(--lilac)}
+  .card-rule{border-top:2px dashed var(--line);margin:14px 0 12px}
+  .card-meta{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 12px}
+  .card-meta dt{font-size:11.5px;color:var(--ink-soft);margin-bottom:2px}
+  .card-meta dd{margin:0;font-family:var(--hand);font-size:18px;line-height:1.1}
+  .card-note{
+    margin:0 0 14px;font-size:12.5px;line-height:1.55;color:var(--ink-soft);min-height:19px;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  }
+  .card-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto}
+
+  /* ---------- 空状态 ---------- */
+  .empty{
+    border:2px dashed #c9c1ad;border-radius:18px;padding:54px 24px;text-align:center;
+    color:var(--ink-soft);background:rgba(255,253,246,.6);
+  }
+  .empty h2{font-family:var(--hand);font-size:25px;color:var(--ink);margin:0 0 8px}
+  .empty p{margin:0;font-size:13.5px}
+
+  .foot{margin:32px 0 0;font-size:12.5px;color:var(--ink-soft);text-align:center}
+  .foot code{background:#f1ecdd;border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-size:12px}
+
+  /* ---------- 面板 ---------- */
+  .overlay{
+    position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;
+    padding:20px;background:rgba(44,50,82,.34);backdrop-filter:blur(2px);
+  }
+  .overlay[hidden]{display:none}
+  .sheet{
+    display:flex;flex-direction:column;width:min(1080px,100%);max-height:92vh;
+    background:var(--paper-2);border:2px solid var(--ink);border-radius:20px;
+    box-shadow:10px 12px 0 rgba(44,50,82,.22);overflow:hidden;
+  }
+  .sheet-sm{width:min(580px,100%)}
+  .sheet-head{
+    display:flex;align-items:center;justify-content:space-between;gap:12px;
+    padding:18px 24px;border-bottom:2px dashed var(--line);
+  }
+  .sheet-head h2{margin:0;font-family:var(--hand);font-size:25px;letter-spacing:1px}
+  .icon-btn{
+    width:34px;height:34px;border:2px solid var(--ink);border-radius:50%;
+    background:var(--paper-2);color:var(--ink);font-size:15px;line-height:1;cursor:pointer;
+    box-shadow:2px 2px 0 rgba(44,50,82,.15);
+  }
+  .sheet-body{padding:20px 24px 24px;overflow:auto}
+  .sheet-foot{
+    display:flex;justify-content:flex-end;gap:10px;padding:15px 24px;
+    border-top:2px dashed var(--line);background:#fbf7ec;
+  }
+
+  .fields{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:22px}
+  .fields-2{grid-template-columns:repeat(2,1fr)}
+  .field{display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:var(--ink-soft)}
+  .field-wide{grid-column:1/-1}
+  .field input,.field select{
+    border:2px solid var(--ink);border-radius:10px;background:#fff;padding:9px 11px;
+    font:inherit;font-size:14px;color:var(--ink);outline:none;
+  }
+  .field input:focus,.field select:focus{box-shadow:0 0 0 3px rgba(47,127,209,.22)}
+
+  .mat-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 0 12px;flex-wrap:wrap}
+  .mat-head h3{margin:0;font-family:var(--hand);font-size:21px;letter-spacing:1px}
+  .mat-tools{display:flex;gap:8px}
+  .table-scroll{overflow:auto;border:2px solid var(--ink);border-radius:12px;background:#fff}
+  table.mat-table{border-collapse:collapse;width:100%;min-width:920px;font-size:13.5px}
+  .mat-table thead th{
+    background:#f3eee0;text-align:left;padding:9px 10px;border-bottom:2px solid var(--ink);
+    white-space:nowrap;font-weight:600;font-size:12.5px;color:var(--ink);
+  }
+  .mat-table tbody td{border-bottom:1px solid #e7e1d1;padding:5px 7px;vertical-align:middle}
+  .mat-table tbody tr:last-child td{border-bottom:0}
+  .cell{
+    width:100%;border:1.5px solid transparent;border-radius:8px;background:transparent;
+    padding:7px 8px;font:inherit;font-size:13.5px;color:var(--ink);outline:none;
+  }
+  .cell:hover{border-color:#e2dbc9}
+  .cell:focus{border-color:var(--blue);background:#fff;box-shadow:0 0 0 3px rgba(47,127,209,.16)}
+  .cell-cat{min-width:132px}
+  .cell-unit{width:66px;text-align:center}
+  .cell-qty{width:92px;text-align:right}
+  .cell.err{border-color:var(--rose);background:#fff5f7}
+  .row-del{
+    border:0;background:transparent;color:var(--rose);font-size:15px;cursor:pointer;
+    padding:4px 9px;border-radius:8px;line-height:1;
+  }
+  .row-del:hover{background:#fde8ed}
+  .mat-empty{text-align:center;color:var(--ink-soft);padding:28px 0;font-size:13px}
+  .hint{margin:12px 0 0;font-size:12.5px;color:var(--ink-soft)}
+
+  .cat-list{list-style:none;margin:0 0 22px;padding:0;border:2px solid var(--ink);border-radius:12px;overflow:hidden;background:#fff}
+  .cat-row{display:grid;grid-template-columns:1.6fr 1fr .7fr .8fr auto;gap:8px;align-items:center;padding:9px 12px;border-bottom:1px solid #e7e1d1;font-size:13.5px}
+  .cat-row:last-child{border-bottom:0}
+  .cat-group{color:var(--ink-soft);font-size:12.5px}
+  .cat-unit{font-family:var(--hand);font-size:16px}
+  .cat-tag{font-size:11px;color:var(--ink-soft);border:1.5px solid var(--line);border-radius:999px;padding:2px 8px;justify-self:start}
+  .cat-tag.custom{color:var(--blue-deep);border-color:var(--blue)}
+  .cat-add h3{margin:0 0 12px;font-family:var(--hand);font-size:19px}
+  .cat-add .btn{margin-top:14px}
+
+  .toast{
+    position:fixed;left:50%;bottom:34px;transform:translateX(-50%) rotate(-.6deg);z-index:100;
+    max-width:90vw;padding:11px 20px;border-radius:999px;background:var(--ink);color:#fff;
+    font-size:13.5px;box-shadow:4px 4px 0 rgba(0,0,0,.2);
+  }
+  .toast[hidden]{display:none}
+
+  @media (max-width:860px){
+    .wrap{padding:22px 16px 52px}
+    .wordmark{font-size:29px}
+    .stats{width:100%}
+    .search input{width:120px}
+    .grid{grid-template-columns:1fr}
+    .fields{grid-template-columns:repeat(2,1fr)}
+    .sheet-body{padding:16px}
+    .sheet-head,.sheet-foot{padding:14px 16px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{transition:none!important}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="masthead">
+    <div class="brand">
+      <div class="whale-sticker" aria-hidden="true">
+        <svg viewBox="0 0 64 64" fill="none">
+          <ellipse cx="29" cy="37" rx="22" ry="15" fill="#7cc4ea" stroke="#2c3252" stroke-width="2.4"/>
+          <path d="M47 37c6-2 8.5-8 8.5-8s2.2 7.5-1.8 11.6c4.2 3 3.2 8.4 3.2 8.4s-6.4-4.2-11.6-6.2" fill="#7cc4ea" stroke="#2c3252" stroke-width="2.4" stroke-linejoin="round"/>
+          <circle cx="21" cy="34" r="2.5" fill="#2c3252"/>
+          <path d="M13 46c4.5 3 11 2.6 15 .4" stroke="#2c3252" stroke-width="2.2" stroke-linecap="round"/>
+          <path d="M26 21c0-5.5 4-8.5 4-8.5" stroke="#2c3252" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="30.5" cy="11" r="2.4" fill="#7cc4ea" stroke="#2c3252" stroke-width="1.8"/>
+        </svg>
+      </div>
+      <div>
+        <h1 class="wordmark">
+          塔型资料库
+          <svg class="spark" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6z" fill="#f5d478" stroke="#2c3252" stroke-width="1.4" stroke-linejoin="round"/>
+          </svg>
+        </h1>
+        <p class="wordmark-sub">COOLING TOWER LIBRARY · 单台用料</p>
+      </div>
+    </div>
+    <div class="stats">
+      <div class="stat"><span>塔型</span><b id="stat-towers">0</b></div>
+      <div class="stat"><span>材料分类</span><b id="stat-cats">0</b></div>
+      <div class="stat"><span>材料行</span><b id="stat-rows">0</b></div>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <button class="btn btn-primary" id="btn-new">＋ 新建塔型</button>
+    <button class="btn" id="btn-cats">材料分类</button>
+    <div class="grow"></div>
+    <label class="search">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="11" cy="11" r="6.5" stroke="#2c3252" stroke-width="2"/>
+        <path d="M16 16l4.5 4.5" stroke="#2c3252" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <input id="q" type="search" placeholder="搜型号 / 配置名" aria-label="搜索塔型" />
+    </label>
+    <button class="btn" id="btn-import">导入 JSON</button>
+    <button class="btn" id="btn-export">导出 JSON</button>
+    <input id="file" type="file" accept=".json,application/json" hidden />
+  </div>
+
+  <main id="grid" class="grid"></main>
+
+  <div class="empty" id="empty" hidden>
+    <h2>还没有塔型</h2>
+    <p>点右上角「新建塔型」，填型号，再把单台材料一行行补上。</p>
+  </div>
+
+  <p class="foot">数据保存在浏览器 localStorage，导出 JSON 写回 <code>data/towers.json</code> 就是资料库本体。</p>
+</div>
+
+<!-- 编辑面板 -->
+<div class="overlay" id="editor" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <div class="sheet-head">
+      <h2 id="sheet-title">新建塔型</h2>
+      <button class="icon-btn" id="btn-close-editor" aria-label="关闭">✕</button>
+    </div>
+    <div class="sheet-body">
+      <div class="fields">
+        <label class="field"><span>塔型型号 *</span><input id="f-model" placeholder="例如 CT-100" autocomplete="off" /></label>
+        <label class="field"><span>配置名</span><input id="f-config" placeholder="标准配置" autocomplete="off" /></label>
+        <label class="field"><span>台数</span><input id="f-qty" type="number" min="1" step="1" value="1" /></label>
+        <label class="field"><span>状态</span>
+          <select id="f-status">
+            <option value="draft">草稿</option>
+            <option value="active">启用</option>
+            <option value="archived">归档</option>
+          </select>
+        </label>
+        <label class="field field-wide"><span>备注</span><input id="f-note" placeholder="选填" autocomplete="off" /></label>
+      </div>
+
+      <div class="mat-head">
+        <h3>单台材料清单</h3>
+        <div class="mat-tools">
+          <button class="btn btn-sm" id="btn-fill">按模板补齐</button>
+          <button class="btn btn-sm" id="btn-add-row">＋ 添加材料行</button>
+        </div>
+      </div>
+
+      <div class="table-scroll">
+        <table class="mat-table">
+          <thead>
+            <tr>
+              <th>分类</th><th>名称</th><th>规格</th><th>单位</th><th>单台数量</th><th>备注</th><th></th>
+            </tr>
+          </thead>
+          <tbody id="mat-body"></tbody>
+        </table>
+      </div>
+      <p class="hint" id="editor-hint">数量都是单台用量，改台数不影响这里。</p>
+    </div>
+    <div class="sheet-foot">
+      <button class="btn" id="btn-cancel">取消</button>
+      <button class="btn btn-primary" id="btn-save">保存塔型</button>
+    </div>
+  </div>
+</div>
+
+<!-- 分类管理 -->
+<div class="overlay" id="cats" hidden>
+  <div class="sheet sheet-sm" role="dialog" aria-modal="true" aria-labelledby="cats-title">
+    <div class="sheet-head">
+      <h2 id="cats-title">材料分类模板</h2>
+      <button class="icon-btn" id="btn-close-cats" aria-label="关闭">✕</button>
+    </div>
+    <div class="sheet-body">
+      <ul class="cat-list" id="cat-list"></ul>
+      <div class="cat-add">
+        <h3>新增自定义分类</h3>
+        <div class="fields fields-2">
+          <label class="field"><span>分类名 *</span><input id="c-label" placeholder="例如 胶黏剂" autocomplete="off" /></label>
+          <label class="field"><span>分组</span><input id="c-group" placeholder="自定义" autocomplete="off" /></label>
+          <label class="field"><span>默认单位</span><input id="c-unit" placeholder="件" autocomplete="off" /></label>
+          <label class="field"><span>默认单台数量</span><input id="c-qty" type="number" min="0" step="any" value="1" /></label>
+        </div>
+        <button class="btn btn-primary btn-sm" id="btn-add-cat">＋ 新增分类</button>
+      </div>
+    </div>
+    <div class="sheet-foot">
+      <button class="btn" id="btn-cats-done">完成</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script>
+(() => {
+  'use strict';
+
+  const LS_KEY = 'cooling-tower-library@v1';
+
+  const WHOLE_UNITS = new Set(['件','张','台','个','套','只','根','块','组','副','把','片','支','座','扇','层','条']);
+  const FRACTION_UNITS = new Set(['米','m','M','千克','kg','KG','公斤','吨','t','T','立方米','m³','平方米','m²']);
+
+  const BUILTIN = [
+    { key:'panel', label:'板件', group:'塔体结构', defaultUnit:'件', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'fan', label:'风机', group:'风与水', defaultUnit:'台', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'fill', label:'填料', group:'风与水', defaultUnit:'件', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'cooler', label:'冷却器', group:'换热与管路', defaultUnit:'台', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'elbow', label:'弯头', group:'换热与管路', defaultUnit:'件', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'spray-pump', label:'喷淋水泵', group:'风与水', defaultUnit:'台', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'circ-pump', label:'循环水泵', group:'风与水', defaultUnit:'台', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'pvc-board', label:'PVC板', group:'塔体结构', defaultUnit:'张', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'cooler-main-pipe', label:'冷却器进出总管径', group:'换热与管路', defaultUnit:'米', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'cooler-header-pipe', label:'冷却器分汇水管', group:'换热与管路', defaultUnit:'米', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'spray-conn-main', label:'喷淋连接总管', group:'换热与管路', defaultUnit:'米', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'spray-conn-branch', label:'喷淋连接分管', group:'换热与管路', defaultUnit:'米', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'spray-main', label:'喷淋总管', group:'换热与管路', defaultUnit:'米', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'spray-branch', label:'喷淋分管', group:'换热与管路', defaultUnit:'米', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'spray-nozzle', label:'喷淋头', group:'风与水', defaultUnit:'个', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'channel-steel', label:'底部槽钢', group:'塔体结构', defaultUnit:'米', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'control-cabinet', label:'电控柜', group:'电气与配套', defaultUnit:'台', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'water-tank', label:'水箱', group:'电气与配套', defaultUnit:'个', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'aux', label:'辅机', group:'电气与配套', defaultUnit:'套', defaultQtyPerTower:1, builtin:true, note:'' }
+  ];
+
+  const SEED_TOWERS = [
+    {
+      id:'tw_1798074660000', modelCode:'CT-示例-100', configurationName:'标准配置', towerQty:1,
+      status:'draft', note:'示例数据，确认字段后可以删掉',
+      materials:[
+        { id:'m_1798074660001', categoryKey:'panel', category:'板件', name:'', spec:'', unit:'件', qtyPerTower:4, note:'' },
+        { id:'m_1798074660002', categoryKey:'fan', category:'风机', name:'', spec:'', unit:'台', qtyPerTower:2, note:'' },
+        { id:'m_1798074660003', categoryKey:'fill', category:'填料', name:'', spec:'', unit:'件', qtyPerTower:8, note:'' },
+        { id:'m_1798074660004', categoryKey:'spray-pump', category:'喷淋水泵', name:'', spec:'', unit:'台', qtyPerTower:2, note:'' },
+        { id:'m_1798074660005', categoryKey:'spray-nozzle', category:'喷淋头', name:'', spec:'', unit:'个', qtyPerTower:24, note:'' },
+        { id:'m_1798074660006', categoryKey:'control-cabinet', category:'电控柜', name:'', spec:'', unit:'台', qtyPerTower:1, note:'' }
+      ],
+      createdAt:'2026-12-24T09:11:00+08:00', updatedAt:'2026-12-24T09:11:00+08:00'
+    },
+    {
+      id:'tw_1798074660100', modelCode:'CT-示例-200', configurationName:'高配', towerQty:1,
+      status:'draft', note:'',
+      materials:[
+        { id:'m_1798074660101', categoryKey:'panel', category:'板件', name:'', spec:'', unit:'件', qtyPerTower:6, note:'' },
+        { id:'m_1798074660102', categoryKey:'fan', category:'风机', name:'', spec:'', unit:'台', qtyPerTower:4, note:'' },
+        { id:'m_1798074660103', categoryKey:'cooler', category:'冷却器', name:'', spec:'', unit:'台', qtyPerTower:2, note:'' },
+        { id:'m_1798074660104', categoryKey:'cooler-main-pipe', category:'冷却器进出总管径', name:'', spec:'DN150', unit:'米', qtyPerTower:12, note:'' },
+        { id:'m_1798074660105', categoryKey:'channel-steel', category:'底部槽钢', name:'', spec:'', unit:'米', qtyPerTower:18, note:'' },
+        { id:'m_1798074660106', categoryKey:'water-tank', category:'水箱', name:'', spec:'', unit:'个', qtyPerTower:1, note:'' }
+      ],
+      createdAt:'2026-12-24T09:11:00+08:00', updatedAt:'2026-12-24T09:11:00+08:00'
+    }
+  ];
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  function pad(n){ return String(n).padStart(2, '0'); }
+  function localISO(){
+    const d = new Date();
+    const off = -d.getTimezoneOffset();
+    const sign = off >= 0 ? '+' : '-';
+    return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${sign}${pad(Math.floor(Math.abs(off)/60))}:${pad(Math.abs(off)%60)}`;
+  }
+  function fmtTime(iso){
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '—';
+    return `${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+  function isWholeUnit(unit){ return WHOLE_UNITS.has(String(unit || '').trim()); }
+  function qtyProblem(unit, qty){
+    if (qty === null || qty === undefined || qty === '') return null;
+    const n = Number(qty);
+    if (!Number.isFinite(n)) return '数量要填数字';
+    if (n < 0) return '数量不能是负数';
+    if (isWholeUnit(unit) && !Number.isInteger(n)) return `单位「${String(unit).trim()}」只能填整数`;
+    return null;
+  }
+  function nextId(prefix){ return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); }
+
+  let state = loadState();
+  let draft = null;
+  let keyword = '';
+  let toastTimer = 0;
+
+  function seedState(){
+    return {
+      schemaVersion: 1,
+      updatedAt: localISO(),
+      materialTemplates: BUILTIN.map((t) => ({ ...t })),
+      towers: JSON.parse(JSON.stringify(SEED_TOWERS))
+    };
+  }
+  function loadState(){
+    try {
+      const raw = localStorage.getItem(LS_KEY);
+      if (!raw) return seedState();
+      const data = JSON.parse(raw);
+      if (!data || !Array.isArray(data.towers) || !Array.isArray(data.materialTemplates)) return seedState();
+      return data;
+    } catch (err) {
+      return seedState();
+    }
+  }
+  function persist(){
+    state.updatedAt = localISO();
+    localStorage.setItem(LS_KEY, JSON.stringify(state));
+  }
+
+  /* ---------- 渲染：卡片 ---------- */
+  function cardHTML(t){
+    const badge = { draft:'草稿', active:'启用', archived:'归档' }[t.status] || '草稿';
+    return `
+      <article class="tower-card">
+        <span class="tape" aria-hidden="true"></span>
+        <div class="card-top">
+          <div>
+            <h2 class="model">${esc(t.modelCode)}</h2>
+            <p class="config">${esc(t.configurationName || '（未写配置名）')}</p>
+          </div>
+          <span class="badge badge-${esc(t.status || 'draft')}">${badge}</span>
+        </div>
+        <div class="card-rule"></div>
+        <dl class="card-meta">
+          <div><dt>材料行</dt><dd>${t.materials.length}</dd></div>
+          <div><dt>台数</dt><dd>${t.towerQty || 1}</dd></div>
+          <div><dt>更新</dt><dd>${fmtTime(t.updatedAt)}</dd></div>
+        </dl>
+        <p class="card-note">${esc(t.note || '')}</p>
+        <div class="card-actions">
+          <button class="btn btn-sm" data-act="edit" data-id="${esc(t.id)}">编辑</button>
+          <button class="btn btn-sm" data-act="copy" data-id="${esc(t.id)}">复制</button>
+          <button class="btn btn-sm btn-ghost" data-act="del" data-id="${esc(t.id)}">删除</button>
+        </div>
+      </article>`;
+  }
+
+  function renderStats(){
+    const rows = state.towers.reduce((sum, t) => sum + t.materials.length, 0);
+    $('stat-towers').textContent = state.towers.length;
+    $('stat-cats').textContent = state.materialTemplates.length;
+    $('stat-rows').textContent = rows;
+  }
+
+  function render(){
+    renderStats();
+    const kw = keyword.trim().toLowerCase();
+    const list = !kw ? state.towers : state.towers.filter((t) =>
+      [t.modelCode, t.configurationName, t.note].some((v) => String(v || '').toLowerCase().includes(kw))
+    );
+    $('grid').innerHTML = list.map(cardHTML).join('');
+    $('empty').hidden = list.length > 0;
+  }
+
+  /* ---------- 编辑面板 ---------- */
+  function groupedTemplates(){
+    const map = new Map();
+    for (const t of state.materialTemplates) {
+      if (!map.has(t.group)) map.set(t.group, []);
+      map.get(t.group).push(t);
+    }
+    return [...map.entries()].map(([group, items]) => ({ group, items }));
+  }
+
+  function categorySelect(currentKey){
+    let html = '<select class="cell cell-cat" data-f="categoryKey">';
+    for (const g of groupedTemplates()) {
+      html += `<optgroup label="${esc(g.group)}">`;
+      for (const t of g.items) {
+        html += `<option value="${esc(t.key)}"${t.key === currentKey ? ' selected' : ''}>${esc(t.label)}</option>`;
+      }
+      html += '</optgroup>';
+    }
+    html += '</select>';
+    return html;
+  }
+
+  function renderMatRows(){
+    const body = $('mat-body');
+    if (!draft.materials.length) {
+      body.innerHTML = '<tr><td colspan="7" class="mat-empty">还没有材料行，点「按模板补齐」或「添加材料行」</td></tr>';
+      updateHint();
+      return;
+    }
+    body.innerHTML = draft.materials.map((m, idx) => `
+      <tr data-idx="${idx}">
+        <td>${categorySelect(m.categoryKey)}</td>
+        <td><input class="cell" data-f="name" value="${esc(m.name)}" placeholder="选填" /></td>
+        <td><input class="cell" data-f="spec" value="${esc(m.spec)}" placeholder="规格 / 管径" /></td>
+        <td><input class="cell cell-unit" data-f="unit" value="${esc(m.unit)}" placeholder="件" /></td>
+        <td><input class="cell cell-qty" data-f="qtyPerTower" type="number" min="0" step="any" value="${m.qtyPerTower ?? ''}" /></td>
+        <td><input class="cell" data-f="note" value="${esc(m.note)}" placeholder="选填" /></td>
+        <td><button class="row-del" data-act="del-row" data-idx="${idx}" aria-label="删除这一行">✕</button></td>
+      </tr>`).join('');
+    draft.materials.forEach((m, idx) => {
+      const tr = body.querySelector(`tr[data-idx="${idx}"]`);
+      const qtyEl = tr && tr.querySelector('[data-f="qtyPerTower"]');
+      const problem = qtyProblem(m.unit, m.qtyPerTower);
+      if (qtyEl && problem) { qtyEl.classList.add('err'); qtyEl.title = problem; }
+    });
+    updateHint();
+  }
+
+  function updateHint(){
+    const qty = Math.max(1, Math.floor(Number($('f-qty').value) || 1));
+    const rows = draft ? draft.materials.length : 0;
+    $('editor-hint').textContent = `${rows} 行材料，数量都按单台算；当前台数 ${qty}，总用量 = 单台数量 × ${qty}。`;
+  }
+
+  function openEditor(id){
+    const src = id ? state.towers.find((t) => t.id === id) : null;
+    draft = src ? JSON.parse(JSON.stringify(src)) : {
+      id: nextId('tw_'),
+      modelCode: '',
+      configurationName: '',
+      towerQty: 1,
+      status: 'draft',
+      note: '',
+      materials: [],
+      createdAt: localISO(),
+      updatedAt: localISO()
+    };
+    $('sheet-title').textContent = src ? `编辑 ${src.modelCode}` : '新建塔型';
+    $('f-model').value = draft.modelCode;
+    $('f-config').value = draft.configurationName;
+    $('f-qty').value = draft.towerQty || 1;
+    $('f-status').value = draft.status || 'draft';
+    $('f-note').value = draft.note || '';
+    renderMatRows();
+    $('editor').hidden = false;
+    $('f-model').focus();
+  }
+
+  function closeEditor(){
+    $('editor').hidden = true;
+    draft = null;
+  }
+
+  function addRow(tpl){
+    const t = tpl || state.materialTemplates[0];
+    draft.materials.push({
+      id: nextId('m_'),
+      categoryKey: t.key,
+      category: t.label,
+      name: '',
+      spec: '',
+      unit: t.defaultUnit,
+      qtyPerTower: t.defaultQtyPerTower ?? 1,
+      note: ''
+    });
+  }
+
+  function fillByTemplates(){
+    const have = new Set(draft.materials.map((m) => m.categoryKey));
+    let added = 0;
+    for (const t of state.materialTemplates) {
+      if (have.has(t.key)) continue;
+      addRow(t);
+      added += 1;
+    }
+    renderMatRows();
+    toast(added ? `补了 ${added} 类材料` : '模板里的分类都已经有了');
+  }
+
+  function saveDraft(){
+    const modelCode = $('f-model').value.trim();
+    if (!modelCode) { toast('型号不能空'); $('f-model').focus(); return; }
+    const dup = state.towers.find((t) => t.id !== draft.id && t.modelCode.trim().toLowerCase() === modelCode.toLowerCase());
+    if (dup) { toast(`型号 ${dup.modelCode} 已存在，换个型号或直接改那一个`); return; }
+
+    for (const m of draft.materials) {
+      const tpl = state.materialTemplates.find((t) => t.key === m.categoryKey);
+      if (!tpl) { toast(`有一行分类不存在：${m.categoryKey}`); return; }
+      const problem = qtyProblem(m.unit, m.qtyPerTower);
+      if (problem) { toast(`「${tpl.label}」行：${problem}`); return; }
+      m.category = tpl.label;
+      if (!String(m.unit || '').trim()) m.unit = tpl.defaultUnit;
+      if (m.qtyPerTower === '') m.qtyPerTower = null;
+    }
+
+    draft.modelCode = modelCode;
+    draft.configurationName = $('f-config').value.trim();
+    draft.towerQty = Math.max(1, Math.floor(Number($('f-qty').value) || 1));
+    draft.status = $('f-status').value;
+    draft.note = $('f-note').value.trim();
+    draft.updatedAt = localISO();
+
+    const i = state.towers.findIndex((t) => t.id === draft.id);
+    if (i >= 0) state.towers[i] = draft;
+    else state.towers.unshift(draft);
+
+    persist();
+    render();
+    closeEditor();
+    toast('已保存');
+  }
+
+  /* ---------- 分类管理 ---------- */
+  function renderCats(){
+    $('cat-list').innerHTML = state.materialTemplates.map((t) => `
+      <li class="cat-row">
+        <span class="cat-name">${esc(t.label)}</span>
+        <span class="cat-group">${esc(t.group)}</span>
+        <span class="cat-unit">${esc(t.defaultUnit)}</span>
+        <span class="cat-tag${t.builtin ? '' : ' custom'}">${t.builtin ? '内置' : '自定义'}</span>
+        ${t.builtin ? '<span></span>' : `<button class="row-del" data-act="del-cat" data-key="${esc(t.key)}" aria-label="删除分类">✕</button>`}
+      </li>`).join('');
+  }
+
+  function openCats(){
+    renderCats();
+    $('cats').hidden = false;
+  }
+
+  function addCategory(){
+    const label = $('c-label').value.trim();
+    if (!label) { toast('分类名不能空'); $('c-label').focus(); return; }
+    if (state.materialTemplates.some((t) => t.label === label)) { toast('已经有同名分类'); return; }
+    const unit = $('c-unit').value.trim() || '件';
+    const qty = Number($('c-qty').value);
+    state.materialTemplates.push({
+      key: 'custom-' + Date.now().toString(36),
+      label,
+      group: $('c-group').value.trim() || '自定义',
+      defaultUnit: unit,
+      defaultQtyPerTower: Number.isFinite(qty) && qty >= 0 ? qty : 1,
+      builtin: false,
+      note: ''
+    });
+    $('c-label').value = '';
+    $('c-group').value = '';
+    $('c-unit').value = '';
+    $('c-qty').value = '1';
+    persist();
+    renderCats();
+    render();
+    toast(`已新增分类：${label}`);
+  }
+
+  function removeCategory(key){
+    const using = state.towers.filter((t) => t.materials.some((m) => m.categoryKey === key));
+    if (using.length) {
+      toast(`还有 ${using.length} 个塔型在用：${using.map((t) => t.modelCode).slice(0, 3).join('、')}`);
+      return;
+    }
+    const tpl = state.materialTemplates.find((t) => t.key === key);
+    if (!tpl || tpl.builtin) return;
+    state.materialTemplates = state.materialTemplates.filter((t) => t.key !== key);
+    persist();
+    renderCats();
+    render();
+    toast(`已删除分类：${tpl.label}`);
+  }
+
+  /* ---------- 塔型操作 ---------- */
+  function removeTower(id){
+    const t = state.towers.find((x) => x.id === id);
+    if (!t) return;
+    if (!window.confirm(`确认删除 ${t.modelCode} 及其 ${t.materials.length} 行材料？`)) return;
+    state.towers = state.towers.filter((x) => x.id !== id);
+    persist();
+    render();
+    toast('已删除');
+  }
+
+  function copyTower(id){
+    const src = state.towers.find((t) => t.id === id);
+    if (!src) return;
+    const base = `${src.modelCode}-副本`;
+    let code = base;
+    let n = 2;
+    while (state.towers.some((t) => t.modelCode.trim().toLowerCase() === code.toLowerCase())) {
+      code = `${base}${n}`;
+      n += 1;
+    }
+    const copy = JSON.parse(JSON.stringify(src));
+    copy.id = nextId('tw_');
+    copy.modelCode = code;
+    copy.createdAt = localISO();
+    copy.updatedAt = localISO();
+    copy.materials = copy.materials.map((m) => ({ ...m, id: nextId('m_') }));
+    state.towers.unshift(copy);
+    persist();
+    render();
+    toast(`已复制为 ${code}`);
+  }
+
+  /* ---------- 导入导出 ---------- */
+  function exportJSON(){
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'towers.json';
+    a.click();
+    URL.revokeObjectURL(url);
+    toast('已导出 towers.json');
+  }
+
+  function importJSON(file){
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(String(reader.result));
+        if (!data || !Array.isArray(data.towers) || !Array.isArray(data.materialTemplates)) throw new Error('结构不对');
+        if (!window.confirm(`导入会覆盖当前 ${state.towers.length} 个塔型，继续？`)) return;
+        state = data;
+        persist();
+        render();
+        toast(`已导入 ${data.towers.length} 个塔型`);
+      } catch (err) {
+        toast('这个 JSON 读不了：' + err.message);
+      }
+    };
+    reader.readAsText(file, 'utf-8');
+  }
+
+  /* ---------- 提示 ---------- */
+  function toast(msg){
+    const el = $('toast');
+    el.textContent = msg;
+    el.hidden = false;
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => { el.hidden = true; }, 2400);
+  }
+
+  /* ---------- 事件 ---------- */
+  $('grid').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    const id = btn.dataset.id;
+    if (btn.dataset.act === 'edit') openEditor(id);
+    else if (btn.dataset.act === 'copy') copyTower(id);
+    else if (btn.dataset.act === 'del') removeTower(id);
+  });
+
+  $('btn-new').addEventListener('click', () => openEditor(null));
+  $('btn-import').addEventListener('click', () => $('file').click());
+  $('btn-export').addEventListener('click', exportJSON);
+  $('file').addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (file) importJSON(file);
+    e.target.value = '';
+  });
+  $('q').addEventListener('input', (e) => { keyword = e.target.value; render(); });
+
+  $('btn-close-editor').addEventListener('click', closeEditor);
+  $('btn-cancel').addEventListener('click', closeEditor);
+  $('btn-save').addEventListener('click', saveDraft);
+  $('f-qty').addEventListener('input', updateHint);
+  $('btn-fill').addEventListener('click', fillByTemplates);
+  $('btn-add-row').addEventListener('click', () => {
+    addRow();
+    renderMatRows();
+    const body = $('mat-body');
+    const last = body.querySelector(`tr[data-idx="${draft.materials.length - 1}"] input[data-f="name"]`);
+    if (last) last.focus();
+  });
+
+  $('mat-body').addEventListener('input', (e) => {
+    const el = e.target.closest('[data-f]');
+    if (!el) return;
+    const tr = el.closest('tr');
+    const idx = Number(tr.dataset.idx);
+    const m = draft && draft.materials[idx];
+    if (!m) return;
+    const f = el.dataset.f;
+
+    if (f === 'categoryKey') {
+      const tpl = state.materialTemplates.find((t) => t.key === el.value);
+      m.categoryKey = el.value;
+      if (tpl) {
+        m.category = tpl.label;
+        m.unit = tpl.defaultUnit;
+        const unitEl = tr.querySelector('[data-f="unit"]');
+        if (unitEl) unitEl.value = tpl.defaultUnit;
+      }
+    } else if (f === 'qtyPerTower') {
+      m.qtyPerTower = el.value === '' ? null : Number(el.value);
+    } else {
+      m[f] = el.value;
+    }
+
+    if (f === 'qtyPerTower' || f === 'unit' || f === 'categoryKey') {
+      const qtyEl = tr.querySelector('[data-f="qtyPerTower"]');
+      const problem = qtyProblem(m.unit, m.qtyPerTower);
+      if (qtyEl) {
+        qtyEl.classList.toggle('err', Boolean(problem));
+        qtyEl.title = problem || '';
+      }
+    }
+  });
+
+  $('mat-body').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-act="del-row"]');
+    if (!btn || !draft) return;
+    draft.materials.splice(Number(btn.dataset.idx), 1);
+    renderMatRows();
+  });
+
+  $('btn-cats').addEventListener('click', openCats);
+  $('btn-close-cats').addEventListener('click', () => { $('cats').hidden = true; });
+  $('btn-cats-done').addEventListener('click', () => { $('cats').hidden = true; });
+  $('btn-add-cat').addEventListener('click', addCategory);
+  $('cat-list').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-act="del-cat"]');
+    if (btn) removeCategory(btn.dataset.key);
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!$('editor').hidden) closeEditor();
+    if (!$('cats').hidden) $('cats').hidden = true;
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

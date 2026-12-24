@@ -84,7 +84,7 @@ export function BootSettings({ onClose }: Props): JSX.Element {
 
   useEffect(() => {
     if (canvasRef.current) drawContourPreview(canvasRef.current, paths)
-  }, [paths])
+  }, [paths, draft])
 
   const pickFile = async (kind: 'background' | 'avatar', file: File | undefined): Promise<void> => {
     if (!file || !draft) return

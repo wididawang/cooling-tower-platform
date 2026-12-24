@@ -200,6 +200,13 @@
     padding:4px 9px;border-radius:8px;line-height:1;
   }
   .row-del:hover{background:#fde8ed}
+  .th-drag{width:34px}
+  .td-drag{width:34px;text-align:center;white-space:nowrap}
+  .drag-handle{display:inline-block;cursor:grab;color:#b9b09a;font-size:15px;letter-spacing:-2px;padding:3px 4px;border-radius:6px;user-select:none}
+  .drag-handle:hover{background:#f3eee0;color:var(--ink-soft)}
+  tr.dragging{opacity:.45;background:#fdf7e6}
+  tr.drop-above td{box-shadow:inset 0 3px 0 var(--blue)}
+  tr.drop-below td{box-shadow:inset 0 -3px 0 var(--blue)}
   .mat-empty{text-align:center;color:var(--ink-soft);padding:28px 0;font-size:13px}
   .hint{margin:12px 0 0;font-size:12.5px;color:var(--ink-soft)}
 
@@ -317,6 +324,7 @@
       <div class="mat-head">
         <h3>单台材料清单</h3>
         <div class="mat-tools">
+          <button class="btn btn-sm" id="btn-sort">自动排序</button>
           <button class="btn btn-sm" id="btn-fill">按模板补齐</button>
           <button class="btn btn-sm" id="btn-add-row">＋ 添加材料行</button>
         </div>
@@ -326,7 +334,7 @@
         <table class="mat-table">
           <thead>
             <tr>
-              <th>分类</th><th>名称</th><th>规格</th><th>单位</th><th>单台数量</th><th>备注</th><th></th>
+              <th class="th-drag" aria-label="调整顺序"></th><th>分类</th><th>名称</th><th>规格</th><th>单位</th><th>单台数量</th><th>备注</th><th></th>
             </tr>
           </thead>
           <tbody id="mat-body"></tbody>
@@ -528,12 +536,13 @@
   function renderMatRows(){
     const body = $('mat-body');
     if (!draft.materials.length) {
-      body.innerHTML = '<tr><td colspan="7" class="mat-empty">还没有材料行，点「按模板补齐」或「添加材料行」</td></tr>';
+      body.innerHTML = '<tr><td colspan="8" class="mat-empty">还没有材料行，点「按模板补齐」或「添加材料行」</td></tr>';
       updateHint();
       return;
     }
     body.innerHTML = draft.materials.map((m, idx) => `
       <tr data-idx="${idx}">
+        <td class="td-drag"><span class="drag-handle" draggable="true" title="拖动调整顺序">⋮⋮</span></td>
         <td>${categorySelect(m.categoryKey)}</td>
         <td><input class="cell" data-f="name" value="${esc(m.name)}" placeholder="选填" /></td>
         <td><input class="cell" data-f="spec" value="${esc(m.spec)}" placeholder="规格 / 管径" /></td>
@@ -551,10 +560,27 @@
     updateHint();
   }
 
+  function sortByCategoryName(){
+    const order = new Map(state.materialTemplates.map((t, i) => [t.key, i]));
+    draft.materials.sort((a, b) => {
+      const ka = order.has(a.categoryKey) ? order.get(a.categoryKey) : 9999;
+      const kb = order.has(b.categoryKey) ? order.get(b.categoryKey) : 9999;
+      if (ka !== kb) return ka - kb;
+      const na = String(a.name || '').trim();
+      const nb = String(b.name || '').trim();
+      if (na === nb) return 0;
+      if (!na) return 1;
+      if (!nb) return -1;
+      return na.localeCompare(nb, 'zh-Hans-CN');
+    });
+    renderMatRows();
+    toast('已按分类整理：同类相邻、同名靠在一起');
+  }
+
   function updateHint(){
     const qty = Math.max(1, Math.floor(Number($('f-qty').value) || 1));
     const rows = draft ? draft.materials.length : 0;
-    $('editor-hint').textContent = `${rows} 行材料，数量都按单台算；当前台数 ${qty}，总用量 = 单台数量 × ${qty}。`;
+    $('editor-hint').textContent = `${rows} 行材料，数量都按单台算；当前台数 ${qty}，总用量 = 单台数量 × ${qty}。行首 ⋮⋮ 可拖动调序，「自动排序」一键按分类聚拢。`;
   }
 
   function openEditor(id){
@@ -799,6 +825,9 @@
   $('btn-save').addEventListener('click', saveDraft);
   $('f-qty').addEventListener('input', updateHint);
   $('btn-fill').addEventListener('click', fillByTemplates);
+  $('btn-sort').addEventListener('click', () => {
+    if (draft) sortByCategoryName();
+  });
   $('btn-add-row').addEventListener('click', () => {
     addRow();
     renderMatRows();
@@ -846,6 +875,55 @@
     if (!btn || !draft) return;
     draft.materials.splice(Number(btn.dataset.idx), 1);
     renderMatRows();
+  });
+
+  let dragIdx = -1;
+
+  $('mat-body').addEventListener('dragstart', (e) => {
+    const handle = e.target.closest('.drag-handle');
+    if (!handle || !draft) return;
+    dragIdx = Number(handle.closest('tr').dataset.idx);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', String(dragIdx));
+    handle.closest('tr').classList.add('dragging');
+  });
+
+  $('mat-body').addEventListener('dragover', (e) => {
+    if (dragIdx < 0) return;
+    const tr = e.target.closest('tr[data-idx]');
+    if (!tr) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const rect = tr.getBoundingClientRect();
+    const above = e.clientY < rect.top + rect.height / 2;
+    tr.classList.toggle('drop-above', above);
+    tr.classList.toggle('drop-below', !above);
+    document.querySelectorAll('#mat-body tr').forEach((r) => {
+      if (r !== tr) r.classList.remove('drop-above', 'drop-below');
+    });
+  });
+
+  $('mat-body').addEventListener('drop', (e) => {
+    if (dragIdx < 0 || !draft) return;
+    e.preventDefault();
+    const tr = e.target.closest('tr[data-idx]');
+    if (tr) {
+      const toIdx = Number(tr.dataset.idx);
+      let insertAt = tr.classList.contains('drop-below') ? toIdx + 1 : toIdx;
+      if (insertAt > dragIdx) insertAt -= 1;
+      if (insertAt !== dragIdx) {
+        const moved = draft.materials.splice(dragIdx, 1)[0];
+        draft.materials.splice(insertAt, 0, moved);
+        toast('顺序已调整');
+      }
+    }
+    dragIdx = -1;
+    renderMatRows();
+  });
+
+  $('mat-body').addEventListener('dragend', () => {
+    dragIdx = -1;
+    document.querySelectorAll('#mat-body tr').forEach((r) => r.classList.remove('dragging', 'drop-above', 'drop-below'));
   });
 
   $('btn-cats').addEventListener('click', openCats);

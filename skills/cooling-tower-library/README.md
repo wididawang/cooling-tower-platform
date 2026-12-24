@@ -13,7 +13,7 @@ cooling-tower-library/
     material-catalog.md 内置 19 项材料分类、自定义分类规则、旧别名归一
     operations.md       新建 / 改数量 / 加行 / 删除 / 导出 / 自检命令
   data/
-    towers.json         数据本体（schemaVersion 1，含 2 个示例塔型）
+    towers.json         数据本体（schemaVersion 1；示例已移除，真实塔型从空库录入）
   templates/
     tower-library.html  离线卡片界面，浏览器双击直接打开
 ```
@@ -48,6 +48,18 @@ node -e "const d=require('./data/towers.json');const keys=new Set(d.materialTemp
 
 双击 `templates/tower-library.html` 在浏览器打开；点「导入 JSON」选择 `data/towers.json` 即可看到卡片。页面「导出 JSON」得到的文件与 `data/towers.json` 字段完全一致，可直接写回。
 
+## 更新数据的工作流（本机）
+
+1. 双击 `templates/tower-library.html`，在页面里新建塔型、录单台材料（首次打开是空库）。
+2. 录完点「导出 JSON」，用下载的 towers.json 覆盖 `data/towers.json`。
+3. 让 AI 发布，或在上级目录运行 `publish-skill.sh`：自动完成数据自检 → 同步进 `cooling-platform` 仓库 → 提交推送到 GitHub main → 重打 `dist/cooling-tower-library.zip`。
+
+数据没发布前只存在浏览器 localStorage 里，换台电脑就没了；发布到仓库才是落袋为安。
+
+## 已下载副本怎么拿到新参数
+
+已安装到其他 AI 的副本不会自动弹更新。`SKILL.md` 内置了「开工先从 GitHub 拉最新 `data/towers.json`」的规则：支持联网的 AI 每次使用时会自动同步到最新参数；不联网的环境需要重新下载整个文件夹覆盖旧副本。
+
 ## 版本
 
-- v1.0.0（2026-12-24）：内置 19 项分类 + 2 个示例塔型，`schemaVersion` 1。
+- v1.1.0（2026-12-24）：移除示例塔型，数据以 GitHub main 为真源，接入「网页录入 → 发布 → 各副本拉取」工作流。

@@ -2,7 +2,7 @@
  * 跨进程契约：只汇总当前界面用到的模块类型。
  * 每个功能的类型在 src/features/<功能>/types.ts。
  */
-import type { AppApi, SettingsApi } from '@features/settings/types'
+import type { AppApi, SettingsApi, WallpaperApi } from '@features/settings/types'
 import type { EngineeringApi } from '@features/engineering/types'
 import type { SelectorApi } from '@features/selector/types'
 import type { OrdersApi } from '@features/orders/types'
@@ -20,6 +20,7 @@ export type { Result } from '@shared/result'
 export interface Api {
   app: AppApi
   settings: SettingsApi
+  wallpaper: WallpaperApi
   search: SearchApi
   engineering: EngineeringApi
   selector: SelectorApi

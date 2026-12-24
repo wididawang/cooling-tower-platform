@@ -36,6 +36,10 @@ export const CHANNELS = {
     get: 'settings:get',
     set: 'settings:set'
   },
+  wallpaper: {
+    search: 'wallpaper:search',
+    download: 'wallpaper:download'
+  },
   search: {
     global: 'search:global'
   },

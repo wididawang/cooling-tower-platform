@@ -174,3 +174,42 @@ export interface SettingsApi {
   get: () => Promise<Result<Settings>>
   set: (patch: SettingsPatch) => Promise<Result<Settings>>
 }
+
+/** 在线壁纸（免费公开 API：Wallhaven，仅 SFW 安全内容） */
+export interface WallpaperSearchInput {
+  query?: string
+  page?: number
+}
+
+export interface WallpaperItem {
+  id: string
+  thumbUrl: string
+  fullUrl: string
+  resolution: string
+  category: string
+}
+
+export interface WallpaperSearchResult {
+  items: WallpaperItem[]
+  page: number
+  lastPage: number
+  total: number
+}
+
+export interface WallpaperDownloadInput {
+  id: string
+  url: string
+}
+
+export interface WallpaperDownloadResult {
+  id: string
+  localPath: string
+  /** 原图 data URL，渲染层压缩后作为桌面背景保存 */
+  dataUrl: string
+  bytes: number
+}
+
+export interface WallpaperApi {
+  search: (input?: WallpaperSearchInput) => Promise<Result<WallpaperSearchResult>>
+  download: (input: WallpaperDownloadInput) => Promise<Result<WallpaperDownloadResult>>
+}

@@ -3,6 +3,9 @@ import { Check, Image as ImageIcon, RotateCcw, Save, Trash2, Upload } from 'luci
 import { toastError, toastSuccess } from '@renderer/store/toastStore'
 import { InfoCard, PrimaryButton, SecondaryButton } from '@renderer/components/v4'
 import { BackgroundSettings } from '@renderer/components/background/BackgroundSettings'
+import { OnlineWallpaperPicker } from '@renderer/components/background/OnlineWallpaperPicker'
+import BootSettings from '@renderer/components/boot/BootSettings'
+import { compressImageFile } from '@renderer/utils/imageCompress'
 import {
   BG_PRESETS,
   SKINS,
@@ -38,44 +41,6 @@ const FIT_OPTIONS: Array<{ id: BgFit; label: string; title: string }> = [
 
 const ACCENT_PRESETS = ['#2563eb', '#7c5cff', '#0ea5a4', '#e2725b', '#d9468f', '#3f8f4f', '#c58a1e', '#475569']
 
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result ?? ''))
-    reader.onerror = () => reject(new Error('读取图片失败'))
-    reader.readAsDataURL(file)
-  })
-}
-
-function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image()
-    img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error('图片解码失败'))
-    img.src = src
-  })
-}
-
-/** 上传图片先在本地压缩（最长边 ≤ 2560px，JPEG 0.84），避免大图占内存 / 撑爆本机存储 */
-async function compressImage(file: File): Promise<string> {
-  const raw = await readFileAsDataUrl(file)
-  const img = await loadImage(raw)
-  const width = img.naturalWidth || img.width
-  const height = img.naturalHeight || img.height
-  if (!width || !height) return raw
-  const maxSide = 2560
-  const scale = Math.min(1, maxSide / Math.max(width, height))
-  const targetW = Math.max(1, Math.round(width * scale))
-  const targetH = Math.max(1, Math.round(height * scale))
-  const canvas = document.createElement('canvas')
-  canvas.width = targetW
-  canvas.height = targetH
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return raw
-  ctx.drawImage(img, 0, 0, targetW, targetH)
-  const compressed = canvas.toDataURL('image/jpeg', 0.84)
-  return compressed.length < raw.length ? compressed : raw
-}
 
 function Segment<T extends string>({
   options,
@@ -145,6 +110,7 @@ export default function AppearanceSettings(): JSX.Element {
   const a = useAppearance()
   const fileRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
+  const [bootOpen, setBootOpen] = useState(false)
 
   const bgStyle = computeBackdropStyle(a)
   const currentSkin = SKINS.find((item) => item.id === a.skin) ?? SKINS[0]
@@ -179,7 +145,7 @@ export default function AppearanceSettings(): JSX.Element {
     setUploading(true)
     const previous = { bgImage: a.bgImage, bgImageName: a.bgImageName, bgKind: a.bgKind }
     try {
-      const dataUrl = await compressImage(file)
+      const dataUrl = await compressImageFile(file)
       a.patch({ bgImage: dataUrl, bgImageName: file.name, bgKind: 'image' })
       if (!a.save()) {
         a.patch(previous)
@@ -511,6 +477,36 @@ export default function AppearanceSettings(): JSX.Element {
           onChange={(event) => void handleFile(event.target.files?.[0])}
         />
       </InfoCard>
+
+      {/* ---------------- 在线壁纸 ---------------- */}
+      <InfoCard
+        title="在线壁纸"
+        description="接入免费公开的 Wallhaven 壁纸 API（仅 16:9 / 16:10 / 21:9 横屏 1080p 以上、仅 SFW 安全内容），搜索并点选后自动下载原图到本机并设为桌面背景。"
+      >
+        <OnlineWallpaperPicker />
+      </InfoCard>
+
+      {/* ---------------- 界面动画 ---------------- */}
+      <InfoCard
+        title="界面动画"
+        description="每次启动播放的开场动画：可改主标题（原 ChatGPT → LCTERA）、左下跳过提示（已去掉 Codex）与播放速度、淡出时长等参数；保存后立即预览，下次启动仍然生效。"
+      >
+        <div className="lg-field-row">
+          <div>
+            <div className="lg-field-label">启动动画设置</div>
+            <div className="lg-field-hint">
+              配置只保存在本机设置，只影响本机启动动画，不进数据库、不随备份迁移。
+            </div>
+          </div>
+          <div className="lg-field-ctl">
+            <SecondaryButton size="sm" onClick={() => setBootOpen(true)}>
+              打开界面动画设置
+            </SecondaryButton>
+          </div>
+        </div>
+      </InfoCard>
+
+      {bootOpen ? <BootSettings onClose={() => setBootOpen(false)} /> : null}
     </>
   )
 }

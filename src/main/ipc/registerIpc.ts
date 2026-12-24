@@ -7,6 +7,7 @@ import { fail, ok, toErrorMessage } from '@main/utils/result'
 import { evaluateIpcCall, snapshotFromEvent } from '@main/ipc/ipcTrust'
 import { registerAppIpc } from '@features/settings/main/appIpc'
 import { registerSettingsIpc } from '@features/settings/main/settingsIpc'
+import { registerWallpaperIpc } from '@features/settings/main/wallpaperIpc'
 import { registerEngineeringIpc } from '@features/engineering/main/ipc'
 import { registerSelectorIpc } from '@features/selector/main/ipc'
 import { registerOrdersIpc } from '@features/orders/main/ipc'
@@ -49,6 +50,7 @@ export function handle<S extends z.ZodTypeAny, R>(
 export function registerAllIpc(): void {
   registerAppIpc()
   registerSettingsIpc()
+  registerWallpaperIpc()
   registerEngineeringIpc()
   registerSelectorIpc()
   registerOrdersIpc()

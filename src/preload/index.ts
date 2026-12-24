@@ -55,7 +55,9 @@ import type {
   Settings,
   SettingsPatch,
   SpecInput,
-  StorageMigrationSummary
+  StorageMigrationSummary,
+  WallpaperDownloadResult,
+  WallpaperSearchResult
 } from '@shared/types'
 
 function invoke<T>(channel: string, payload?: unknown): Promise<import('@shared/types').Result<T>> {
@@ -96,6 +98,12 @@ const api: Api = {
   settings: {
     get: () => invoke<Settings>(CHANNELS.settings.get),
     set: (patch: SettingsPatch) => invoke<Settings>(CHANNELS.settings.set, { patch })
+  },
+  wallpaper: {
+    search: (input?: { query?: string; page?: number }) =>
+      invoke<WallpaperSearchResult>(CHANNELS.wallpaper.search, input ?? {}),
+    download: (input: { id: string; url: string }) =>
+      invoke<WallpaperDownloadResult>(CHANNELS.wallpaper.download, input)
   },
   search: {
     global: (keyword: string) => invoke<GlobalSearchResult>(CHANNELS.search.global, keyword)

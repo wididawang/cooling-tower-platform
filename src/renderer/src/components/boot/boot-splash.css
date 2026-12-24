@@ -1,10 +1,13 @@
-/* 启动动画：原版 4K 60fps 影片铺满启动层，按比例完整显示（16:9），不裁切画面。 */
+/* 启动动画：原版 4K 60fps 影片按 16:9 完整显示；遮罩与文字坐标按视频舞台百分比定位，任何窗口比例都不错位。 */
 
 .boot-video {
   position: fixed;
   inset: 0;
   z-index: 100;
   overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   background: #000;
   opacity: 1;
   transition: opacity 280ms ease;
@@ -15,13 +18,114 @@
   pointer-events: none;
 }
 
+.boot-stage {
+  position: relative;
+  width: min(100vw, calc(100vh * 16 / 9));
+  height: min(100vh, calc(100vw * 9 / 16));
+  overflow: hidden;
+  background: #000;
+  container-type: size;
+}
+
 .boot-video-el {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: fill;
   background: #000;
   user-select: none;
+  pointer-events: none;
+}
+
+/* —— 盖掉原片烧录文字的遮罩 ——
+   标题区：父层左右羽化 + 内层 .boot-glow 上下羽化并压暗，中间完整盖住原字；
+   跳过提示：小而紧凑的磨砂玻璃胶囊，用 backdrop blur 抹掉原字，同时作为新提示的底座。 */
+.boot-mask {
+  position: absolute;
+  pointer-events: none;
+}
+
+.boot-glow {
+  position: absolute;
+  inset: 0;
+  display: block;
+  background: rgb(4 5 13 / 0.965);
+  backdrop-filter: blur(20px) brightness(0.6) saturate(0.86);
+}
+
+.boot-title-mask {
+  left: 3.2%;
+  top: 45.4%;
+  width: 29.4%;
+  height: 14.5%;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 7%, #000 90%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 7%, #000 90%, transparent 100%);
+}
+
+.boot-title-mask .boot-glow {
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 18%, #000 91%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 18%, #000 91%, transparent 100%);
+}
+
+.boot-title-text {
+  position: absolute;
+  left: 5.85%;
+  top: 46.1%;
+  display: block;
+  max-width: 88%;
+  overflow: hidden;
+  white-space: nowrap;
+  font-family: 'Segoe UI', 'Arial', 'Microsoft YaHei UI', sans-serif;
+  font-size: calc(6.15cqw * var(--boot-title-scale, 1));
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.005em;
+  background: linear-gradient(90deg, #f2fbff 0%, #d9edff 34%, #bcdcff 56%, #e9c6f0 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 14px rgb(150 130 255 / 0.32));
+  pointer-events: none;
+}
+
+.boot-skip-mask {
+  left: 16.1%;
+  top: 90.4%;
+  width: 11.2%;
+  height: 5.8%;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid rgb(255 255 255 / 0.07);
+  box-sizing: border-box;
+}
+
+.boot-skip-mask .boot-glow {
+  background: rgb(9 9 20 / 0.34);
+  backdrop-filter: blur(22px) brightness(0.92);
+}
+
+/* 关闭跳过提示时：只保留模糊抹字，不显示空胶囊轮廓 */
+.boot-skip-mask.is-silent {
+  border-color: transparent;
+}
+
+.boot-skip-mask.is-silent .boot-glow {
+  background: transparent;
+  backdrop-filter: blur(24px);
+}
+
+.boot-skip-text {
+  position: absolute;
+  left: 17.09%;
+  top: 91.8%;
+  display: block;
+  white-space: nowrap;
+  font-family: 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif;
+  font-size: 1.12cqw;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  color: rgb(232 224 242 / 0.74);
+  text-shadow: 0 1px 6px rgb(0 0 0 / 0.55);
   pointer-events: none;
 }
 
@@ -30,3 +134,5 @@
     transition-duration: 0.01s;
   }
 }
+
+

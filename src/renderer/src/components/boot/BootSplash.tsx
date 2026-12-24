@@ -180,6 +180,9 @@ function SplashInner({ onDone }: Props): JSX.Element | null {
         <div className={`boot-skip-mask boot-mask${config.showSkipHint && skipHint ? '' : ' is-silent'}`}>
           <i className="boot-glow" />
         </div>
+        <div className="boot-credit-mask boot-mask">
+          <i className="boot-glow" />
+        </div>
         {config.showSkipHint && skipHint ? <span className="boot-skip-text">{skipHint}</span> : null}
       </div>
     </div>

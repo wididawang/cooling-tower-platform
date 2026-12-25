@@ -38,7 +38,7 @@
 4. 写回时同时把顶层 `updatedAt` 改成当前时间。
 5. 只铺用户要的分类；用户没说要哪些，就铺全部内置 19 项，每行数量 1，等用户改。
 
-## 2. 改单台数量
+## 2. 改采购数量
 
 用户说「风机改成 3 台」：定位到该塔型里 `categoryKey: "fan"` 的行，改 `qtyPerTower`。
 
@@ -87,13 +87,26 @@
 - 删自定义分类：先数 `towers[].materials[].categoryKey === key` 的引用，非 0 就拒绝并报出引用它的塔型型号。
 - 删塔型：用户要点名型号，删前回一句「确认删掉 CT-100 及其 N 行材料」，等确认再动。
 
-## 6. 导出给卡片界面看
+## 6. 页面自动同步（不用手动导入 JSON）
 
-`templates/tower-library.html` 是离线卡片页，数据走 localStorage。导出当前数据成 JSON 文件（就是 `data/towers.json` 本身），在页面里点「导入 JSON」选中即可看到卡片。
+`templates/tower-library.html` 打开时自动读取 `templates/data/towers-data.js`（由 `data/towers.json` 生成），不再需要「导入 JSON」。
 
-反向也通：页面里改完点「导出 JSON」，把内容写回 `data/towers.json`，两边字段完全一致，不需要转换。
+- 页面里改过数据后会把本机标记为「有未导出修改」；
+- 内嵌数据更新时：没有未导出修改 → 先自动备份本机旧数据再换最新；有未导出修改 → 不覆盖，弹窗让用户选「保留我的修改」或「用最新数据覆盖」（覆盖前自动备份，可恢复）；
+- 每次改完 `data/towers.json`，必须跑一次：
 
-## 7. 回答格式
+```bash
+node tools/sync-data.mjs
+```
+
+页面里改完数据：点「导出 JSON」得到 towers.json → 覆盖 `data/towers.json` → 再跑 `node tools/sync-data.mjs`。两边字段完全一致，不需要转换。
+
+## 7. CAD 图纸
+
+- DWG 原文件放 `templates/cad/`，命名 `KBL-吨数-CAD钣金排版图.dwg`（闭式）/ `KEDK-吨数-CAD钣金排版图.dwg`（开塔）。
+- 增删或替换后运行 `node tools/sync-data.mjs`，自动重写 `templates/data/cad-drawings.js`，页面「CAD 图纸」页签出卡片（打开图纸 / 复制路径）。
+
+## 8. 回答格式
 
 改完这样回，别写流水账：
 
@@ -102,13 +115,14 @@ CT-100 已更新：风机 2 → 3 台，喷淋头 24 → 26 个。
 其余 17 行未动。文件：data/towers.json
 ```
 
-## 8. 自检清单
+## 9. 自检清单
 
 - [ ] `modelCode` 没重复
 - [ ] 每行有 `categoryKey` 且能在 `materialTemplates` 里找到
 - [ ] `qtyPerTower` 非负，整件单位是整数
 - [ ] 顶层和塔型 `updatedAt` 都是当前时间
 - [ ] 删过的东西都是用户点名要删的
+- [ ] 已运行 `node tools/sync-data.mjs`，`templates/data/towers-data.js` 与 `data/towers.json` 一致
 
 真跑脚本校验时用：
 

@@ -1,6 +1,11 @@
 # 数据模型
 
-`data/towers.json` 是唯一数据源，一个文件装全部塔型和材料模板。字段名和冷却塔平台项目 `features/engineering/types.ts` 对齐（`modelCode`、`category`、`spec`、`unit`、`qtyPerTower`、`note`），方便以后和平台互导。
+`data/towers.json` 是唯一数据源，一个文件装全部塔型和组件分类模板（每个塔型的 `materials` 就是它的采购清单）。字段名和冷却塔平台项目 `features/engineering/types.ts` 对齐（`modelCode`、`category`、`spec`、`unit`、`qtyPerTower`、`note`），方便以后和平台互导。
+
+派生文件（都由 `node tools/sync-data.mjs` 自动生成，不手改）：
+
+- `templates/data/towers-data.js`：`window.TOWER_LIBRARY_DATA = <towers.json 内容>`，页面打开自动读取，不用手动导入 JSON（必须放 templates 下，Electron `lctera-skill://` 只映射 templates）。
+- `templates/data/cad-drawings.js`：按 `templates/cad/*.dwg` 生成的 CAD 图纸清单（`window.CAD_DRAWINGS`，每项带 `absPath` 绝对路径）。
 
 ## 顶层
 
@@ -40,7 +45,7 @@
 | `label` | 显示名，下拉里用它 |
 | `group` | 分组：塔体结构 / 风与水 / 换热与管路 / 电气与配套 / 自定义 |
 | `defaultUnit` | 新建材料行时的默认单位 |
-| `defaultQtyPerTower` | 新建材料行时的默认单台数量，默认 1 |
+| `defaultQtyPerTower` | 新建组件行时的默认数量，默认 1 |
 | `builtin` | `true` 内置不可删，`false` 用户自定义 |
 | `note` | 可选说明 |
 
@@ -65,13 +70,13 @@
 | `id` | string | `tw_` + 毫秒时间戳，创建后不变 |
 | `modelCode` | string | **塔型型号**，必填，全库唯一（忽略大小写和首尾空格） |
 | `configurationName` | string | 配置名，可空，同一型号下区分配置 |
-| `towerQty` | number | 台数，默认 1，仅用于算总用量预览，不改材料行 |
+| `towerQty` | number | 数量（台），对应采购清单「数量: N台」，默认 1，仅用于算总用量预览，不改明细行 |
 | `status` | string | `draft` / `active` / `archived`，默认 `draft` |
-| `note` | string | 备注，可空 |
-| `materials` | array | 单台材料行，见下 |
+| `note` | string | 备注，可空（原表型号不同时记「原表型号：…」） |
+| `materials` | array | 采购清单明细行，见下 |
 | `createdAt` / `updatedAt` | string | ISO 8601 |
 
-## 材料行 `materials[]`
+## 采购清单明细行 `materials[]`
 
 ```json
 {
@@ -92,14 +97,14 @@
 | `categoryKey` | 指向 `materialTemplates[].key`；自定义分类也走这里 |
 | `category` | 分类显示名，冗余存一份，模板被改名时以 `categoryKey` 为准 |
 | `name` | 名称，可空（分类已经说明是什么时留空） |
-| `spec` | 规格/管径/材质等，可空 |
-| `unit` | 单位，空则取模板 `defaultUnit` |
-| `qtyPerTower` | **单台用量**，数字或 `null`（表示还没核）；不允许负数 |
-| `note` | 备注，可空 |
+| `spec` | 型号规格 / 管径 / 材质等，可空；原表单元格里的换行保留为 `\n` |
+| `unit` | 单位，照原表留值，空就留空（不补模板默认单位） |
+| `qtyPerTower` | **采购数量（单台口径）**，数字或 `null`（原表为空/还没核）；不允许负数。采购清单「数量: N台」时按 N 折回单台；现有 8 个塔型都是 1 台，即原表采购数量 |
+| `note` | 备注，可空（合并单元格的备注铺到该组件每一行） |
 
 ## 数量与校验
 
-- `qtyPerTower` 是单台用量，界面和回答里都要说清楚是「单台」。
+- `qtyPerTower` 存单台口径，界面列名叫「采购数量」。采购清单原表「数量: N台」时按 N 折回单台；当前 8 个塔型都是 1 台，原值即单台值。
 - 件、张、台、个、套、只、根、块、组、副、把、片、支、座、扇、层、条 这些单位只收整数；米、kg、吨、m³、m² 允许小数。这条规则抄自平台 `shared/categories.ts` 的 `unitWantsWhole`，两边保持一致。
 - 校验失败**不要自动改数**，把原因说出来让人定。
 - 塔型至少要有 1 行材料才算填完；0 行可以保存，但标记为未完成。

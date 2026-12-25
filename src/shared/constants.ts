@@ -1,6 +1,6 @@
 export const APP_NAME = 'LCTERA'
 
-export const APP_VERSION = '4.0.0'
+export const APP_VERSION = '4.1.0'
 
 /**
  * 本机运行数据的固定落盘位置（内部路径，不随品牌显示名变化，避免丢失现有数据）。

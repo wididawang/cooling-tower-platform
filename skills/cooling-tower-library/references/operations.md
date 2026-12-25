@@ -91,15 +91,15 @@
 
 `templates/tower-library.html` 打开时自动读取 `templates/data/towers-data.js`（由 `data/towers.json` 生成），不再需要「导入 JSON」。
 
-- 页面里改过数据后会把本机标记为「有未导出修改」；
-- 内嵌数据更新时：没有未导出修改 → 先自动备份本机旧数据再换最新；有未导出修改 → 不覆盖，弹窗让用户选「保留我的修改」或「用最新数据覆盖」（覆盖前自动备份，可恢复）；
+- **LCTERA 客户端**：页面里新建/编辑/删除/分类修改/复制/导入 Excel/恢复备份后，主进程自动写回 `data/towers.json` 并同步生成 `templates/data/towers-data.js`；写前校验结构、按哈希检测外部修改（冲突时弹窗选覆盖文件或采用文件数据）、旧文件备份到 `data/backups/`（保留 20 份）、失败回滚；页面底部显示同步中 / 已同步 / 同步失败可重试。
+- **浏览器 / 旧客户端**：改过数据后把本机标记为「有未导出修改」；内嵌数据更新时：没有未导出修改 → 先自动备份本机旧数据再换最新；有未导出修改 → 不覆盖，弹窗让用户选「保留我的修改」或「用最新数据覆盖」（覆盖前自动备份，可恢复）；
 - 每次改完 `data/towers.json`，必须跑一次：
 
 ```bash
 node tools/sync-data.mjs
 ```
 
-页面里改完数据：点「导出 JSON」得到 towers.json → 覆盖 `data/towers.json` → 再跑 `node tools/sync-data.mjs`。两边字段完全一致，不需要转换。
+浏览器/旧客户端里改完数据：点「导出 JSON」得到 towers.json → 覆盖 `data/towers.json` → 再跑 `node tools/sync-data.mjs`。两边字段完全一致，不需要转换。
 
 ## 7. CAD 图纸
 

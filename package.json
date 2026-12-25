@@ -1,6 +1,6 @@
 {
   "name": "cooling-platform",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "description": "LCTERA 冷却塔智能选型与采购方案平台",
   "main": "./out/main/index.js",
   "author": "LCTERA",

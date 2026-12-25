@@ -37,7 +37,29 @@ export interface TowerLibraryProbeResult {
   url: string
   skillDir: string
   message: string
+  /** data/towers.json 当前哈希（SHA-256）与 updatedAt，用于页面建立同步基线；读不到时为空串 */
+  towersHash?: string
+  towersUpdatedAt?: string
+  /** data/towers.json 当前校验通过的完整数据；文件无法解析或结构不合法时缺少该字段 */
+  towersData?: unknown
 }
+
+/** 塔型资料库写回入参：只有页面数据与文件基线哈希，不接受任何路径 */
+export interface TowerLibrarySaveInput {
+  data: unknown
+  baseHash: string
+}
+
+/** 塔型资料库写回结果：成功带新哈希与备份位置；冲突带当前文件状态供页面明确选择 */
+export type TowerLibrarySaveResult =
+  | { code: 'saved'; hash: string; updatedAt: string; backupFile: string }
+  | {
+      code: 'conflict'
+      message: string
+      currentHash: string
+      currentUpdatedAt: string
+      currentData: unknown | null
+    }
 
 export interface BackupInfo {
   file: string
@@ -153,6 +175,8 @@ export interface AppApi {
   openSkillCadFile: (fileName: string) => Promise<Result<void>>
   /** 把 Skill 的 CAD 图纸绝对路径写入剪贴板；只接受 templates/cad/ 下真实存在的 .dwg 文件名 */
   copySkillCadPath: (fileName: string) => Promise<Result<string>>
+  /** 把塔型资料库数据写回 Skill 固定文件；只接受数据与基线哈希，路径由主进程固定 */
+  saveTowerLibraryData: (input: TowerLibrarySaveInput) => Promise<Result<TowerLibrarySaveResult>>
   /** 查询审计状态（降级时可重复查询，不依赖一次性事件） */
   auditStatus: () => Promise<Result<AuditStatus>>
   /** 订阅审计状态变化（降级 / 恢复），返回取消监听函数 */

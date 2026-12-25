@@ -356,7 +356,7 @@
     <button class="btn btn-sm" id="btn-backups">本机备份</button>
   </div>
 
-  <p class="foot">数据以 <code>data/towers.json</code> 为准，页面自动读取 <code>templates/data/towers-data.js</code> 内嵌的最新数据；本机有未导出的修改时不会静默覆盖，会先备份并让你选。改完点「导出 JSON」交回 AI 写回即可。</p>
+  <p class="foot">数据以 <code>data/towers.json</code> 为准：在 LCTERA 客户端里保存后会自动写回 Skill 的 <code>data/towers.json</code> 并同步生成 <code>templates/data/towers-data.js</code>；旧客户端或浏览器里仍保存在本机，可点「导出 JSON」手动备份。Skill 文件被外部修改时不会静默覆盖，会先备份并让你选。</p>
   </section>
 
   <section id="pane-cad" role="tabpanel" aria-labelledby="tab-cad" hidden>
@@ -479,6 +479,24 @@
   </div>
 </div>
 
+<!-- 外部修改冲突：Skill 文件被外部修改，本机也有未写回的修改 -->
+<div class="overlay" id="sync-conflict" hidden>
+  <div class="sheet sheet-sm" role="dialog" aria-modal="true" aria-labelledby="sync-conflict-title">
+    <div class="sheet-head">
+      <h2 id="sync-conflict-title">本机修改与 Skill 文件不一致</h2>
+    </div>
+    <div class="sheet-body">
+      <p class="conflict-text" id="sync-conflict-text"></p>
+      <p class="hint">默认不覆盖文件。选「用本机修改覆盖文件」前会先把本机数据存进「本机备份」；选「采用 Skill 文件数据」前会先校验文件数据有效，并把本机当前数据存进「本机备份」，之后仍可恢复。</p>
+    </div>
+    <div class="sheet-foot">
+      <button class="btn" id="btn-sync-conflict-later">稍后处理</button>
+      <button class="btn" id="btn-sync-conflict-adopt">采用 Skill 文件数据</button>
+      <button class="btn btn-primary" id="btn-sync-conflict-overwrite">用本机修改覆盖文件</button>
+    </div>
+  </div>
+</div>
+
 <!-- 本机自动备份 -->
 <div class="overlay" id="backup-modal" hidden>
   <div class="sheet sheet-md" role="dialog" aria-modal="true" aria-labelledby="backup-title">
@@ -487,7 +505,7 @@
       <button class="icon-btn" id="btn-close-backups" aria-label="关闭">✕</button>
     </div>
     <div class="sheet-body">
-      <p class="hint" style="margin-top:0">每次用最新数据覆盖本机修改前，都会自动把旧的本机数据存一份（最多保留 3 份）。可以恢复到任意一份，也可以下载 JSON。</p>
+      <p class="hint" style="margin-top:0">每次用最新数据覆盖本机修改、用本机修改覆盖 Skill 文件或采用 Skill 文件数据前，都会自动把旧的本机数据存一份（最多保留 3 份）。可以恢复到任意一份，也可以下载 JSON。</p>
       <ul class="backup-list" id="backup-list"></ul>
     </div>
     <div class="sheet-foot">
@@ -609,7 +627,15 @@
 
   let state = null;
   let meta = defaultMeta();
-  let conflict = null; // 本机有未导出修改、内嵌数据又更新：等用户选
+  let conflict = null; // 旧版流程：本机有未导出修改、内嵌数据又更新：等用户选
+  let hostSync = 'offline'; // 'offline' | 'checking' | 'ready' | 'unsupported' | 'unavailable'
+  let hostSyncError = '';
+  let syncStatus = 'idle'; // 'idle' | 'syncing' | 'error'
+  let syncError = '';
+  let syncing = false;
+  let pendingSync = false;
+  let conflictExternal = null; // Skill 文件被外部修改：{ data, hash, updatedAt }
+  let syncActionMode = null; // 'conflict' | 'retry' | 'push' | 'conflict-legacy' | null
   let draft = null;
   let importCtx = null;
   let keyword = '';
@@ -617,7 +643,7 @@
   let toastTimer = 0;
 
   function defaultMeta(){
-    return { dirty: false, dirtyAt: '', syncedUpdatedAt: '', lastExportAt: '', dismissedEmbeddedUpdatedAt: '' };
+    return { dirty: false, dirtyAt: '', syncedUpdatedAt: '', lastExportAt: '', dismissedEmbeddedUpdatedAt: '', syncHash: '' };
   }
   function seedState(){
     return {
@@ -702,8 +728,9 @@
   }
   function persist(){
     state.updatedAt = localISO();
-    localStorage.setItem(LS_KEY, JSON.stringify(state));
+    try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (err) {}
     saveMeta({ dirty: true, dirtyAt: state.updatedAt });
+    scheduleSync();
   }
 
   /* ---------- 渲染：卡片 ---------- */
@@ -830,18 +857,65 @@
   }
 
   /* ---------- 数据同步状态 / 冲突 / 备份 ---------- */
+  function sameContent(a, b){
+    if (!a || !b) return false;
+    try { return JSON.stringify(a) === JSON.stringify(b); } catch (err) { return false; }
+  }
+
+  function countRows(doc){
+    return doc && Array.isArray(doc.towers)
+      ? doc.towers.reduce((sum, t) => sum + (t && Array.isArray(t.materials) ? t.materials.length : 0), 0)
+      : 0;
+  }
+
+  // 采用 Skill 文件数据前的有效性确认：结构不符合就拒绝采用
+  function isValidSkillDoc(d){
+    if (!VALID_STATE(d) || d.schemaVersion !== 1) return false;
+    if (!d.materialTemplates.every((t) => t && typeof t.key === 'string' && t.key && typeof t.label === 'string')) return false;
+    const keys = new Set(d.materialTemplates.map((t) => t.key));
+    return d.towers.every((t) => t && typeof t.id === 'string' && typeof t.modelCode === 'string' && t.modelCode.trim()
+      && Array.isArray(t.materials)
+      && t.materials.every((m) => m && typeof m.categoryKey === 'string' && keys.has(m.categoryKey)));
+  }
+
   function renderSyncState(){
     const el = $('sync-bar');
     if (!el) return;
     el.hidden = false;
     const local = readLocalState();
     const dirty = !!(local && meta.dirty);
-    $('dirty-flag').hidden = !dirty;
     const embTime = EMBEDDED ? fmtTime(EMBEDDED.updatedAt) : '';
     const localTime = Date.parse(local ? local.updatedAt : '') || 0;
     const embTimeMs = EMBEDDED ? (Date.parse(EMBEDDED.updatedAt) || 0) : 0;
+    const action = $('btn-sync-action');
+    syncActionMode = null;
     let text;
-    if (dirty) {
+    if (hostSync === 'checking') {
+      text = '正在读取 Skill 文件同步状态…';
+    } else if (hostSync === 'ready') {
+      if (conflictExternal) {
+        text = `Skill 文件被外部修改（${conflictExternal.updatedAt ? fmtTime(conflictExternal.updatedAt) : '时间未知'}），本机修改未覆盖文件，等待你选择处理方式。`;
+        syncActionMode = 'conflict';
+      } else if (syncStatus === 'syncing') {
+        text = '正在同步到 Skill 文件…';
+      } else if (syncStatus === 'error') {
+        text = `同步失败：${syncError || '未知原因'}。本机修改已保留，可重试。`;
+        syncActionMode = 'retry';
+      } else if (dirty) {
+        text = `本机有未同步到 Skill 文件的修改（${meta.dirtyAt ? fmtTime(meta.dirtyAt) : '时间未知'}）。`;
+        syncActionMode = 'push';
+      } else if (meta.syncHash) {
+        text = `已同步到 Skill 文件（更新 ${fmtTime(meta.syncedUpdatedAt || (local && local.updatedAt))}）。`;
+      } else {
+        text = `已载入 Skill 文件数据（更新 ${embTime}）。`;
+      }
+    } else if (hostSync === 'unsupported') {
+      text = dirty
+        ? `当前客户端版本不支持自动写回 Skill 文件，修改只保存在本机（${meta.dirtyAt ? fmtTime(meta.dirtyAt) : '时间未知'}）；可点「导出 JSON」备份，更新客户端后即可自动写回。`
+        : '当前客户端版本不支持自动写回 Skill 文件；修改只保存在本机，可点「导出 JSON」备份。';
+    } else if (hostSync === 'unavailable') {
+      text = `自动写回不可用：${hostSyncError || 'Skill 文件状态异常'}；修改只保存在本机，可点「导出 JSON」备份。`;
+    } else if (dirty) {
       text = `本机有未导出的修改（${meta.dirtyAt ? fmtTime(meta.dirtyAt) : '时间未知'}），未导出前不会被自动覆盖；改完点「导出 JSON」交回 AI 写回 data/towers.json。`;
     } else if (EMBEDDED && local && localTime > embTimeMs) {
       text = `本机修改已导出 JSON（${meta.lastExportAt ? fmtTime(meta.lastExportAt) : '刚刚'}），等 AI 写回 data/towers.json 并同步后生效。`;
@@ -851,16 +925,172 @@
       text = '没读到内嵌数据 templates/data/towers-data.js，当前只显示浏览器本地内容。';
     }
     $('sync-text').textContent = text;
+
+    const flag = $('dirty-flag');
+    const isHost = hostSync === 'ready';
+    flag.hidden = !(isHost ? (dirty || syncStatus === 'syncing' || syncStatus === 'error' || !!conflictExternal) : dirty);
+    flag.textContent = isHost ? '● 未同步到 Skill' : '● 有未导出的修改';
+
     const bs = readBackups();
     $('btn-backups').textContent = bs.length ? `本机备份（${bs.length}）` : '本机备份';
-    const action = $('btn-sync-action');
-    const embNewer = !!(EMBEDDED && (Date.parse(EMBEDDED.updatedAt) || 0) > (Date.parse(state.updatedAt) || 0));
-    if (conflict || (dirty && embNewer)) {
+
+    if (syncActionMode === 'conflict') {
       action.hidden = false;
-      action.textContent = '发现更新，点此处理';
+      action.textContent = '处理冲突';
+    } else if (syncActionMode === 'retry') {
+      action.hidden = false;
+      action.textContent = '重试同步';
+    } else if (syncActionMode === 'push') {
+      action.hidden = false;
+      action.textContent = '立即同步';
+    } else if (!isHost && hostSync !== 'checking') {
+      const embNewer = !!(EMBEDDED && (Date.parse(EMBEDDED.updatedAt) || 0) > (Date.parse(state.updatedAt) || 0));
+      if (conflict || (dirty && embNewer)) {
+        action.hidden = false;
+        action.textContent = '发现更新，点此处理';
+        syncActionMode = 'conflict-legacy';
+      } else {
+        action.hidden = true;
+      }
     } else {
       action.hidden = true;
     }
+
+    if (conflictExternal) {
+      const theirsTime = esc(fmtTime(conflictExternal.updatedAt));
+      const theirsDesc = `${conflictExternal.data.towers.length} 个塔型 / ${countRows(conflictExternal.data)} 行明细`;
+      const mineTime = esc(fmtTime(state.updatedAt));
+      const mineDesc = `${state.towers.length} 个塔型 / ${countRows(state)} 行明细`;
+      const lead = conflictExternal.source === 'external'
+        ? `保存时发现 Skill 文件 data/towers.json 在界面打开后被外部修改过（${theirsTime}，${theirsDesc}）；本机也有未写回的修改（${mineTime}，${mineDesc}）。`
+        : `本机有未写回 Skill 文件的修改（${mineTime}，${mineDesc}）；Skill 文件当前是另一份数据（${theirsTime}，${theirsDesc}）。`;
+      $('sync-conflict-text').innerHTML = `${lead}<br><b>未自动覆盖文件，请选择怎么处理：</b>`;
+    }
+  }
+
+  function openExternalConflict(){
+    if (!conflictExternal) return;
+    renderSyncState();
+    $('sync-conflict').hidden = false;
+  }
+
+  async function runSyncLoop(){
+    if (syncing || hostSync !== 'ready') return;
+    syncing = true;
+    syncStatus = 'syncing';
+    syncError = '';
+    renderSyncState();
+    while (pendingSync && hostSync === 'ready' && !conflictExternal) {
+      pendingSync = false;
+      const payload = JSON.parse(JSON.stringify(state));
+      const baseHash = meta.syncHash;
+      const res = await requestHost('save-towers', { data: payload, baseHash: baseHash }, 15000);
+      if (res && res.ok && res.code === 'saved' && typeof res.hash === 'string' && /^[0-9a-f]{64}$/.test(res.hash)) {
+        const stillDirty = pendingSync || !sameContent(state, payload);
+        saveMeta({
+          syncHash: res.hash,
+          syncedUpdatedAt: res.updatedAt || payload.updatedAt || '',
+          dirty: stillDirty,
+          dirtyAt: stillDirty ? state.updatedAt : ''
+        });
+        syncStatus = 'idle';
+        syncError = '';
+        if (!stillDirty) toast('已同步到 Skill 文件');
+        continue;
+      }
+      if (res && res.code === 'conflict') {
+        const fileData = isValidSkillDoc(res.currentData) ? res.currentData : null;
+        if (!fileData || typeof res.currentHash !== 'string' || !/^[0-9a-f]{64}$/.test(res.currentHash)) {
+          syncStatus = 'error';
+          syncError = (res.error || 'Skill 文件被外部修改') + '（文件内容无效，无法采用文件数据）';
+          pendingSync = false;
+          break;
+        }
+        conflictExternal = {
+          data: fileData,
+          hash: res.currentHash,
+          updatedAt: res.currentUpdatedAt || fileData.updatedAt || '',
+          source: 'external'
+        };
+        syncStatus = 'idle';
+        pendingSync = false;
+        openExternalConflict();
+        break;
+      }
+      syncStatus = 'error';
+      syncError = (res && res.error) ? res.error : '客户端没有返回结果';
+      pendingSync = false;
+      break;
+    }
+    syncing = false;
+    renderSyncState();
+  }
+
+  function scheduleSync(){
+    if (hostSync !== 'ready' || conflictExternal) return;
+    pendingSync = true;
+    if (syncing) return;
+    void runSyncLoop();
+  }
+
+  function retrySync(){
+    if (hostSync !== 'ready' || conflictExternal || syncing) return;
+    syncStatus = 'idle';
+    syncError = '';
+    pendingSync = true;
+    void runSyncLoop();
+  }
+
+  async function initHostSync(){
+    if (location.protocol !== 'lctera-skill:') { hostSync = 'offline'; renderSyncState(); return; }
+    const legacyConflict = conflict;
+    if (conflict) { conflict = null; $('conflict').hidden = true; }
+    hostSync = 'checking';
+    renderSyncState();
+    const res = await requestHost('towers-sync-info', null, 2500);
+    if (!(res && res.ok && typeof res.hash === 'string' && /^[0-9a-f]{64}$/.test(res.hash))) {
+      hostSync = 'unsupported';
+      hostSyncError = (res && res.error && res.error !== '客户端没有响应') ? res.error : '当前客户端版本不支持自动写回';
+      conflict = legacyConflict;
+      if (conflict) openConflict();
+      renderSyncState();
+      return;
+    }
+    hostSync = 'ready';
+    const fileData = isValidSkillDoc(res.data) ? res.data : null;
+    if (!fileData) {
+      hostSync = 'unavailable';
+      hostSyncError = 'Skill 的 data/towers.json 内容无效或无法解析';
+      renderSyncState();
+      return;
+    }
+    if (sameContent(state, fileData)) {
+      conflict = null;
+      saveMeta({ syncHash: res.hash, dirty: false, dirtyAt: '', syncedUpdatedAt: fileData.updatedAt || res.updatedAt || '' });
+      renderSyncState();
+      return;
+    }
+    if (!meta.dirty) {
+      if (readLocalState()) addBackup('载入 Skill 文件最新数据前的自动备份', state);
+      const copy = JSON.parse(JSON.stringify(fileData));
+      state = copy;
+      conflict = null;
+      try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (err) {}
+      saveMeta({
+        syncHash: res.hash,
+        dirty: false,
+        dirtyAt: '',
+        syncedUpdatedAt: copy.updatedAt || res.updatedAt || '',
+        dismissedEmbeddedUpdatedAt: EMBEDDED ? (EMBEDDED.updatedAt || '') : ''
+      });
+      render();
+      toast('已载入 Skill 文件最新数据');
+      renderSyncState();
+      return;
+    }
+    conflictExternal = { data: fileData, hash: res.hash, updatedAt: fileData.updatedAt || res.updatedAt || '', source: 'init' };
+    renderSyncState();
+    openExternalConflict();
   }
 
   function openConflict(){
@@ -909,7 +1139,7 @@
   /* ---------- Electron 宿主桥接：只发请求给父页面，由父页面校验来源后走主进程白名单 IPC ---------- */
   let hostReqSeq = 0;
   const pendingHostReqs = new Map();
-  function requestHost(type, payload){
+  function requestHost(type, payload, timeoutMs){
     return new Promise((resolve) => {
       if (location.protocol !== 'lctera-skill:') { resolve({ ok: false, error: 'not-electron' }); return; }
       const requestId = 'req-' + (++hostReqSeq) + '-' + Date.now();
@@ -921,15 +1151,16 @@
         resolve({ ok: false, error: '客户端不支持该操作' });
         return;
       }
+      const limit = (typeof timeoutMs === 'number' && timeoutMs > 0) ? timeoutMs : 4000;
       window.setTimeout(() => {
         if (pendingHostReqs.has(requestId)) { pendingHostReqs.delete(requestId); resolve({ ok: false, error: '客户端没有响应' }); }
-      }, 4000);
+      }, limit);
     });
   }
   window.addEventListener('message', (e) => {
     const d = e.data;
     if (!d || d.source !== 'lctera-skill-host' || typeof d.requestId !== 'string') return;
-    if (d.type !== 'open-cad-result' && d.type !== 'copy-cad-result') return;
+    if (d.type !== 'open-cad-result' && d.type !== 'copy-cad-result' && d.type !== 'save-towers-result' && d.type !== 'towers-sync-info-result') return;
     const cb = pendingHostReqs.get(d.requestId);
     if (cb) { pendingHostReqs.delete(d.requestId); cb(d); }
   });
@@ -1225,6 +1456,10 @@
   /* ---------- 导入导出 ---------- */
   function exportJSON(){
     downloadJson(state, 'towers.json');
+    if (hostSync === 'ready') {
+      toast('已导出 towers.json（仅作备份，不改变 Skill 文件同步状态）');
+      return;
+    }
     saveMeta({ dirty: false, dirtyAt: '', lastExportAt: localISO(), dismissedEmbeddedUpdatedAt: '' });
     toast('已导出 towers.json（已标记本机修改为已导出）');
   }
@@ -1470,11 +1705,65 @@
   });
 
   $('dirty-flag').addEventListener('click', () => {
+    if (hostSync === 'ready') {
+      if (conflictExternal) openExternalConflict();
+      else if (syncStatus === 'error') retrySync();
+      else if (syncing || pendingSync) toast('正在同步到 Skill 文件…');
+      else if (meta.dirty) scheduleSync();
+      else toast('当前已与 Skill 文件同步');
+      return;
+    }
     const embNewer = !!(EMBEDDED && (Date.parse(EMBEDDED.updatedAt) || 0) > (Date.parse(state.updatedAt) || 0));
     if (conflict || (meta.dirty && embNewer)) openConflict();
     else toast('本机有未导出的修改：点「导出 JSON」交回 AI 写回 data/towers.json');
   });
-  $('btn-sync-action').addEventListener('click', openConflict);
+  $('btn-sync-action').addEventListener('click', () => {
+    if (hostSync === 'ready') {
+      if (syncActionMode === 'conflict') openExternalConflict();
+      else if (syncActionMode === 'retry') retrySync();
+      else if (syncActionMode === 'push') scheduleSync();
+      return;
+    }
+    openConflict();
+  });
+  $('btn-sync-conflict-later').addEventListener('click', () => { $('sync-conflict').hidden = true; });
+  $('btn-sync-conflict-overwrite').addEventListener('click', () => {
+    if (!conflictExternal) return;
+    const c = conflictExternal;
+    if (!window.confirm('确认用本机修改覆盖 Skill 文件 data/towers.json？覆盖前会先把本机数据存进「本机备份」。')) return;
+    addBackup('覆盖 Skill 文件前的本机备份', state);
+    conflictExternal = null;
+    syncStatus = 'idle';
+    syncError = '';
+    saveMeta({ dirty: true, dirtyAt: state.updatedAt, syncHash: c.hash, dismissedEmbeddedUpdatedAt: EMBEDDED ? (EMBEDDED.updatedAt || '') : '' });
+    $('sync-conflict').hidden = true;
+    scheduleSync();
+  });
+  $('btn-sync-conflict-adopt').addEventListener('click', () => {
+    if (!conflictExternal) return;
+    const c = conflictExternal;
+    if (!isValidSkillDoc(c.data)) { toast('Skill 文件数据无效，不能采用'); return; }
+    if (!window.confirm('确认采用 Skill 文件数据并替换本机当前内容？本机当前数据会先存进「本机备份」。')) return;
+    addBackup('采用 Skill 文件数据前的本机备份', state);
+    const copy = JSON.parse(JSON.stringify(c.data));
+    state = copy;
+    conflictExternal = null;
+    conflict = null;
+    syncStatus = 'idle';
+    syncError = '';
+    pendingSync = false;
+    try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (err) {}
+    saveMeta({
+      dirty: false,
+      dirtyAt: '',
+      syncHash: c.hash,
+      syncedUpdatedAt: c.updatedAt || copy.updatedAt || '',
+      dismissedEmbeddedUpdatedAt: EMBEDDED ? (EMBEDDED.updatedAt || '') : ''
+    });
+    $('sync-conflict').hidden = true;
+    render();
+    toast('已采用 Skill 文件数据；本机旧数据已存入「本机备份」');
+  });
   $('btn-conflict-keep').addEventListener('click', () => {
     saveMeta({ dirty: true, dismissedEmbeddedUpdatedAt: EMBEDDED ? (EMBEDDED.updatedAt || '') : '' });
     conflict = null;
@@ -1508,14 +1797,13 @@
     if (!window.confirm(`恢复 ${fmtTime(b.savedAt)} 的备份并覆盖当前本机数据？（当前数据会先自动存一份备份）`)) return;
     addBackup('恢复备份前自动备份', state);
     const restored = JSON.parse(JSON.stringify(b.data));
-    restored.updatedAt = localISO();
     state = restored;
-    try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (err) {}
     conflict = null;
-    saveMeta({ dirty: true, dirtyAt: state.updatedAt, dismissedEmbeddedUpdatedAt: EMBEDDED ? (EMBEDDED.updatedAt || '') : '' });
+    conflictExternal = null;
     $('backup-modal').hidden = true;
+    persist();
     render();
-    toast('已恢复备份，当前是未导出修改');
+    toast(hostSync === 'ready' ? '已恢复备份，正在同步到 Skill 文件' : '已恢复备份，当前是未导出修改');
   });
 
   $('btn-close-path').addEventListener('click', () => { $('path-modal').hidden = true; });
@@ -1694,6 +1982,7 @@
     if (!$('cats').hidden) $('cats').hidden = true;
     if (!$('path-modal').hidden) $('path-modal').hidden = true;
     if (!$('backup-modal').hidden) $('backup-modal').hidden = true;
+    if (!$('sync-conflict').hidden) $('sync-conflict').hidden = true;
   });
 
   initState();
@@ -1701,7 +1990,12 @@
   renderCad();
   renderSyncState();
   switchTab(location.hash === '#cad' ? 'cad' : 'purchase');
-  if (conflict) openConflict();
+  if (location.protocol === 'lctera-skill:') {
+    void initHostSync();
+  } else {
+    hostSync = 'offline';
+    if (conflict) openConflict();
+  }
 })();
 </script>
 </body>

@@ -52,50 +52,129 @@ export default function TowerLibraryPage(): JSX.Element {
   }, [probe])
 
   // 技能页 iframe 的宿主桥接：
-  // - open-cad：用系统默认程序打开 CAD 图纸
-  // - copy-cad-path：把 CAD 图纸绝对路径写入剪贴板
-  // 只接受来自本 iframe（lctera-skill://tower-library）的消息；主进程还会再校验文件名与目录白名单。
+  // - open-cad / copy-cad-path：用系统默认程序打开 CAD 图纸 / 把图纸绝对路径写入剪贴板
+  // - towers-sync-info：返回 data/towers.json 当前哈希、updatedAt 与校验后的数据（只读）
+  // - save-towers：把页面数据写回 Skill 固定的两个文件（主进程负责校验、哈希冲突检测、备份、替换与回滚）
+  // 只接受来自本 iframe（lctera-skill://tower-library）的消息；主进程还会再校验固定路径与数据。
   useEffect(() => {
     const onMessage = (event: MessageEvent): void => {
       if (event.origin !== SKILL_ORIGIN) return
       const frame = iframeRef.current
       if (!frame || event.source !== frame.contentWindow) return
-      const data = event.data as { type?: string; requestId?: string; file?: string } | null
-      if (!data || typeof data.requestId !== 'string' || typeof data.file !== 'string') return
-      const isOpen = data.type === 'open-cad'
-      const isCopy = data.type === 'copy-cad-path'
-      if (!isOpen && !isCopy) return
+      const data = event.data as {
+        type?: string
+        requestId?: string
+        file?: unknown
+        data?: unknown
+        baseHash?: unknown
+      } | null
+      if (!data || typeof data.requestId !== 'string') return
       const requestId = data.requestId
-      const reply = (payload: { ok: boolean; error?: string; path?: string }): void => {
-        frame.contentWindow?.postMessage(
-          {
-            source: 'lctera-skill-host',
-            type: isOpen ? 'open-cad-result' : 'copy-cad-result',
-            requestId,
-            ok: payload.ok,
-            error: payload.error ?? '',
-            path: payload.path ?? ''
-          },
-          SKILL_ORIGIN
-        )
+      const reply = (type: string, payload: Record<string, unknown>): void => {
+        frame.contentWindow?.postMessage({ source: 'lctera-skill-host', type, requestId, ...payload }, SKILL_ORIGIN)
       }
-      if (isCopy) {
-        void window.api.app
-          .copySkillCadPath(data.file)
-          .then((result) => {
-            if (result.ok) reply({ ok: true, path: result.data })
-            else reply({ ok: false, error: result.error })
-          })
-          .catch((err: unknown) => reply({ ok: false, error: err instanceof Error ? err.message : '复制路径失败' }))
+
+      if (data.type === 'open-cad' || data.type === 'copy-cad-path') {
+        if (typeof data.file !== 'string') return
+        const isCopy = data.type === 'copy-cad-path'
+        const resultType = isCopy ? 'copy-cad-result' : 'open-cad-result'
+        const failText = isCopy ? '复制路径失败' : '打开图纸失败'
+        if (isCopy) {
+          void window.api.app
+            .copySkillCadPath(data.file)
+            .then((result) => {
+              if (result.ok) reply(resultType, { ok: true, path: result.data })
+              else reply(resultType, { ok: false, error: result.error })
+            })
+            .catch((err: unknown) => reply(resultType, { ok: false, error: err instanceof Error ? err.message : failText }))
+        } else {
+          void window.api.app
+            .openSkillCadFile(data.file)
+            .then((result) => {
+              if (result.ok) reply(resultType, { ok: true })
+              else reply(resultType, { ok: false, error: result.error })
+            })
+            .catch((err: unknown) => reply(resultType, { ok: false, error: err instanceof Error ? err.message : failText }))
+        }
         return
       }
-      void window.api.app
-        .openSkillCadFile(data.file)
-        .then((result) => {
-          if (result.ok) reply({ ok: true })
-          else reply({ ok: false, error: result.error })
-        })
-        .catch((err: unknown) => reply({ ok: false, error: err instanceof Error ? err.message : '打开图纸失败' }))
+
+      if (data.type === 'towers-sync-info') {
+        void window.api.app
+          .towerLibraryStatus()
+          .then((result) => {
+            if (
+              result.ok &&
+              result.data.available &&
+              typeof result.data.towersHash === 'string' &&
+              result.data.towersHash.length > 0
+            ) {
+              reply('towers-sync-info-result', {
+                ok: true,
+                hash: result.data.towersHash,
+                updatedAt: result.data.towersUpdatedAt ?? '',
+                data: result.data.towersData ?? null
+              })
+            } else {
+              reply('towers-sync-info-result', {
+                ok: false,
+                error: result.ok ? result.data.message || '读取 Skill 同步状态失败' : result.error
+              })
+            }
+          })
+          .catch((err: unknown) =>
+            reply('towers-sync-info-result', {
+              ok: false,
+              error: err instanceof Error ? err.message : '读取 Skill 同步状态失败'
+            })
+          )
+        return
+      }
+
+      if (data.type === 'save-towers') {
+        if (typeof data.baseHash !== 'string' || data.baseHash.length === 0 || data.baseHash.length > 128) {
+          reply('save-towers-result', { ok: false, code: 'error', error: '缺少有效的文件基线哈希' })
+          return
+        }
+        if (typeof data.data !== 'object' || data.data === null) {
+          reply('save-towers-result', { ok: false, code: 'error', error: '缺少待写入的数据' })
+          return
+        }
+        void window.api.app
+          .saveTowerLibraryData({ data: data.data, baseHash: data.baseHash })
+          .then((result) => {
+            if (!result.ok) {
+              reply('save-towers-result', { ok: false, code: 'error', error: result.error })
+              return
+            }
+            const payload = result.data
+            if (payload.code === 'saved') {
+              reply('save-towers-result', {
+                ok: true,
+                code: 'saved',
+                hash: payload.hash,
+                updatedAt: payload.updatedAt,
+                backupFile: payload.backupFile
+              })
+              return
+            }
+            reply('save-towers-result', {
+              ok: false,
+              code: 'conflict',
+              error: payload.message,
+              currentHash: payload.currentHash,
+              currentUpdatedAt: payload.currentUpdatedAt,
+              currentData: payload.currentData
+            })
+          })
+          .catch((err: unknown) =>
+            reply('save-towers-result', {
+              ok: false,
+              code: 'error',
+              error: err instanceof Error ? err.message : '写回 Skill 失败'
+            })
+          )
+      }
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)

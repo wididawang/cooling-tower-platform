@@ -57,6 +57,8 @@ import type {
   SpecInput,
   StorageMigrationSummary,
   TowerLibraryProbeResult,
+  TowerLibrarySaveInput,
+  TowerLibrarySaveResult,
   WallpaperDownloadResult,
   WallpaperSearchResult
 } from '@shared/types'
@@ -71,6 +73,8 @@ const api: Api = {
     towerLibraryStatus: () => invoke<TowerLibraryProbeResult>(CHANNELS.app.towerLibraryStatus),
     openSkillCadFile: (fileName: string) => invoke<void>(CHANNELS.app.openSkillCadFile, { fileName }),
     copySkillCadPath: (fileName: string) => invoke<string>(CHANNELS.app.copySkillCadPath, { fileName }),
+    saveTowerLibraryData: (input: TowerLibrarySaveInput) =>
+      invoke<TowerLibrarySaveResult>(CHANNELS.app.saveTowerLibraryData, input),
     auditStatus: () => invoke<AuditStatus>(CHANNELS.app.auditStatus),
     onAuditStatusChanged: (callback: (status: AuditStatus) => void) => {
       const listener = (_event: unknown, status: AuditStatus): void => callback(status)

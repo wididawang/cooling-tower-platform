@@ -105,7 +105,8 @@ export const HELP_TOPICS: HelpTopic[] = [
     purpose: '直接打开 cooling-tower-library 技能页面（templates/tower-library.html），查看和维护冷却塔塔型采购清单与 CAD 图纸。',
     steps: [
       '页面从独立开发副本的 Skill 目录实时读取，更新 Skill 文件后点右上角「重新加载」或重新进入本页即可看到最新内容。',
-      '页面顶部可切换「采购清单 / CAD 图纸」；在页面里新建塔型、维护采购清单、导入 Excel 或导出 JSON。本机有未导出修改时不会被静默覆盖（自动备份 + 弹窗确认），需导出 JSON 回写 data/towers.json 才算落盘。',
+      '页面顶部可切换「采购清单 / CAD 图纸」；在 LCTERA 客户端里新建塔型、编辑、删除、分类修改、导入 Excel 或恢复备份后会自动写回 Skill 文件（data/towers.json 与 templates/data/towers-data.js），页面底部显示同步中 / 已同步 / 同步失败可重试。',
+      'Skill 文件被外部修改时不自动覆盖，弹窗让你选「用本机修改覆盖文件」或「采用 Skill 文件数据」，选择前都会先把本机数据存进「本机备份」。旧客户端或浏览器里仍保存在本机，可点「导出 JSON」备份。',
       '如果 Skill 目录或关键文件缺失，页面会显示缺失提示和「重新加载」按钮。'
     ],
     fields: [
@@ -114,7 +115,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         desc: 'cooling-tower-library Skill 的离线页面（入口 templates/tower-library.html），默认读取 G:\\LC\\AI产出\\冷却塔技术平台\\cooling-platform-技能页改造\\skills\\cooling-tower-library。'
       }
     ],
-    notes: ['页面通过只读协议 lctera-skill:// 加载，只允许访问独立副本的 cooling-tower-library Skill 目录（templates 页面 / CAD 图纸与 templates/data 内嵌数据）；不改动原工程资料库数据和其它业务功能。']
+    notes: ['页面通过 lctera-skill:// 加载，只允许访问独立副本的 cooling-tower-library Skill 目录；客户端里的保存由主进程写回该 Skill 的 data/towers.json 与 templates/data/towers-data.js（固定路径、写前校验、哈希冲突保护、写前备份、失败回滚），不改动原工程资料库数据库和其它业务功能。']
   },
   {
     key: 'orders',
@@ -200,6 +201,16 @@ export const FAQ_ITEMS: FaqItem[] = [
 ]
 
 export const CHANGELOG: ChangelogItem[] = [
+  {
+    version: '4.1.0',
+    date: '2026-12-25',
+    title: '工程资料库自动写回 Skill',
+    items: [
+      '冷却塔资料库页面保存后自动写回 Skill 的 data/towers.json 并同步生成 templates/data/towers-data.js',
+      '写前结构校验、文件哈希外部修改保护、写前备份、双文件失败回滚与页面同步状态提示',
+      '旧客户端与浏览器环境保留本机编辑和导出 JSON 兜底'
+    ]
+  },
   {
     version: '4.0.0',
     date: '2026-12-23',

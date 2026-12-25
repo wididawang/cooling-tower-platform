@@ -13,7 +13,8 @@ import type {
   BackupVerifyResult,
   RestoreStatus,
   StorageMigrationSummary,
-  TowerLibraryProbeResult
+  TowerLibraryProbeResult,
+  TowerLibrarySaveResult
 } from '@shared/types'
 import { backupNow, listBackups, verifyBackupFull } from '@features/settings/main/backupService'
 import {
@@ -31,6 +32,7 @@ import { getBackupDir, getDataDir, getDbPath, getLibraryStorageDir, getLogDir } 
 import { logger } from '@main/utils/logger'
 import { getAuditStatus } from '@main/utils/auditLog'
 import { getTowerLibraryDir, probeTowerLibrary, resolveSkillCadFile } from '@main/skillProtocol'
+import { readTowersSyncSnapshot, saveTowerLibraryData } from '@main/towerLibrarySync'
 import { AppError } from '@main/utils/result'
 import { handle } from '@main/ipc/registerIpc'
 
@@ -89,7 +91,39 @@ export function registerAppIpc(): void {
     }
   })
 
-  handle(CHANNELS.app.towerLibraryStatus, emptySchema, (): Promise<TowerLibraryProbeResult> => probeTowerLibrary())
+  handle(CHANNELS.app.towerLibraryStatus, emptySchema, async (): Promise<TowerLibraryProbeResult> => {
+    const probe = await probeTowerLibrary()
+    if (!probe.available) return probe
+    try {
+      const snapshot = await readTowersSyncSnapshot(getTowerLibraryDir())
+      return {
+        ...probe,
+        towersHash: snapshot.hash,
+        towersUpdatedAt: snapshot.updatedAt,
+        ...(snapshot.data ? { towersData: snapshot.data } : {})
+      }
+    } catch {
+      // 文件读不出来时探测仍返回可用，页面自己决定是否回退到仅本机编辑
+      return probe
+    }
+  })
+
+  handle(
+    CHANNELS.app.saveTowerLibraryData,
+    z.object({
+      data: z.unknown(),
+      baseHash: z.string().trim().min(1, '缺少文件基线哈希').max(128, '文件基线哈希过长')
+    }),
+    async ({ data, baseHash }): Promise<TowerLibrarySaveResult> => {
+      try {
+        // 路径不接受页面传入：目标固定为当前 Skill 根目录下的 data/towers.json 与 templates/data/towers-data.js
+        return await saveTowerLibraryData(getTowerLibraryDir(), { data, baseHash })
+      } catch (error) {
+        // 写回模块的业务错误要原样给页面（尤其回滚失败时两个文件的实际状态），不能被通用文案吞掉
+        throw new AppError(error instanceof Error ? error.message : String(error))
+      }
+    }
+  )
 
   handle(
     CHANNELS.app.openSkillCadFile,

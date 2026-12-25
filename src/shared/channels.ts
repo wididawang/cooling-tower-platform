@@ -7,6 +7,8 @@ export const CHANNELS = {
     openSkillCadFile: 'app:openSkillCadFile',
     /** 把 Skill 的 CAD 图纸绝对路径写入系统剪贴板（仅限 templates/cad/*.dwg） */
     copySkillCadPath: 'app:copySkillCadPath',
+    /** 把塔型资料库数据写回 Skill 固定文件（只写 data/towers.json 与 templates/data/towers-data.js，页面不传路径） */
+    saveTowerLibraryData: 'app:saveTowerLibraryData',
     backupNow: 'app:backupNow',
     backupList: 'app:backupList',
     /** 只读全量校验一份备份（数据库 + manifest 里每个资料文件） */

@@ -5,6 +5,8 @@ export const CHANNELS = {
     towerLibraryStatus: 'app:towerLibraryStatus',
     /** 用系统默认程序打开 Skill 的 CAD 图纸（仅限 templates/cad/*.dwg，父页面校验后调用） */
     openSkillCadFile: 'app:openSkillCadFile',
+    /** 把 Skill 的 CAD 图纸绝对路径写入系统剪贴板（仅限 templates/cad/*.dwg） */
+    copySkillCadPath: 'app:copySkillCadPath',
     backupNow: 'app:backupNow',
     backupList: 'app:backupList',
     /** 只读全量校验一份备份（数据库 + manifest 里每个资料文件） */

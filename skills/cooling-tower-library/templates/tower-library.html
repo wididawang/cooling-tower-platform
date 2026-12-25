@@ -1,0 +1,1708 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>塔型资料库 · 冷却塔</title>
+<style>
+  :root{
+    --paper:#faf6ec;
+    --paper-2:#fffdf6;
+    --ink:#2c3252;
+    --ink-soft:#6b7290;
+    --blue:#2f7fd1;
+    --blue-deep:#1f4f8f;
+    --rose:#e06a86;
+    --mint:#8ed3bb;
+    --yellow:#f5d478;
+    --lilac:#c3b3e6;
+    --line:#d9d2c0;
+    --hand:"KaiTi","STKaiti","Kaiti SC","楷体",serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  [hidden]{display:none!important}
+  body{
+    min-height:100vh;
+    color:var(--ink);
+    font-family:"Microsoft YaHei","PingFang SC","Hiragino Sans GB",system-ui,sans-serif;
+    background-color:var(--paper);
+    background-image:radial-gradient(rgba(44,50,82,.14) 1.1px, transparent 1.1px);
+    background-size:22px 22px;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1180px;margin:0 auto;padding:30px 24px 64px}
+
+  /* ---------- 页眉 ---------- */
+  .masthead{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
+  .brand{display:flex;align-items:center;gap:16px}
+  .whale-sticker{
+    width:76px;height:76px;flex:0 0 76px;border-radius:50%;
+    background:var(--paper-2);border:2px solid var(--ink);
+    box-shadow:4px 5px 0 rgba(44,50,82,.15);
+    display:flex;align-items:center;justify-content:center;
+    transform:rotate(-5deg);
+  }
+  .whale-sticker svg{width:56px;height:56px}
+  .wordmark{
+    margin:0;font-family:var(--hand);font-size:36px;line-height:1.1;letter-spacing:2px;
+    text-shadow:3px 3px 0 var(--paper-2),-1px -1px 0 var(--paper-2),2px 0 0 var(--paper-2),0 2px 0 var(--paper-2),4px 5px 0 rgba(44,50,82,.12);
+    display:flex;align-items:center;gap:8px;
+  }
+  .wordmark .spark{width:22px;height:22px;transform:translateY(-6px) rotate(8deg)}
+  .wordmark-sub{margin:5px 0 0;font-size:11.5px;letter-spacing:2.4px;color:var(--ink-soft)}
+  .stats{display:flex;gap:10px;flex-wrap:wrap}
+  .stat{
+    display:flex;align-items:center;gap:8px;padding:7px 15px;font-size:12.5px;
+    border:2px solid var(--ink);border-radius:999px;background:var(--yellow);
+    box-shadow:3px 3px 0 rgba(44,50,82,.15);transform:rotate(-1.2deg);
+  }
+  .stat:nth-child(2){background:var(--mint);transform:rotate(1.2deg)}
+  .stat:nth-child(3){background:var(--lilac);transform:rotate(-.6deg)}
+  .stat b{font-family:var(--hand);font-size:20px;line-height:1}
+
+  /* ---------- 页签切换 ---------- */
+  .switcher{display:inline-flex;gap:4px;margin:26px 0 0;padding:4px;border:2px solid var(--ink);border-radius:999px;background:var(--paper-2);box-shadow:3px 3px 0 rgba(44,50,82,.16)}
+  .tab-btn{border:0;background:transparent;border-radius:999px;padding:8px 22px;font:inherit;font-size:14.5px;letter-spacing:.5px;color:var(--ink);cursor:pointer}
+  .tab-btn:hover{background:#f1ecdd}
+  .tab-btn.active{background:var(--blue);color:#fff;box-shadow:2px 2px 0 var(--blue-deep)}
+
+  /* ---------- 工具栏 ---------- */
+  .toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:18px 0 22px}
+  .grow{flex:1}
+  .btn{
+    border:2px solid var(--ink);border-radius:999px;background:var(--paper-2);color:var(--ink);
+    padding:9px 16px;font:inherit;font-size:14px;cursor:pointer;text-decoration:none;
+    display:inline-flex;align-items:center;justify-content:center;
+    box-shadow:3px 3px 0 rgba(44,50,82,.16);
+    transition:transform .12s ease,box-shadow .12s ease,background .12s ease;
+  }
+  .btn:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 rgba(44,50,82,.2)}
+  .btn:active{transform:translate(1px,1px);box-shadow:2px 2px 0 rgba(44,50,82,.18)}
+  .btn-primary{background:var(--blue);border-color:var(--blue-deep);color:#fff;box-shadow:3px 3px 0 var(--blue-deep)}
+  .btn-primary:hover{background:#3a8bdb;box-shadow:4px 4px 0 var(--blue-deep)}
+  .btn-sm{padding:6px 12px;font-size:13px}
+  .btn-ghost{color:var(--rose);border-color:var(--rose);box-shadow:3px 3px 0 rgba(224,106,134,.3)}
+  .search{
+    display:flex;align-items:center;gap:8px;padding:8px 14px;
+    border:2px solid var(--ink);border-radius:999px;background:var(--paper-2);
+    box-shadow:3px 3px 0 rgba(44,50,82,.16);
+  }
+  .search svg{width:16px;height:16px;flex:0 0 16px;opacity:.55}
+  .search input{border:0;background:transparent;outline:none;font:inherit;font-size:14px;color:var(--ink);width:170px}
+
+  /* ---------- 卡片网格 ---------- */
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(282px,1fr));gap:26px 22px}
+  .tower-card{
+    position:relative;display:flex;flex-direction:column;
+    background:var(--paper-2);border:2px solid var(--ink);border-radius:16px;
+    padding:24px 20px 18px;box-shadow:5px 6px 0 rgba(44,50,82,.14);
+    transform:rotate(var(--rot,-.6deg));
+    transition:transform .16s ease,box-shadow .16s ease;
+  }
+  .tower-card:nth-child(2n){--rot:.5deg}
+  .tower-card:nth-child(3n){--rot:-.2deg}
+  .tower-card:hover{transform:rotate(0) translateY(-3px);box-shadow:7px 9px 0 rgba(44,50,82,.18)}
+  .tape{
+    position:absolute;top:-13px;left:24px;width:92px;height:24px;
+    background:repeating-linear-gradient(45deg,#f7dfa4 0 7px,#fdf0cd 7px 14px);
+    border:1px solid rgba(44,50,82,.16);
+    clip-path:polygon(0 4%,100% 0,98% 100%,3% 94%);
+  }
+  .tower-card:nth-child(2n) .tape{
+    background:repeating-linear-gradient(45deg,#a8e0cd 0 7px,#d8f0e8 7px 14px);
+    left:auto;right:26px;
+  }
+  .card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+  .model{margin:0;font-family:var(--hand);font-size:26px;line-height:1.2;word-break:break-all}
+  .config{margin:5px 0 0;font-size:12.5px;color:var(--ink-soft);min-height:17px}
+  .badge{
+    flex:0 0 auto;font-size:11.5px;padding:4px 10px;border-radius:999px;
+    border:2px solid var(--ink);box-shadow:2px 2px 0 rgba(44,50,82,.15);white-space:nowrap;
+  }
+  .badge-draft{background:var(--yellow)}
+  .badge-active{background:var(--mint)}
+  .badge-archived{background:var(--lilac)}
+  .card-rule{border-top:2px dashed var(--line);margin:14px 0 12px}
+  .card-meta{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 12px}
+  .card-meta.cols-4{grid-template-columns:1fr 1fr 1fr 1.55fr;gap:6px}
+  .card-meta.cols-4 dd{font-size:16px;white-space:nowrap}
+  .card-meta dt{font-size:11.5px;color:var(--ink-soft);margin-bottom:2px}
+  .card-meta dd{margin:0;font-family:var(--hand);font-size:18px;line-height:1.1}
+  .card-note{
+    margin:0 0 14px;font-size:12.5px;line-height:1.55;color:var(--ink-soft);min-height:19px;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  }
+  .card-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto}
+
+  /* ---------- 空状态 ---------- */
+  .empty{
+    border:2px dashed #c9c1ad;border-radius:18px;padding:54px 24px;text-align:center;
+    color:var(--ink-soft);background:rgba(255,253,246,.6);
+  }
+  .empty h2{font-family:var(--hand);font-size:25px;color:var(--ink);margin:0 0 8px}
+  .empty p{margin:0;font-size:13.5px}
+
+  .foot{margin:32px 0 0;font-size:12.5px;color:var(--ink-soft);text-align:center}
+  .foot code{background:#f1ecdd;border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-size:12px}
+
+  /* ---------- 面板 ---------- */
+  .overlay{
+    position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;
+    padding:20px;background:rgba(44,50,82,.34);backdrop-filter:blur(2px);
+  }
+  .overlay[hidden]{display:none}
+  .sheet{
+    display:flex;flex-direction:column;width:min(1080px,100%);max-height:92vh;
+    background:var(--paper-2);border:2px solid var(--ink);border-radius:20px;
+    box-shadow:10px 12px 0 rgba(44,50,82,.22);overflow:hidden;
+  }
+  .sheet-sm{width:min(580px,100%)}
+  .sheet-head{
+    display:flex;align-items:center;justify-content:space-between;gap:12px;
+    padding:18px 24px;border-bottom:2px dashed var(--line);
+  }
+  .sheet-head h2{margin:0;font-family:var(--hand);font-size:25px;letter-spacing:1px}
+  .icon-btn{
+    width:34px;height:34px;border:2px solid var(--ink);border-radius:50%;
+    background:var(--paper-2);color:var(--ink);font-size:15px;line-height:1;cursor:pointer;
+    box-shadow:2px 2px 0 rgba(44,50,82,.15);
+  }
+  .sheet-body{padding:20px 24px 24px;overflow:auto}
+  .sheet-foot{
+    display:flex;justify-content:flex-end;gap:10px;padding:15px 24px;
+    border-top:2px dashed var(--line);background:#fbf7ec;
+  }
+
+  /* ---------- Excel 导入 ---------- */
+  .sheet-md{width:min(760px,100%)}
+  .dropzone{
+    border:2px dashed #c9c1ad;border-radius:14px;padding:30px 20px;text-align:center;cursor:pointer;
+    background:rgba(255,253,246,.6);transition:border-color .12s ease,background .12s ease;
+  }
+  .dropzone:hover{border-color:var(--ink-soft)}
+  .dropzone.dragover{border-color:var(--blue);background:#eef6ff}
+  .dz-title{margin:0 0 6px;font-size:15px;color:var(--ink)}
+  .dz-sub{margin:0;font-size:12.5px;color:var(--ink-soft)}
+  .xlsx-fields{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:16px 0 0}
+  .xlsx-summary{margin:12px 0 0;font-size:13.5px;line-height:1.6}
+  .xlsx-list{margin:8px 0 0;padding:9px 14px 9px 30px;border:2px solid var(--ink);border-radius:12px;background:#fff;font-size:12.5px;max-height:170px;overflow:auto}
+  .xlsx-list li{margin:2px 0;line-height:1.5}
+  .xlsx-problem{color:var(--rose)}
+  .xlsx-map{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0;font-size:13.5px}
+  .xlsx-map select{border:2px solid var(--ink);border-radius:8px;padding:5px 8px;font:inherit;font-size:13px;background:#fff;color:var(--ink)}
+  .xlsx-details{margin-top:10px;font-size:12.5px;color:var(--ink-soft)}
+  .xlsx-details summary{cursor:pointer}
+
+  .fields{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:22px}
+  .fields-2{grid-template-columns:repeat(2,1fr)}
+  .field{display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:var(--ink-soft)}
+  .field-wide{grid-column:1/-1}
+  .field input,.field select{
+    border:2px solid var(--ink);border-radius:10px;background:#fff;padding:9px 11px;
+    font:inherit;font-size:14px;color:var(--ink);outline:none;
+  }
+  .field input:focus,.field select:focus{box-shadow:0 0 0 3px rgba(47,127,209,.22)}
+
+  .mat-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 0 12px;flex-wrap:wrap}
+  .mat-head h3{margin:0;font-family:var(--hand);font-size:21px;letter-spacing:1px}
+  .mat-tools{display:flex;gap:8px}
+  .table-scroll{overflow:auto;border:2px solid var(--ink);border-radius:12px;background:#fff}
+  table.mat-table{border-collapse:collapse;width:100%;min-width:920px;font-size:13.5px;table-layout:fixed}
+  .mat-table thead th{
+    background:#f3eee0;text-align:left;padding:9px 10px;border-bottom:2px solid var(--ink);
+    white-space:nowrap;font-weight:600;font-size:12.5px;color:var(--ink);
+  }
+  .mat-table tbody td{border-bottom:1px solid #e7e1d1;padding:5px 7px;vertical-align:middle}
+  .mat-table tbody tr:last-child td{border-bottom:0}
+  .cell{
+    width:100%;border:1.5px solid transparent;border-radius:8px;background:transparent;
+    padding:7px 8px;font:inherit;font-size:13.5px;color:var(--ink);outline:none;
+  }
+  .cell:hover{border-color:#e2dbc9}
+  .cell:focus{border-color:var(--blue);background:#fff;box-shadow:0 0 0 3px rgba(47,127,209,.16)}
+  .cell-cat{width:100%}
+  .cell-unit{text-align:center}
+  .cell-qty{text-align:right}
+  .cell-wrap{display:block;min-height:32px;resize:none;overflow:hidden;line-height:1.45;white-space:pre-wrap;word-break:break-word}
+  .cell.err{border-color:var(--rose);background:#fff5f7}
+  .row-del{
+    border:0;background:transparent;color:var(--rose);font-size:15px;cursor:pointer;
+    padding:4px 9px;border-radius:8px;line-height:1;
+  }
+  .row-del:hover{background:#fde8ed}
+  .th-drag{width:34px}
+  .td-drag{width:34px;text-align:center;white-space:nowrap}
+  .drag-handle{display:inline-block;cursor:grab;color:#b9b09a;font-size:15px;letter-spacing:-2px;padding:3px 4px;border-radius:6px;user-select:none}
+  .drag-handle:hover{background:#f3eee0;color:var(--ink-soft)}
+  tr.dragging{opacity:.45;background:#fdf7e6}
+  tr.drop-above td{box-shadow:inset 0 3px 0 var(--blue)}
+  tr.drop-below td{box-shadow:inset 0 -3px 0 var(--blue)}
+  .mat-empty{text-align:center;color:var(--ink-soft);padding:28px 0;font-size:13px}
+  .hint{margin:12px 0 0;font-size:12.5px;color:var(--ink-soft)}
+
+  .cat-list{list-style:none;margin:0 0 22px;padding:0;border:2px solid var(--ink);border-radius:12px;overflow:hidden;background:#fff}
+  .cat-row{display:grid;grid-template-columns:1.6fr 1fr .7fr .8fr auto;gap:8px;align-items:center;padding:9px 12px;border-bottom:1px solid #e7e1d1;font-size:13.5px}
+  .cat-row:last-child{border-bottom:0}
+  .cat-group{color:var(--ink-soft);font-size:12.5px}
+  .cat-unit{font-family:var(--hand);font-size:16px}
+  .cat-tag{font-size:11px;color:var(--ink-soft);border:1.5px solid var(--line);border-radius:999px;padding:2px 8px;justify-self:start}
+  .cat-tag.custom{color:var(--blue-deep);border-color:var(--blue)}
+  .cat-add h3{margin:0 0 12px;font-family:var(--hand);font-size:19px}
+  .cat-add .btn{margin-top:14px}
+
+  .toast{
+    position:fixed;left:50%;bottom:34px;transform:translateX(-50%) rotate(-.6deg);z-index:100;
+    max-width:90vw;padding:11px 20px;border-radius:999px;background:var(--ink);color:#fff;
+    font-size:13.5px;box-shadow:4px 4px 0 rgba(0,0,0,.2);
+  }
+  .toast[hidden]{display:none}
+
+  /* ---------- 数据同步 / 备份 / 路径兜底 ---------- */
+  .dirty-flag{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;padding:5px 12px;border-radius:999px;border:2px solid var(--ink);background:var(--yellow);box-shadow:2px 2px 0 rgba(44,50,82,.15);cursor:pointer;white-space:nowrap}
+  .sync-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:26px 0 0;padding:12px 16px;border:2px dashed var(--line);border-radius:14px;background:rgba(255,253,246,.75);font-size:12.5px;line-height:1.55;color:var(--ink-soft)}
+  .sync-bar .grow{flex:1;min-width:180px}
+  .backup-list{list-style:none;margin:0;padding:0}
+  .backup-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;border:2px solid var(--ink);border-radius:12px;background:#fff;margin-bottom:10px;font-size:13px}
+  .backup-row .meta{color:var(--ink-soft);font-size:12px}
+  .backup-actions{display:flex;gap:8px;flex-wrap:wrap}
+  .path-input{width:100%;border:2px solid var(--ink);border-radius:10px;background:#fff;padding:10px 12px;font:inherit;font-size:13px;color:var(--ink)}
+  .conflict-text{font-size:13.5px;line-height:1.75;margin:0 0 10px}
+  .conflict-text b{color:var(--ink)}
+
+  @media (max-width:860px){
+    .wrap{padding:22px 16px 52px}
+    .wordmark{font-size:29px}
+    .stats{width:100%}
+    .search input{width:120px}
+    .grid{grid-template-columns:1fr}
+    .fields{grid-template-columns:repeat(2,1fr)}
+    .sheet-body{padding:16px}
+    .sheet-head,.sheet-foot{padding:14px 16px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{transition:none!important}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="masthead">
+    <div class="brand">
+      <div class="whale-sticker" aria-hidden="true">
+        <svg viewBox="0 0 64 64" fill="none">
+          <ellipse cx="29" cy="37" rx="22" ry="15" fill="#7cc4ea" stroke="#2c3252" stroke-width="2.4"/>
+          <path d="M47 37c6-2 8.5-8 8.5-8s2.2 7.5-1.8 11.6c4.2 3 3.2 8.4 3.2 8.4s-6.4-4.2-11.6-6.2" fill="#7cc4ea" stroke="#2c3252" stroke-width="2.4" stroke-linejoin="round"/>
+          <circle cx="21" cy="34" r="2.5" fill="#2c3252"/>
+          <path d="M13 46c4.5 3 11 2.6 15 .4" stroke="#2c3252" stroke-width="2.2" stroke-linecap="round"/>
+          <path d="M26 21c0-5.5 4-8.5 4-8.5" stroke="#2c3252" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="30.5" cy="11" r="2.4" fill="#7cc4ea" stroke="#2c3252" stroke-width="1.8"/>
+        </svg>
+      </div>
+      <div>
+        <h1 class="wordmark">
+          冷却塔资料库
+          <svg class="spark" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6z" fill="#f5d478" stroke="#2c3252" stroke-width="1.4" stroke-linejoin="round"/>
+          </svg>
+        </h1>
+        <p class="wordmark-sub">COOLING TOWER LIBRARY · 采购清单 / CAD 图纸</p>
+      </div>
+    </div>
+    <div class="stats" id="stats-purchase">
+      <div class="stat"><span>塔型</span><b id="stat-towers">0</b></div>
+      <div class="stat"><span>组件</span><b id="stat-cats">0</b></div>
+      <div class="stat"><span>明细行</span><b id="stat-rows">0</b></div>
+    </div>
+    <div class="stats" id="stats-cad" hidden>
+      <div class="stat"><span>图纸</span><b id="stat-cad-total">0</b></div>
+      <div class="stat"><span>闭式</span><b id="stat-cad-kbl">0</b></div>
+      <div class="stat"><span>开塔</span><b id="stat-cad-kedk">0</b></div>
+    </div>
+  </header>
+
+  <nav class="switcher" role="tablist" aria-label="界面切换">
+    <button class="tab-btn active" id="tab-purchase" role="tab" aria-selected="true" aria-controls="pane-purchase">采购清单</button>
+    <button class="tab-btn" id="tab-cad" role="tab" aria-selected="false" aria-controls="pane-cad">CAD 图纸</button>
+  </nav>
+
+  <section id="pane-purchase" role="tabpanel" aria-labelledby="tab-purchase">
+  <div class="toolbar">
+    <button class="btn btn-primary" id="btn-new">＋ 新建塔型</button>
+    <button class="btn" id="btn-cats">组件分类</button>
+    <span class="dirty-flag" id="dirty-flag" hidden title="点这里查看处理方式">● 有未导出的修改</span>
+    <div class="grow"></div>
+    <label class="search">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="11" cy="11" r="6.5" stroke="#2c3252" stroke-width="2"/>
+        <path d="M16 16l4.5 4.5" stroke="#2c3252" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <input id="q" type="search" placeholder="搜型号 / 配置名" aria-label="搜索塔型" />
+    </label>
+    <button class="btn" id="btn-import-xlsx">导入 Excel</button>
+    <button class="btn" id="btn-export">导出 JSON</button>
+  </div>
+
+  <main id="grid" class="grid"></main>
+
+  <div class="empty" id="empty" hidden>
+    <h2>还没有塔型</h2>
+    <p>点左上角「新建塔型」录入采购清单，或把「采购清单」Excel 拖进页面。</p>
+  </div>
+
+  <div class="sync-bar" id="sync-bar" hidden>
+    <span class="grow" id="sync-text"></span>
+    <button class="btn btn-sm" id="btn-sync-action" hidden>发现更新，点此处理</button>
+    <button class="btn btn-sm" id="btn-backups">本机备份</button>
+  </div>
+
+  <p class="foot">数据以 <code>data/towers.json</code> 为准，页面自动读取 <code>templates/data/towers-data.js</code> 内嵌的最新数据；本机有未导出的修改时不会静默覆盖，会先备份并让你选。改完点「导出 JSON」交回 AI 写回即可。</p>
+  </section>
+
+  <section id="pane-cad" role="tabpanel" aria-labelledby="tab-cad" hidden>
+  <div class="toolbar">
+    <div class="grow"></div>
+    <label class="search">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="11" cy="11" r="6.5" stroke="#2c3252" stroke-width="2"/>
+        <path d="M16 16l4.5 4.5" stroke="#2c3252" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <input id="cad-q" type="search" placeholder="搜型号 / 文件名" aria-label="搜索 CAD 图纸" />
+    </label>
+  </div>
+
+  <main id="cad-grid" class="grid"></main>
+
+  <div class="empty" id="cad-empty" hidden>
+    <h2>还没有 CAD 图纸</h2>
+    <p>把 DWG 放进 <code>templates/cad/</code> 后运行 <code>node tools/sync-data.mjs</code>。</p>
+  </div>
+
+  <p class="foot">DWG 原文件在 <code>templates/cad/</code>，清单由 <code>node tools/sync-data.mjs</code> 生成；浏览器里「打开图纸」交给系统默认程序，Electron 客户端里经校验后用系统默认 CAD 打开；也可用「复制路径」到 CAD 里打开。</p>
+  </section>
+</div>
+
+<!-- 编辑面板 -->
+<div class="overlay" id="editor" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <div class="sheet-head">
+      <h2 id="sheet-title">新建塔型</h2>
+      <button class="icon-btn" id="btn-close-editor" aria-label="关闭">✕</button>
+    </div>
+    <div class="sheet-body">
+      <div class="fields">
+        <label class="field"><span>塔型型号 *</span><input id="f-model" placeholder="例如 CT-100" autocomplete="off" /></label>
+        <label class="field"><span>配置名</span><input id="f-config" placeholder="标准配置" autocomplete="off" /></label>
+        <label class="field"><span>数量（台）</span><input id="f-qty" type="number" min="1" step="1" value="1" /></label>
+        <label class="field"><span>状态</span>
+          <select id="f-status">
+            <option value="draft">草稿</option>
+            <option value="active">启用</option>
+            <option value="archived">归档</option>
+          </select>
+        </label>
+        <label class="field field-wide"><span>备注</span><input id="f-note" placeholder="选填" autocomplete="off" /></label>
+      </div>
+
+      <div class="mat-head">
+        <h3>采购清单</h3>
+        <div class="mat-tools">
+          <button class="btn btn-sm" id="btn-sort">自动排序</button>
+          <button class="btn btn-sm" id="btn-fill">按模板补齐</button>
+          <button class="btn btn-sm" id="btn-add-row">＋ 添加材料行</button>
+        </div>
+      </div>
+
+      <div class="table-scroll">
+        <table class="mat-table">
+          <colgroup>
+            <col style="width:3%" /><col style="width:15%" /><col style="width:8%" /><col style="width:20%" /><col style="width:5.5%" /><col style="width:7.5%" /><col style="width:36%" /><col style="width:5%" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th class="th-drag" aria-label="调整顺序"></th><th>组件名称</th><th>名称</th><th>型号规格</th><th>单位</th><th>采购数量</th><th>备注</th><th></th>
+            </tr>
+          </thead>
+          <tbody id="mat-body"></tbody>
+        </table>
+      </div>
+      <p class="hint" id="editor-hint">数量按采购清单原表录入，改数量（台）不影响这里。</p>
+    </div>
+    <div class="sheet-foot">
+      <button class="btn" id="btn-cancel">取消</button>
+      <button class="btn btn-primary" id="btn-save">保存塔型</button>
+    </div>
+  </div>
+</div>
+
+<!-- 分类管理 -->
+<div class="overlay" id="cats" hidden>
+  <div class="sheet sheet-sm" role="dialog" aria-modal="true" aria-labelledby="cats-title">
+    <div class="sheet-head">
+      <h2 id="cats-title">组件分类模板</h2>
+      <button class="icon-btn" id="btn-close-cats" aria-label="关闭">✕</button>
+    </div>
+    <div class="sheet-body">
+      <ul class="cat-list" id="cat-list"></ul>
+      <div class="cat-add">
+        <h3>新增自定义分类</h3>
+        <div class="fields fields-2">
+          <label class="field"><span>分类名 *</span><input id="c-label" placeholder="例如 胶黏剂" autocomplete="off" /></label>
+          <label class="field"><span>分组</span><input id="c-group" placeholder="自定义" autocomplete="off" /></label>
+          <label class="field"><span>默认单位</span><input id="c-unit" placeholder="件" autocomplete="off" /></label>
+          <label class="field"><span>默认采购数量</span><input id="c-qty" type="number" min="0" step="any" value="1" /></label>
+        </div>
+        <button class="btn btn-primary btn-sm" id="btn-add-cat">＋ 新增分类</button>
+      </div>
+    </div>
+    <div class="sheet-foot">
+      <button class="btn" id="btn-cats-done">完成</button>
+    </div>
+  </div>
+</div>
+
+<!-- 更新冲突：本机有未导出修改，同时内嵌数据更新 -->
+<div class="overlay" id="conflict" hidden>
+  <div class="sheet sheet-sm" role="dialog" aria-modal="true" aria-labelledby="conflict-title">
+    <div class="sheet-head">
+      <h2 id="conflict-title">发现新的采购清单数据</h2>
+    </div>
+    <div class="sheet-body">
+      <p class="conflict-text" id="conflict-text"></p>
+      <p class="hint">选择「保留我的修改」不会改动你本机的内容；选择「用最新数据覆盖」前会自动把本机修改存进「本机备份」，之后仍可恢复。</p>
+    </div>
+    <div class="sheet-foot">
+      <button class="btn btn-sm" id="btn-conflict-export">先导出我的修改 JSON</button>
+      <button class="btn" id="btn-conflict-keep">保留我的修改</button>
+      <button class="btn btn-primary" id="btn-conflict-use">用最新数据覆盖</button>
+    </div>
+  </div>
+</div>
+
+<!-- 本机自动备份 -->
+<div class="overlay" id="backup-modal" hidden>
+  <div class="sheet sheet-md" role="dialog" aria-modal="true" aria-labelledby="backup-title">
+    <div class="sheet-head">
+      <h2 id="backup-title">本机自动备份</h2>
+      <button class="icon-btn" id="btn-close-backups" aria-label="关闭">✕</button>
+    </div>
+    <div class="sheet-body">
+      <p class="hint" style="margin-top:0">每次用最新数据覆盖本机修改前，都会自动把旧的本机数据存一份（最多保留 3 份）。可以恢复到任意一份，也可以下载 JSON。</p>
+      <ul class="backup-list" id="backup-list"></ul>
+    </div>
+    <div class="sheet-foot">
+      <button class="btn" id="btn-backups-done">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 复制路径失败：页内手动复制 -->
+<div class="overlay" id="path-modal" hidden>
+  <div class="sheet sheet-sm" role="dialog" aria-modal="true" aria-labelledby="path-title">
+    <div class="sheet-head">
+      <h2 id="path-title">请手动复制路径</h2>
+      <button class="icon-btn" id="btn-close-path" aria-label="关闭">✕</button>
+    </div>
+    <div class="sheet-body">
+      <p class="hint" style="margin-top:0">浏览器没允许自动写剪贴板，请按 Ctrl+C 复制下面这段路径：</p>
+      <input class="path-input" id="path-input" readonly />
+    </div>
+    <div class="sheet-foot">
+      <button class="btn btn-primary" id="btn-path-ok">好的</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<!-- Excel 导入 -->
+<div class="overlay" id="xlsx-import" hidden>
+  <div class="sheet sheet-md" role="dialog" aria-modal="true" aria-labelledby="xlsx-title">
+    <div class="sheet-head">
+      <h2 id="xlsx-title">导入 Excel · 采购清单</h2>
+      <button class="icon-btn" id="btn-close-xlsx" aria-label="关闭">✕</button>
+    </div>
+    <div class="sheet-body">
+      <div class="dropzone" id="xlsx-drop" role="button" tabindex="0">
+        <p class="dz-title">把「采购清单」Excel 拖到这里，或点击选择文件</p>
+        <p class="dz-sub">支持 .xlsx / .xls；「采购清单 / 订单配置表」（组件名称 / 型号规格 / 采购数量 / 单位 / 备注）和「单台用料」表都能读</p>
+        <input id="xlsx-file" type="file" accept=".xlsx,.xls" hidden />
+      </div>
+      <div id="xlsx-result" hidden></div>
+    </div>
+    <div class="sheet-foot">
+      <button class="btn" id="btn-xlsx-cancel">取消</button>
+      <button class="btn btn-primary" id="btn-xlsx-confirm" hidden>填入新建塔型</button>
+    </div>
+  </div>
+</div>
+
+<script src="vendor/xlsx.full.min.js"></script>
+<script src="excel-import.js"></script>
+<script src="data/towers-data.js"></script>
+<script src="data/cad-drawings.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  const LS_KEY = 'cooling-tower-library@v1';
+
+  const WHOLE_UNITS = new Set(['件','张','台','个','套','只','根','块','组','副','把','片','支','座','扇','层','条']);
+  const FRACTION_UNITS = new Set(['米','m','M','千克','kg','KG','公斤','吨','t','T','立方米','m³','平方米','m²']);
+
+  const BUILTIN = [
+    { key:'panel', label:'板件', group:'塔体结构', defaultUnit:'件', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'fan', label:'风机', group:'风与水', defaultUnit:'台', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'fill', label:'填料', group:'风与水', defaultUnit:'件', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'cooler', label:'冷却器', group:'换热与管路', defaultUnit:'台', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'elbow', label:'弯头', group:'换热与管路', defaultUnit:'件', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'spray-pump', label:'喷淋水泵', group:'风与水', defaultUnit:'台', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'circ-pump', label:'循环水泵', group:'风与水', defaultUnit:'台', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'pvc-board', label:'PVC板', group:'塔体结构', defaultUnit:'张', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'cooler-main-pipe', label:'冷却器进出总管径', group:'换热与管路', defaultUnit:'米', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'cooler-header-pipe', label:'冷却器分汇水管', group:'换热与管路', defaultUnit:'米', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'spray-conn-main', label:'喷淋连接总管', group:'换热与管路', defaultUnit:'米', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'spray-conn-branch', label:'喷淋连接分管', group:'换热与管路', defaultUnit:'米', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'spray-main', label:'喷淋总管', group:'换热与管路', defaultUnit:'米', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'spray-branch', label:'喷淋分管', group:'换热与管路', defaultUnit:'米', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'spray-nozzle', label:'喷淋头', group:'风与水', defaultUnit:'个', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'channel-steel', label:'底部槽钢', group:'塔体结构', defaultUnit:'米', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'control-cabinet', label:'电控柜', group:'电气与配套', defaultUnit:'台', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'water-tank', label:'水箱', group:'电气与配套', defaultUnit:'个', defaultQtyPerTower:1, builtin:true, note:'' },
+    { key:'aux', label:'辅机', group:'电气与配套', defaultUnit:'套', defaultQtyPerTower:1, builtin:true, note:'' }
+  ];
+
+  const SEED_TOWERS = [];
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  function pad(n){ return String(n).padStart(2, '0'); }
+  function localISO(){
+    const d = new Date();
+    const off = -d.getTimezoneOffset();
+    const sign = off >= 0 ? '+' : '-';
+    return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${sign}${pad(Math.floor(Math.abs(off)/60))}:${pad(Math.abs(off)%60)}`;
+  }
+  function fmtTime(iso){
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '—';
+    return `${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+  function isWholeUnit(unit){ return WHOLE_UNITS.has(String(unit || '').trim()); }
+  function qtyProblem(unit, qty){
+    if (qty === null || qty === undefined || qty === '') return null;
+    const n = Number(qty);
+    if (!Number.isFinite(n)) return '数量要填数字';
+    if (n < 0) return '数量不能是负数';
+    if (isWholeUnit(unit) && !Number.isInteger(n)) return `单位「${String(unit).trim()}」只能填整数`;
+    return null;
+  }
+  function nextId(prefix){ return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); }
+
+  const VALID_STATE = (data) => !!(data && Array.isArray(data.towers) && Array.isArray(data.materialTemplates));
+  const EMBEDDED = VALID_STATE(window.TOWER_LIBRARY_DATA) ? window.TOWER_LIBRARY_DATA : null;
+  const CAD = Array.isArray(window.CAD_DRAWINGS) ? window.CAD_DRAWINGS : [];
+  const META_KEY = LS_KEY + '@meta';
+  const BACKUP_KEY = LS_KEY + '@backups';
+  const MAX_BACKUPS = 3;
+
+  let state = null;
+  let meta = defaultMeta();
+  let conflict = null; // 本机有未导出修改、内嵌数据又更新：等用户选
+  let draft = null;
+  let importCtx = null;
+  let keyword = '';
+  let cadKeyword = '';
+  let toastTimer = 0;
+
+  function defaultMeta(){
+    return { dirty: false, dirtyAt: '', syncedUpdatedAt: '', lastExportAt: '', dismissedEmbeddedUpdatedAt: '' };
+  }
+  function seedState(){
+    return {
+      schemaVersion: 1,
+      updatedAt: localISO(),
+      materialTemplates: BUILTIN.map((t) => ({ ...t })),
+      towers: JSON.parse(JSON.stringify(SEED_TOWERS))
+    };
+  }
+  function readLocalState(){
+    try {
+      const raw = localStorage.getItem(LS_KEY);
+      if (!raw) return null;
+      const data = JSON.parse(raw);
+      return VALID_STATE(data) ? data : null;
+    } catch (err) { return null; }
+  }
+  function readMeta(){
+    try {
+      const saved = JSON.parse(localStorage.getItem(META_KEY) || 'null');
+      return Object.assign(defaultMeta(), saved && typeof saved === 'object' ? saved : {});
+    } catch (err) { return defaultMeta(); }
+  }
+  function saveMeta(patch){
+    Object.assign(meta, patch || {});
+    try { localStorage.setItem(META_KEY, JSON.stringify(meta)); } catch (err) {}
+    renderSyncState();
+  }
+  function readBackups(){
+    try {
+      const list = JSON.parse(localStorage.getItem(BACKUP_KEY) || '[]');
+      return Array.isArray(list) ? list.filter((b) => b && VALID_STATE(b.data)) : [];
+    } catch (err) { return []; }
+  }
+  function addBackup(reason, data, note){
+    if (!VALID_STATE(data)) return;
+    const list = readBackups();
+    list.unshift({
+      savedAt: localISO(),
+      reason: reason || '自动备份',
+      note: note || '',
+      updatedAt: data.updatedAt || '',
+      towers: data.towers.length,
+      rows: data.towers.reduce((sum, t) => sum + (t.materials ? t.materials.length : 0), 0),
+      data: JSON.parse(JSON.stringify(data))
+    });
+    try { localStorage.setItem(BACKUP_KEY, JSON.stringify(list.slice(0, MAX_BACKUPS))); } catch (err) {}
+  }
+  function applyEmbedded(fresh, reason){
+    const prev = readLocalState();
+    if (prev) addBackup(reason || '更新前自动备份', prev);
+    const copy = JSON.parse(JSON.stringify(fresh));
+    try { localStorage.setItem(LS_KEY, JSON.stringify(copy)); } catch (err) {}
+    state = copy;
+    conflict = null;
+    saveMeta({ dirty: false, dirtyAt: '', syncedUpdatedAt: EMBEDDED ? (EMBEDDED.updatedAt || '') : '', dismissedEmbeddedUpdatedAt: '' });
+  }
+  function initState(){
+    const local = readLocalState();
+    const hadMeta = !!localStorage.getItem(META_KEY);
+    meta = readMeta();
+    if (!local) {
+      if (EMBEDDED) {
+        state = JSON.parse(JSON.stringify(EMBEDDED));
+        try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (err) {}
+        saveMeta({ dirty: false, dirtyAt: '', syncedUpdatedAt: EMBEDDED.updatedAt || '', dismissedEmbeddedUpdatedAt: '' });
+      } else {
+        state = seedState();
+      }
+      return;
+    }
+    state = local;
+    const dirty = hadMeta ? !!meta.dirty : true; // 旧版页面只写 state 没写 meta：保守当作有未导出修改
+    if (!hadMeta) saveMeta({ dirty: true, dirtyAt: local.updatedAt || '' });
+    if (!EMBEDDED) return;
+    const eTime = Date.parse(EMBEDDED.updatedAt) || 0;
+    const lTime = Date.parse(local.updatedAt) || 0;
+    if (eTime <= lTime) return; // 本机同版或更新，直接用本机
+    if (!dirty) { applyEmbedded(EMBEDDED, '自动更新前备份'); return; } // 没有未导出修改才自动更新，且先备份
+    if (meta.dismissedEmbeddedUpdatedAt && meta.dismissedEmbeddedUpdatedAt === EMBEDDED.updatedAt) return; // 用户选过保留本地
+    conflict = { local: local, embedded: EMBEDDED }; // 有未导出修改：绝不静默覆盖，弹窗让用户选
+  }
+  function persist(){
+    state.updatedAt = localISO();
+    localStorage.setItem(LS_KEY, JSON.stringify(state));
+    saveMeta({ dirty: true, dirtyAt: state.updatedAt });
+  }
+
+  /* ---------- 渲染：卡片 ---------- */
+  function cardHTML(t){
+    const badge = { draft:'草稿', active:'启用', archived:'归档' }[t.status] || '草稿';
+    return `
+      <article class="tower-card">
+        <span class="tape" aria-hidden="true"></span>
+        <div class="card-top">
+          <div>
+            <h2 class="model">${esc(t.modelCode)}</h2>
+            <p class="config">${esc(t.configurationName || '（未写配置名）')}</p>
+          </div>
+          <span class="badge badge-${esc(t.status || 'draft')}">${badge}</span>
+        </div>
+        <div class="card-rule"></div>
+        <dl class="card-meta cols-4">
+          <div><dt>组件</dt><dd>${new Set(t.materials.map((m) => m.categoryKey)).size}</dd></div>
+          <div><dt>明细行</dt><dd>${t.materials.length}</dd></div>
+          <div><dt>数量</dt><dd>${t.towerQty || 1}台</dd></div>
+          <div><dt>更新</dt><dd>${fmtTime(t.updatedAt)}</dd></div>
+        </dl>
+        <p class="card-note">${esc(t.note || '')}</p>
+        <div class="card-actions">
+          <button class="btn btn-sm" data-act="edit" data-id="${esc(t.id)}">编辑</button>
+          <button class="btn btn-sm" data-act="copy" data-id="${esc(t.id)}">复制</button>
+          <button class="btn btn-sm btn-ghost" data-act="del" data-id="${esc(t.id)}">删除</button>
+        </div>
+      </article>`;
+  }
+
+  function renderStats(){
+    const rows = state.towers.reduce((sum, t) => sum + t.materials.length, 0);
+    $('stat-towers').textContent = state.towers.length;
+    $('stat-cats').textContent = state.materialTemplates.length;
+    $('stat-rows').textContent = rows;
+  }
+
+  function render(){
+    renderStats();
+    const kw = keyword.trim().toLowerCase();
+    const list = !kw ? state.towers : state.towers.filter((t) =>
+      [t.modelCode, t.configurationName, t.note].some((v) => String(v || '').toLowerCase().includes(kw))
+    );
+    $('grid').innerHTML = list.map(cardHTML).join('');
+    $('empty').hidden = list.length > 0;
+  }
+
+  /* ---------- CAD 图纸 ---------- */
+  function fmtSize(bytes){
+    if (!Number.isFinite(bytes)) return '—';
+    if (bytes >= 1048576) return (bytes / 1048576).toFixed(2) + ' MB';
+    return Math.max(1, Math.round(bytes / 1024)) + ' KB';
+  }
+
+  function cadCardHTML(c, idx){
+    const badgeClass = c.kind === '开塔' ? 'badge-archived' : 'badge-active';
+    const href = 'cad/' + encodeURIComponent(c.file);
+    return `
+      <article class="tower-card cad-card">
+        <span class="tape" aria-hidden="true"></span>
+        <div class="card-top">
+          <div>
+            <h2 class="model">${esc(c.model)}</h2>
+            <p class="config">${esc(c.title || 'CAD钣金排版图')}</p>
+          </div>
+          <span class="badge ${badgeClass}">${esc(c.kind)}</span>
+        </div>
+        <div class="card-rule"></div>
+        <dl class="card-meta">
+          <div><dt>格式</dt><dd>DWG</dd></div>
+          <div><dt>大小</dt><dd>${fmtSize(c.size)}</dd></div>
+          <div><dt>更新</dt><dd>${fmtTime(c.mtime)}</dd></div>
+        </dl>
+        <p class="card-note">${esc(c.file)}</p>
+        <div class="card-actions">
+          <a class="btn btn-sm btn-primary" href="${href}" target="_blank" rel="noopener" data-act="open-cad" data-idx="${idx}">打开图纸</a>
+          <button class="btn btn-sm" data-act="copy-path" data-idx="${idx}">复制路径</button>
+        </div>
+      </article>`;
+  }
+
+  function renderCad(){
+    $('stat-cad-total').textContent = CAD.length;
+    $('stat-cad-kbl').textContent = CAD.filter((c) => c.kind !== '开塔').length;
+    $('stat-cad-kedk').textContent = CAD.filter((c) => c.kind === '开塔').length;
+    const kw = cadKeyword.trim().toLowerCase();
+    const list = CAD.map((c, i) => ({ c, i })).filter(({ c }) =>
+      !kw || [c.model, c.file, c.title, c.kind].some((v) => String(v || '').toLowerCase().includes(kw))
+    );
+    $('cad-grid').innerHTML = list.map(({ c, i }) => cadCardHTML(c, i)).join('');
+    $('cad-empty').hidden = list.length > 0;
+  }
+
+  function cadAbsPath(itemOrFile){
+    if (itemOrFile && typeof itemOrFile === 'object' && itemOrFile.absPath) return itemOrFile.absPath;
+    const file = typeof itemOrFile === 'string' ? itemOrFile : itemOrFile.file;
+    const url = new URL('cad/' + encodeURIComponent(file), location.href);
+    if (url.protocol === 'file:') {
+      let p = decodeURIComponent(url.pathname);
+      if (/^\/[A-Za-z]:\//.test(p)) p = p.slice(1).replace(/\//g, '\\');
+      return p;
+    }
+    return url.href;
+  }
+
+  function copyText(text){
+    const fallback = () => new Promise((resolve, reject) => {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+      ta.remove();
+      if (ok) resolve(); else reject(new Error('copy failed'));
+    });
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).catch(fallback);
+    }
+    return fallback();
+  }
+
+  /* ---------- 数据同步状态 / 冲突 / 备份 ---------- */
+  function renderSyncState(){
+    const el = $('sync-bar');
+    if (!el) return;
+    el.hidden = false;
+    const local = readLocalState();
+    const dirty = !!(local && meta.dirty);
+    $('dirty-flag').hidden = !dirty;
+    const embTime = EMBEDDED ? fmtTime(EMBEDDED.updatedAt) : '';
+    const localTime = Date.parse(local ? local.updatedAt : '') || 0;
+    const embTimeMs = EMBEDDED ? (Date.parse(EMBEDDED.updatedAt) || 0) : 0;
+    let text;
+    if (dirty) {
+      text = `本机有未导出的修改（${meta.dirtyAt ? fmtTime(meta.dirtyAt) : '时间未知'}），未导出前不会被自动覆盖；改完点「导出 JSON」交回 AI 写回 data/towers.json。`;
+    } else if (EMBEDDED && local && localTime > embTimeMs) {
+      text = `本机修改已导出 JSON（${meta.lastExportAt ? fmtTime(meta.lastExportAt) : '刚刚'}），等 AI 写回 data/towers.json 并同步后生效。`;
+    } else if (EMBEDDED) {
+      text = `已载入 data/towers.json 最新数据（更新 ${embTime}）。`;
+    } else {
+      text = '没读到内嵌数据 templates/data/towers-data.js，当前只显示浏览器本地内容。';
+    }
+    $('sync-text').textContent = text;
+    const bs = readBackups();
+    $('btn-backups').textContent = bs.length ? `本机备份（${bs.length}）` : '本机备份';
+    const action = $('btn-sync-action');
+    const embNewer = !!(EMBEDDED && (Date.parse(EMBEDDED.updatedAt) || 0) > (Date.parse(state.updatedAt) || 0));
+    if (conflict || (dirty && embNewer)) {
+      action.hidden = false;
+      action.textContent = '发现更新，点此处理';
+    } else {
+      action.hidden = true;
+    }
+  }
+
+  function openConflict(){
+    const c = conflict || (EMBEDDED && meta.dirty ? { local: state, embedded: EMBEDDED } : null);
+    if (!c) return;
+    conflict = c;
+    $('conflict-text').innerHTML = `data/towers.json 有更新版本（${esc(fmtTime(c.embedded.updatedAt))}，${c.embedded.towers.length} 个塔型）；你在本机也有未导出的修改（${esc(fmtTime(c.local.updatedAt))}，${c.local.towers.length} 个塔型）。<br><b>请选择怎么处理：</b>`;
+    $('conflict').hidden = false;
+  }
+
+  function downloadJson(data, filename){
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename || 'towers.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function openBackups(){
+    renderBackups();
+    $('backup-modal').hidden = false;
+  }
+  function renderBackups(){
+    const list = readBackups();
+    $('backup-list').innerHTML = list.length ? list.map((b, i) => `
+      <li class="backup-row">
+        <div>
+          <b>${esc(fmtTime(b.savedAt))}</b> · ${esc(b.reason || '自动备份')}<br>
+          <span class="meta">数据更新 ${esc(fmtTime(b.updatedAt))} · ${Number(b.towers) || 0} 个塔型 / ${Number(b.rows) || 0} 行</span>
+        </div>
+        <div class="backup-actions">
+          <button class="btn btn-sm" data-backup-act="download" data-idx="${i}">下载 JSON</button>
+          <button class="btn btn-sm btn-primary" data-backup-act="restore" data-idx="${i}">恢复这份</button>
+        </div>
+      </li>`).join('') : '<li class="mat-empty" style="list-style:none">还没有备份。用最新数据覆盖本机修改前会自动备份到这里。</li>';
+  }
+
+  function showPathFallback(absPath){
+    $('path-input').value = absPath;
+    $('path-modal').hidden = false;
+    window.setTimeout(() => { const el = $('path-input'); el.focus(); el.select(); }, 30);
+  }
+
+  /* ---------- Electron 宿主桥接：只发请求给父页面，由父页面校验来源后走主进程白名单 IPC ---------- */
+  let hostReqSeq = 0;
+  const pendingHostReqs = new Map();
+  function requestHost(type, payload){
+    return new Promise((resolve) => {
+      if (location.protocol !== 'lctera-skill:') { resolve({ ok: false, error: 'not-electron' }); return; }
+      const requestId = 'req-' + (++hostReqSeq) + '-' + Date.now();
+      pendingHostReqs.set(requestId, resolve);
+      try {
+        window.parent.postMessage(Object.assign({ source: 'lctera-skill-page', type: type, requestId: requestId }, payload || {}), '*');
+      } catch (err) {
+        pendingHostReqs.delete(requestId);
+        resolve({ ok: false, error: '客户端不支持该操作' });
+        return;
+      }
+      window.setTimeout(() => {
+        if (pendingHostReqs.has(requestId)) { pendingHostReqs.delete(requestId); resolve({ ok: false, error: '客户端没有响应' }); }
+      }, 4000);
+    });
+  }
+  window.addEventListener('message', (e) => {
+    const d = e.data;
+    if (!d || d.source !== 'lctera-skill-host' || typeof d.requestId !== 'string') return;
+    if (d.type !== 'open-cad-result' && d.type !== 'copy-cad-result') return;
+    const cb = pendingHostReqs.get(d.requestId);
+    if (cb) { pendingHostReqs.delete(d.requestId); cb(d); }
+  });
+  function requestElectronOpenCad(idx){
+    const item = CAD[idx];
+    if (!item) return;
+    requestHost('open-cad', { file: item.file }).then((res) => {
+      if (res.ok) toast('已交给系统默认 CAD 程序打开：' + item.file);
+      else toast('打开失败：' + (res.error || '未知原因') + '；可用「复制路径」到 CAD 打开');
+    });
+  }
+  function requestElectronCopyPath(item){
+    requestHost('copy-cad-path', { file: item.file }).then((res) => {
+      if (res.ok) toast('已复制路径：' + (res.path || cadAbsPath(item)));
+      else showPathFallback(cadAbsPath(item));
+    });
+  }
+
+  /* ---------- 页签切换 ---------- */
+  function switchTab(name){
+    const isCad = name === 'cad';
+    $('tab-purchase').classList.toggle('active', !isCad);
+    $('tab-cad').classList.toggle('active', isCad);
+    $('tab-purchase').setAttribute('aria-selected', String(!isCad));
+    $('tab-cad').setAttribute('aria-selected', String(isCad));
+    $('pane-purchase').hidden = isCad;
+    $('pane-cad').hidden = !isCad;
+    $('stats-purchase').hidden = isCad;
+    $('stats-cad').hidden = !isCad;
+    document.title = (isCad ? 'CAD 图纸' : '塔型采购清单') + ' · 冷却塔资料库';
+    try { history.replaceState(null, '', isCad ? '#cad' : '#purchase'); } catch (err) {}
+  }
+
+  /* ---------- 编辑面板 ---------- */
+  function groupedTemplates(){
+    const map = new Map();
+    for (const t of state.materialTemplates) {
+      if (!map.has(t.group)) map.set(t.group, []);
+      map.get(t.group).push(t);
+    }
+    return [...map.entries()].map(([group, items]) => ({ group, items }));
+  }
+
+  function categorySelect(currentKey){
+    let html = '<select class="cell cell-cat" data-f="categoryKey">';
+    for (const g of groupedTemplates()) {
+      html += `<optgroup label="${esc(g.group)}">`;
+      for (const t of g.items) {
+        html += `<option value="${esc(t.key)}"${t.key === currentKey ? ' selected' : ''}>${esc(t.label)}</option>`;
+      }
+      html += '</optgroup>';
+    }
+    html += '</select>';
+    return html;
+  }
+
+  function renderMatRows(){
+    const body = $('mat-body');
+    if (!draft.materials.length) {
+      body.innerHTML = '<tr><td colspan="8" class="mat-empty">还没有采购明细，点「按模板补齐」或「添加材料行」</td></tr>';
+      updateHint();
+      return;
+    }
+    body.innerHTML = draft.materials.map((m, idx) => `
+      <tr data-idx="${idx}">
+        <td class="td-drag"><span class="drag-handle" draggable="true" title="拖动调整顺序">⋮⋮</span></td>
+        <td>${categorySelect(m.categoryKey)}</td>
+        <td><input class="cell" data-f="name" value="${esc(m.name)}" placeholder="选填" /></td>
+        <td><textarea class="cell cell-wrap" data-f="spec" rows="1" placeholder="规格 / 管径">${esc(m.spec)}</textarea></td>
+        <td><input class="cell cell-unit" data-f="unit" value="${esc(m.unit)}" placeholder="件" /></td>
+        <td><input class="cell cell-qty" data-f="qtyPerTower" type="number" min="0" step="any" value="${m.qtyPerTower ?? ''}" /></td>
+        <td><textarea class="cell cell-wrap" data-f="note" rows="1" placeholder="选填">${esc(m.note)}</textarea></td>
+        <td><button class="row-del" data-act="del-row" data-idx="${idx}" aria-label="删除这一行">✕</button></td>
+      </tr>`).join('');
+    draft.materials.forEach((m, idx) => {
+      const tr = body.querySelector(`tr[data-idx="${idx}"]`);
+      const qtyEl = tr && tr.querySelector('[data-f="qtyPerTower"]');
+      const problem = qtyProblem(m.unit, m.qtyPerTower);
+      if (qtyEl && problem) { qtyEl.classList.add('err'); qtyEl.title = problem; }
+    });
+    autoGrowCells();
+    updateHint();
+  }
+
+  function autoGrowCells(){
+    document.querySelectorAll('#mat-body textarea.cell-wrap').forEach((el) => {
+      el.style.height = 'auto';
+      el.style.height = (el.scrollHeight + 2) + 'px';
+    });
+  }
+
+  function sortByCategoryName(){
+    const order = new Map(state.materialTemplates.map((t, i) => [t.key, i]));
+    draft.materials.sort((a, b) => {
+      const ka = order.has(a.categoryKey) ? order.get(a.categoryKey) : 9999;
+      const kb = order.has(b.categoryKey) ? order.get(b.categoryKey) : 9999;
+      if (ka !== kb) return ka - kb;
+      const na = String(a.name || '').trim();
+      const nb = String(b.name || '').trim();
+      if (na === nb) return 0;
+      if (!na) return 1;
+      if (!nb) return -1;
+      return na.localeCompare(nb, 'zh-Hans-CN');
+    });
+    renderMatRows();
+    toast('已按分类整理：同类相邻、同名靠在一起');
+  }
+
+  function updateHint(){
+    const qty = Math.max(1, Math.floor(Number($('f-qty').value) || 1));
+    const rows = draft ? draft.materials.length : 0;
+    $('editor-hint').textContent = `共 ${rows} 行采购明细；数量 ${qty} 台（按采购清单原表录入）。行首 ⋮⋮ 可拖动调序，「自动排序」一键按组件聚拢。`;
+  }
+
+  function openEditor(id, prefill){
+    const src = id ? state.towers.find((t) => t.id === id) : null;
+    draft = src ? JSON.parse(JSON.stringify(src)) : {
+      id: nextId('tw_'),
+      modelCode: (prefill && prefill.modelCode) || '',
+      configurationName: (prefill && prefill.configurationName) || '',
+      towerQty: 1,
+      status: 'draft',
+      note: '',
+      materials: (prefill && prefill.materials) || [],
+      createdAt: localISO(),
+      updatedAt: localISO()
+    };
+    $('sheet-title').textContent = src ? `编辑 ${src.modelCode}` : '新建塔型';
+    $('f-model').value = draft.modelCode;
+    $('f-config').value = draft.configurationName;
+    $('f-qty').value = draft.towerQty || 1;
+    $('f-status').value = draft.status || 'draft';
+    $('f-note').value = draft.note || '';
+    renderMatRows();
+    $('editor').hidden = false;
+    autoGrowCells();
+    $('f-model').focus();
+  }
+
+  function closeEditor(){
+    $('editor').hidden = true;
+    draft = null;
+  }
+
+  function addRow(tpl){
+    const t = tpl || state.materialTemplates[0];
+    draft.materials.push({
+      id: nextId('m_'),
+      categoryKey: t.key,
+      category: t.label,
+      name: '',
+      spec: '',
+      unit: t.defaultUnit,
+      qtyPerTower: t.defaultQtyPerTower ?? 1,
+      note: ''
+    });
+  }
+
+  function fillByTemplates(){
+    const have = new Set(draft.materials.map((m) => m.categoryKey));
+    let added = 0;
+    for (const t of state.materialTemplates) {
+      if (have.has(t.key)) continue;
+      addRow(t);
+      added += 1;
+    }
+    renderMatRows();
+    toast(added ? `补了 ${added} 类材料` : '模板里的分类都已经有了');
+  }
+
+  function saveDraft(){
+    const modelCode = $('f-model').value.trim();
+    if (!modelCode) { toast('型号不能空'); $('f-model').focus(); return; }
+    const dup = state.towers.find((t) => t.id !== draft.id && t.modelCode.trim().toLowerCase() === modelCode.toLowerCase());
+    if (dup) { toast(`型号 ${dup.modelCode} 已存在，换个型号或直接改那一个`); return; }
+
+    for (const m of draft.materials) {
+      const tpl = state.materialTemplates.find((t) => t.key === m.categoryKey);
+      if (!tpl) { toast(`有一行分类不存在：${m.categoryKey}`); return; }
+      const problem = qtyProblem(m.unit, m.qtyPerTower);
+      if (problem) { toast(`「${tpl.label}」行：${problem}`); return; }
+      m.category = tpl.label;
+      if (m.qtyPerTower === '') m.qtyPerTower = null;
+    }
+
+    draft.modelCode = modelCode;
+    draft.configurationName = $('f-config').value.trim();
+    draft.towerQty = Math.max(1, Math.floor(Number($('f-qty').value) || 1));
+    draft.status = $('f-status').value;
+    draft.note = $('f-note').value.trim();
+    draft.updatedAt = localISO();
+
+    const i = state.towers.findIndex((t) => t.id === draft.id);
+    if (i >= 0) state.towers[i] = draft;
+    else state.towers.unshift(draft);
+
+    persist();
+    render();
+    closeEditor();
+    toast('已保存');
+  }
+
+  /* ---------- 分类管理 ---------- */
+  function renderCats(){
+    $('cat-list').innerHTML = state.materialTemplates.map((t) => `
+      <li class="cat-row">
+        <span class="cat-name">${esc(t.label)}</span>
+        <span class="cat-group">${esc(t.group)}</span>
+        <span class="cat-unit">${esc(t.defaultUnit)}</span>
+        <span class="cat-tag${t.builtin ? '' : ' custom'}">${t.builtin ? '内置' : '自定义'}</span>
+        ${t.builtin ? '<span></span>' : `<button class="row-del" data-act="del-cat" data-key="${esc(t.key)}" aria-label="删除分类">✕</button>`}
+      </li>`).join('');
+  }
+
+  function openCats(){
+    renderCats();
+    $('cats').hidden = false;
+  }
+
+  function addCategory(){
+    const label = $('c-label').value.trim();
+    if (!label) { toast('分类名不能空'); $('c-label').focus(); return; }
+    if (state.materialTemplates.some((t) => t.label === label)) { toast('已经有同名分类'); return; }
+    const unit = $('c-unit').value.trim() || '件';
+    const qty = Number($('c-qty').value);
+    state.materialTemplates.push({
+      key: 'custom-' + Date.now().toString(36),
+      label,
+      group: $('c-group').value.trim() || '自定义',
+      defaultUnit: unit,
+      defaultQtyPerTower: Number.isFinite(qty) && qty >= 0 ? qty : 1,
+      builtin: false,
+      note: ''
+    });
+    $('c-label').value = '';
+    $('c-group').value = '';
+    $('c-unit').value = '';
+    $('c-qty').value = '1';
+    persist();
+    renderCats();
+    render();
+    toast(`已新增分类：${label}`);
+  }
+
+  function removeCategory(key){
+    const using = state.towers.filter((t) => t.materials.some((m) => m.categoryKey === key));
+    if (using.length) {
+      toast(`还有 ${using.length} 个塔型在用：${using.map((t) => t.modelCode).slice(0, 3).join('、')}`);
+      return;
+    }
+    const tpl = state.materialTemplates.find((t) => t.key === key);
+    if (!tpl || tpl.builtin) return;
+    state.materialTemplates = state.materialTemplates.filter((t) => t.key !== key);
+    persist();
+    renderCats();
+    render();
+    toast(`已删除分类：${tpl.label}`);
+  }
+
+  /* ---------- 塔型操作 ---------- */
+  function removeTower(id){
+    const t = state.towers.find((x) => x.id === id);
+    if (!t) return;
+    if (!window.confirm(`确认删除 ${t.modelCode} 及其 ${t.materials.length} 行材料？`)) return;
+    state.towers = state.towers.filter((x) => x.id !== id);
+    persist();
+    render();
+    toast('已删除');
+  }
+
+  function copyTower(id){
+    const src = state.towers.find((t) => t.id === id);
+    if (!src) return;
+    const base = `${src.modelCode}-副本`;
+    let code = base;
+    let n = 2;
+    while (state.towers.some((t) => t.modelCode.trim().toLowerCase() === code.toLowerCase())) {
+      code = `${base}${n}`;
+      n += 1;
+    }
+    const copy = JSON.parse(JSON.stringify(src));
+    copy.id = nextId('tw_');
+    copy.modelCode = code;
+    copy.createdAt = localISO();
+    copy.updatedAt = localISO();
+    copy.materials = copy.materials.map((m) => ({ ...m, id: nextId('m_') }));
+    state.towers.unshift(copy);
+    persist();
+    render();
+    toast(`已复制为 ${code}`);
+  }
+
+  /* ---------- 导入导出 ---------- */
+  function exportJSON(){
+    downloadJson(state, 'towers.json');
+    saveMeta({ dirty: false, dirtyAt: '', lastExportAt: localISO(), dismissedEmbeddedUpdatedAt: '' });
+    toast('已导出 towers.json（已标记本机修改为已导出）');
+  }
+
+  /* ---------- Excel 导入 ---------- */
+  function openImport(){
+    importCtx = null;
+    $('xlsx-result').hidden = true;
+    $('xlsx-result').innerHTML = '';
+    $('btn-xlsx-confirm').hidden = true;
+    $('xlsx-file').value = '';
+    $('xlsx-drop').classList.remove('dragover');
+    $('xlsx-import').hidden = false;
+  }
+
+  function closeImport(){
+    $('xlsx-import').hidden = true;
+    importCtx = null;
+    $('xlsx-result').hidden = true;
+    $('xlsx-result').innerHTML = '';
+    $('btn-xlsx-confirm').hidden = true;
+    $('xlsx-drop').classList.remove('dragover');
+    $('xlsx-file').value = '';
+  }
+
+  function clearImportResult(){
+    $('xlsx-result').hidden = true;
+    $('xlsx-result').innerHTML = '';
+    $('btn-xlsx-confirm').hidden = true;
+  }
+
+  function readExcelFile(file){
+    if (!file) return;
+    if (!/\.(xlsx|xls)$/i.test(file.name)) { toast('只支持 .xlsx / .xls 文件'); return; }
+    const reader = new FileReader();
+    reader.onload = () => loadExcelBuffer(reader.result, file.name);
+    reader.onerror = () => toast('文件读取失败');
+    reader.readAsArrayBuffer(file);
+  }
+
+  function loadExcelBuffer(buffer, fileName){
+    try {
+      if (!window.XLSX || !window.CoolingTowerExcel) throw new Error('解析脚本没加载到（templates/vendor/xlsx.full.min.js 或 templates/excel-import.js 缺失）');
+      const workbook = window.XLSX.read(buffer, { type: 'array' });
+      if (!workbook.SheetNames || !workbook.SheetNames.length) throw new Error('没有工作表');
+      importCtx = { buffer: buffer, fileName: fileName, workbook: workbook, sheetName: '', parsed: null };
+      const first = workbook.SheetNames.find((n) => String(n).trim() === '单台用料') || workbook.SheetNames[0];
+      parseImportSheet(first);
+    } catch (err) {
+      importCtx = null;
+      clearImportResult();
+      toast('这个 Excel 读不了：' + (err && err.message ? err.message : err));
+    }
+  }
+
+  function parseImportSheet(sheetName){
+    try {
+      const sheet = importCtx.workbook.Sheets[sheetName];
+      const aoa = window.XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: '' });
+      window.CoolingTowerExcel.fillMerges(aoa, sheet['!merges'] || []);
+      const parsed = window.CoolingTowerExcel.parseSheetRows(aoa, {
+        categoryLabels: state.materialTemplates.map((t) => t.label),
+        fileName: importCtx.fileName
+      });
+      importCtx.sheetName = sheetName;
+      importCtx.parsed = parsed;
+      renderImportResult();
+    } catch (err) {
+      if (importCtx) importCtx.parsed = null;
+      clearImportResult();
+      toast(err && err.message ? err.message : String(err));
+    }
+  }
+
+  function renderImportResult(){
+    if (!importCtx || !importCtx.parsed) return;
+    const parsed = importCtx.parsed;
+    const okRows = parsed.rows.filter((r) => r.ok);
+    const unknownOnly = parsed.rows.filter((r) => !r.knownCategory && r.problems.length === 1);
+    const badRows = parsed.rows.filter((r) => !r.ok && !(!r.knownCategory && r.problems.length === 1));
+    const unknownLabels = [...new Set(unknownOnly.map((r) => r.categoryLabel))];
+    const dup = state.towers.find((t) => t.modelCode.trim().toLowerCase() === parsed.modelCode.trim().toLowerCase());
+
+    let html = '';
+    if (importCtx.workbook.SheetNames.length > 1) {
+      html += `<label class="field" style="max-width:320px"><span>工作表</span><select id="xlsx-sheet">` +
+        importCtx.workbook.SheetNames.map((n) => `<option value="${esc(n)}"${n === importCtx.sheetName ? ' selected' : ''}>${esc(n)}</option>`).join('') +
+        `</select></label>`;
+    }
+    html += `<div class="xlsx-fields">
+      <label class="field"><span>塔型型号 *</span><input id="x-model" value="${esc(parsed.modelCode)}" autocomplete="off" /></label>
+      <label class="field"><span>配置名</span><input id="x-config" value="${esc(parsed.configurationName)}" autocomplete="off" /></label>
+    </div>`;
+
+    if (dup) {
+      html += `<p class="xlsx-summary xlsx-problem">资料库里已经有型号「${esc(dup.modelCode)}」，直接保存会被拦住；在这里改型号，或先删掉旧的那个。</p>`;
+    }
+    parsed.warnings.forEach((w) => { html += `<p class="xlsx-summary xlsx-problem">${esc(w)}</p>`; });
+
+    html += `<p class="xlsx-summary">文件「${esc(importCtx.fileName)}」工作表「${esc(importCtx.sheetName)}」：识别到 <b>${okRows.length}</b> 行材料` +
+      (unknownOnly.length ? `，另有 <b>${unknownOnly.length}</b> 行分类不认识待处理` : '') +
+      (parsed.skipped.length ? `，跳过 <b>${parsed.skipped.length}</b> 行` : '') +
+      (badRows.length ? `，<b class="xlsx-problem">${badRows.length}</b> 行有问题不导入` : '') + `。</p>`;
+
+    if (parsed.skipped.length) {
+      html += `<details class="xlsx-details"><summary>看跳过的 ${parsed.skipped.length} 行</summary><ul class="xlsx-list">` +
+        parsed.skipped.map((s) => `<li>第 ${s.excelRow} 行（${esc(s.reason)}）：${esc(s.preview || '（空）')}</li>`).join('') + `</ul></details>`;
+    }
+    if (badRows.length) {
+      html += `<div class="xlsx-details"><span class="xlsx-problem">以下 ${badRows.length} 行有问题，不会导入（回 Excel 改好再拖）：</span><ul class="xlsx-list xlsx-problem">` +
+        badRows.map((r) => `<li>第 ${r.excelRow} 行「${esc(r.categoryLabel)}」：${esc(r.problems.join('；'))}</li>`).join('') + `</ul></div>`;
+    }
+    const warnRows = parsed.rows.filter((r) => r.warnings && r.warnings.length);
+    if (warnRows.length) {
+      html += `<div class="xlsx-details"><span>提示（不拦截导入）${warnRows.length} 行：</span><ul class="xlsx-list">` +
+        warnRows.map((r) => `<li>第 ${r.excelRow} 行「${esc(r.categoryLabel)}」：${esc(r.warnings.join('；'))}</li>`).join('') + `</ul></div>`;
+    }
+    if (unknownLabels.length) {
+      html += `<p class="xlsx-summary"><b>分类不认识的行</b>：模板里没有这些分类名，选一下怎么处理：</p>`;
+      unknownLabels.forEach((label) => {
+        const count = unknownOnly.filter((r) => r.categoryLabel === label).length;
+        const opts = [`<option value="skip">跳过这 ${count} 行</option>`, `<option value="new">新建自定义分类「${esc(label)}」</option>`]
+          .concat(state.materialTemplates.map((t) => `<option value="map:${esc(t.key)}">归到「${esc(t.label)}」</option>`)).join('');
+        html += `<div class="xlsx-map"><span>「${esc(label)}」× ${count} 行 →</span><select data-unknown="${esc(label)}">${opts}</select></div>`;
+      });
+    }
+
+    $('xlsx-result').innerHTML = html;
+    $('xlsx-result').hidden = false;
+    $('btn-xlsx-confirm').hidden = false;
+  }
+
+  function rowToMaterial(r, tpl){
+    return {
+      id: nextId('m_'),
+      categoryKey: tpl.key,
+      category: tpl.label,
+      name: r.name || '',
+      spec: r.spec || '',
+      unit: r.unit || tpl.defaultUnit,
+      qtyPerTower: r.qtyPerTower,
+      note: r.note || ''
+    };
+  }
+
+  function confirmXlsxImport(){
+    if (!importCtx || !importCtx.parsed) return;
+    const parsed = importCtx.parsed;
+    const modelCode = $('x-model').value.trim();
+    if (!modelCode) { toast('型号不能空'); $('x-model').focus(); return; }
+    const configurationName = $('x-config').value.trim();
+
+    const choices = {};
+    document.querySelectorAll('#xlsx-result select[data-unknown]').forEach((sel) => { choices[sel.dataset.unknown] = sel.value; });
+
+    const materials = [];
+    parsed.rows.filter((r) => r.ok).forEach((r) => {
+      const tpl = state.materialTemplates.find((t) => t.label === r.categoryLabel);
+      if (tpl) materials.push(rowToMaterial(r, tpl));
+    });
+
+    Object.keys(choices).forEach((label) => {
+      const choice = choices[label];
+      if (choice === 'skip') return;
+      const rows = parsed.rows.filter((r) => !r.knownCategory && r.problems.length === 1 && r.categoryLabel === label);
+      let tpl = null;
+      if (choice === 'new') {
+        tpl = state.materialTemplates.find((t) => t.label === label);
+        if (!tpl) {
+          const firstUnit = (rows.find((r) => r.unit) || {}).unit || '件';
+          tpl = {
+            key: 'custom-' + Date.now().toString(36) + Math.floor(Math.random() * 90 + 10),
+            label: label,
+            group: '自定义',
+            defaultUnit: firstUnit,
+            defaultQtyPerTower: 1,
+            builtin: false,
+            note: ''
+          };
+          state.materialTemplates.push(tpl);
+        }
+      } else if (choice.indexOf('map:') === 0) {
+        tpl = state.materialTemplates.find((t) => t.key === choice.slice(4));
+      }
+      if (!tpl) return;
+      rows.forEach((r) => materials.push(rowToMaterial(r, tpl)));
+    });
+
+    if (!materials.length) { toast('没有可导入的材料行'); return; }
+    persist();
+    render();
+    closeImport();
+    switchTab('purchase');
+    openEditor(null, { modelCode: modelCode, configurationName: configurationName, materials: materials });
+    toast(`读入 ${materials.length} 行，核对后点「保存塔型」`);
+  }
+
+  /* ---------- 提示 ---------- */
+  function toast(msg){
+    const el = $('toast');
+    el.textContent = msg;
+    el.hidden = false;
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => { el.hidden = true; }, 2400);
+  }
+
+  /* ---------- 事件 ---------- */
+  $('grid').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    const id = btn.dataset.id;
+    if (btn.dataset.act === 'edit') openEditor(id);
+    else if (btn.dataset.act === 'copy') copyTower(id);
+    else if (btn.dataset.act === 'del') removeTower(id);
+  });
+
+  $('tab-purchase').addEventListener('click', () => switchTab('purchase'));
+  $('tab-cad').addEventListener('click', () => switchTab('cad'));
+  $('btn-new').addEventListener('click', () => openEditor(null));
+  $('btn-import-xlsx').addEventListener('click', openImport);
+  $('btn-export').addEventListener('click', exportJSON);
+  $('cad-q').addEventListener('input', (e) => { cadKeyword = e.target.value; renderCad(); });
+  $('cad-grid').addEventListener('click', (e) => {
+    const openLink = e.target.closest('[data-act="open-cad"]');
+    if (openLink) {
+      if (location.protocol === 'lctera-skill:') {
+        e.preventDefault();
+        requestElectronOpenCad(Number(openLink.dataset.idx));
+      }
+      return;
+    }
+    const btn = e.target.closest('button[data-act="copy-path"]');
+    if (!btn) return;
+    const item = CAD[Number(btn.dataset.idx)];
+    if (!item) return;
+    if (location.protocol === 'lctera-skill:') {
+      // Electron 里由主进程 clipboard 写剪贴板，不依赖 iframe 是否聚焦
+      requestElectronCopyPath(item);
+      return;
+    }
+    const abs = cadAbsPath(item);
+    copyText(abs).then(() => toast('已复制路径：' + abs)).catch(() => showPathFallback(abs));
+  });
+
+  $('dirty-flag').addEventListener('click', () => {
+    const embNewer = !!(EMBEDDED && (Date.parse(EMBEDDED.updatedAt) || 0) > (Date.parse(state.updatedAt) || 0));
+    if (conflict || (meta.dirty && embNewer)) openConflict();
+    else toast('本机有未导出的修改：点「导出 JSON」交回 AI 写回 data/towers.json');
+  });
+  $('btn-sync-action').addEventListener('click', openConflict);
+  $('btn-conflict-keep').addEventListener('click', () => {
+    saveMeta({ dirty: true, dismissedEmbeddedUpdatedAt: EMBEDDED ? (EMBEDDED.updatedAt || '') : '' });
+    conflict = null;
+    $('conflict').hidden = true;
+    toast('已保留本机修改，原有内容没有改动；导出 JSON 交回 AI 写回后才会进入正式数据');
+  });
+  $('btn-conflict-use').addEventListener('click', () => {
+    if (!EMBEDDED) { $('conflict').hidden = true; return; }
+    applyEmbedded(EMBEDDED, '选择用最新数据覆盖前的备份');
+    $('conflict').hidden = true;
+    render();
+    toast('已用最新数据覆盖；本机旧修改已存入「本机备份」');
+  });
+  $('btn-conflict-export').addEventListener('click', () => {
+    downloadJson(state, 'towers-本机未导出修改.json');
+    toast('已导出本机修改 JSON');
+  });
+
+  $('btn-backups').addEventListener('click', openBackups);
+  $('btn-close-backups').addEventListener('click', () => { $('backup-modal').hidden = true; });
+  $('btn-backups-done').addEventListener('click', () => { $('backup-modal').hidden = true; });
+  $('backup-list').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-backup-act]');
+    if (!btn) return;
+    const b = readBackups()[Number(btn.dataset.idx)];
+    if (!b) return;
+    if (btn.dataset.backupAct === 'download') {
+      downloadJson(b.data, 'towers-备份-' + String(b.savedAt || '').replace(/[^0-9]/g, '').slice(0, 14) + '.json');
+      return;
+    }
+    if (!window.confirm(`恢复 ${fmtTime(b.savedAt)} 的备份并覆盖当前本机数据？（当前数据会先自动存一份备份）`)) return;
+    addBackup('恢复备份前自动备份', state);
+    const restored = JSON.parse(JSON.stringify(b.data));
+    restored.updatedAt = localISO();
+    state = restored;
+    try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (err) {}
+    conflict = null;
+    saveMeta({ dirty: true, dirtyAt: state.updatedAt, dismissedEmbeddedUpdatedAt: EMBEDDED ? (EMBEDDED.updatedAt || '') : '' });
+    $('backup-modal').hidden = true;
+    render();
+    toast('已恢复备份，当前是未导出修改');
+  });
+
+  $('btn-close-path').addEventListener('click', () => { $('path-modal').hidden = true; });
+  $('btn-path-ok').addEventListener('click', () => { $('path-modal').hidden = true; });
+
+  $('btn-close-xlsx').addEventListener('click', closeImport);
+  $('btn-xlsx-cancel').addEventListener('click', closeImport);
+  $('btn-xlsx-confirm').addEventListener('click', confirmXlsxImport);
+  $('xlsx-drop').addEventListener('click', () => $('xlsx-file').click());
+  $('xlsx-file').addEventListener('click', (e) => e.stopPropagation());
+  $('xlsx-drop').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('xlsx-file').click(); }
+  });
+  $('xlsx-drop').addEventListener('dragover', (e) => {
+    e.preventDefault();
+    $('xlsx-drop').classList.add('dragover');
+  });
+  $('xlsx-drop').addEventListener('dragleave', () => $('xlsx-drop').classList.remove('dragover'));
+  $('xlsx-drop').addEventListener('drop', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    $('xlsx-drop').classList.remove('dragover');
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (file) readExcelFile(file);
+  });
+  $('xlsx-file').addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (file) readExcelFile(file);
+    e.target.value = '';
+  });
+  $('xlsx-result').addEventListener('change', (e) => {
+    if (e.target && e.target.id === 'xlsx-sheet' && importCtx && importCtx.workbook) parseImportSheet(e.target.value);
+  });
+
+  function dragHasFiles(e){
+    const dt = e.dataTransfer;
+    return !!(dt && dt.types && Array.prototype.indexOf.call(dt.types, 'Files') >= 0);
+  }
+  document.addEventListener('dragover', (e) => {
+    if (dragHasFiles(e)) e.preventDefault();
+  });
+  document.addEventListener('drop', (e) => {
+    if (!dragHasFiles(e)) return;
+    e.preventDefault();
+    if (!$('editor').hidden || !$('cats').hidden) { toast('先关掉当前面板，再把 Excel 拖进来'); return; }
+    const file = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (!file) return;
+    if ($('xlsx-import').hidden) openImport();
+    readExcelFile(file);
+  });
+  $('q').addEventListener('input', (e) => { keyword = e.target.value; render(); });
+
+  $('btn-close-editor').addEventListener('click', closeEditor);
+  $('btn-cancel').addEventListener('click', closeEditor);
+  $('btn-save').addEventListener('click', saveDraft);
+  $('f-qty').addEventListener('input', updateHint);
+  $('btn-fill').addEventListener('click', fillByTemplates);
+  $('btn-sort').addEventListener('click', () => {
+    if (draft) sortByCategoryName();
+  });
+  $('btn-add-row').addEventListener('click', () => {
+    addRow();
+    renderMatRows();
+    const body = $('mat-body');
+    const last = body.querySelector(`tr[data-idx="${draft.materials.length - 1}"] input[data-f="name"]`);
+    if (last) last.focus();
+  });
+
+  $('mat-body').addEventListener('input', (e) => {
+    const el = e.target.closest('[data-f]');
+    if (!el) return;
+    const tr = el.closest('tr');
+    const idx = Number(tr.dataset.idx);
+    const m = draft && draft.materials[idx];
+    if (!m) return;
+    const f = el.dataset.f;
+
+    if (f === 'categoryKey') {
+      const tpl = state.materialTemplates.find((t) => t.key === el.value);
+      m.categoryKey = el.value;
+      if (tpl) {
+        m.category = tpl.label;
+        m.unit = tpl.defaultUnit;
+        const unitEl = tr.querySelector('[data-f="unit"]');
+        if (unitEl) unitEl.value = tpl.defaultUnit;
+      }
+    } else if (f === 'qtyPerTower') {
+      m.qtyPerTower = el.value === '' ? null : Number(el.value);
+    } else {
+      m[f] = el.value;
+      if (el.tagName === 'TEXTAREA') {
+        el.style.height = 'auto';
+        el.style.height = (el.scrollHeight + 2) + 'px';
+      }
+    }
+
+    if (f === 'qtyPerTower' || f === 'unit' || f === 'categoryKey') {
+      const qtyEl = tr.querySelector('[data-f="qtyPerTower"]');
+      const problem = qtyProblem(m.unit, m.qtyPerTower);
+      if (qtyEl) {
+        qtyEl.classList.toggle('err', Boolean(problem));
+        qtyEl.title = problem || '';
+      }
+    }
+  });
+
+  $('mat-body').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-act="del-row"]');
+    if (!btn || !draft) return;
+    draft.materials.splice(Number(btn.dataset.idx), 1);
+    renderMatRows();
+  });
+
+  let dragIdx = -1;
+
+  $('mat-body').addEventListener('dragstart', (e) => {
+    const handle = e.target.closest('.drag-handle');
+    if (!handle || !draft) return;
+    dragIdx = Number(handle.closest('tr').dataset.idx);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', String(dragIdx));
+    handle.closest('tr').classList.add('dragging');
+  });
+
+  $('mat-body').addEventListener('dragover', (e) => {
+    if (dragIdx < 0) return;
+    const tr = e.target.closest('tr[data-idx]');
+    if (!tr) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const rect = tr.getBoundingClientRect();
+    const above = e.clientY < rect.top + rect.height / 2;
+    tr.classList.toggle('drop-above', above);
+    tr.classList.toggle('drop-below', !above);
+    document.querySelectorAll('#mat-body tr').forEach((r) => {
+      if (r !== tr) r.classList.remove('drop-above', 'drop-below');
+    });
+  });
+
+  $('mat-body').addEventListener('drop', (e) => {
+    if (dragIdx < 0 || !draft) return;
+    e.preventDefault();
+    const tr = e.target.closest('tr[data-idx]');
+    if (tr) {
+      const toIdx = Number(tr.dataset.idx);
+      let insertAt = tr.classList.contains('drop-below') ? toIdx + 1 : toIdx;
+      if (insertAt > dragIdx) insertAt -= 1;
+      if (insertAt !== dragIdx) {
+        const moved = draft.materials.splice(dragIdx, 1)[0];
+        draft.materials.splice(insertAt, 0, moved);
+        toast('顺序已调整');
+      }
+    }
+    dragIdx = -1;
+    renderMatRows();
+  });
+
+  $('mat-body').addEventListener('dragend', () => {
+    dragIdx = -1;
+    document.querySelectorAll('#mat-body tr').forEach((r) => r.classList.remove('dragging', 'drop-above', 'drop-below'));
+  });
+
+  $('btn-cats').addEventListener('click', openCats);
+  $('btn-close-cats').addEventListener('click', () => { $('cats').hidden = true; });
+  $('btn-cats-done').addEventListener('click', () => { $('cats').hidden = true; });
+  $('btn-add-cat').addEventListener('click', addCategory);
+  $('cat-list').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-act="del-cat"]');
+    if (btn) removeCategory(btn.dataset.key);
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!$('xlsx-import').hidden) closeImport();
+    if (!$('editor').hidden) closeEditor();
+    if (!$('cats').hidden) $('cats').hidden = true;
+    if (!$('path-modal').hidden) $('path-modal').hidden = true;
+    if (!$('backup-modal').hidden) $('backup-modal').hidden = true;
+  });
+
+  initState();
+  render();
+  renderCad();
+  renderSyncState();
+  switchTab(location.hash === '#cad' ? 'cad' : 'purchase');
+  if (conflict) openConflict();
+})();
+</script>
+</body>
+</html>

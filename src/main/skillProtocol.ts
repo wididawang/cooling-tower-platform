@@ -212,10 +212,13 @@ export async function resolveExistingSkillFile(templatesDir: string, relativePat
 export function normalizeCadFileName(input: string): string | null {
   const name = String(input ?? '').trim()
   if (!name || name.length > 200) return null
-  if (/[\\/:*?"<>|\u0000-\u001f]/.test(name)) return null
-  if (!/\.dwg$/i.test(name)) return null
   if (name.startsWith('.')) return null
   if (path.posix.basename(name) !== name) return null
+  if (!/\.dwg$/i.test(name)) return null
+  for (let index = 0; index < name.length; index += 1) {
+    if (name.charCodeAt(index) < 0x20) return null
+    if (WINDOWS_FORBIDDEN_CHARS.includes(name[index] ?? '')) return null
+  }
   return name
 }
 

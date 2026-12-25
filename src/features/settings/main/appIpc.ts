@@ -1,6 +1,6 @@
 import { open, readdir, stat } from 'fs/promises'
 import path from 'path'
-import { app, BrowserWindow, dialog, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, shell } from 'electron'
 import { z } from 'zod'
 import { CHANNELS } from '@shared/channels'
 import type {
@@ -106,6 +106,18 @@ export function registerAppIpc(): void {
       }
       const failure = await shell.openPath(found.filePath)
       if (failure.length > 0) throw new AppError(`打开图纸失败：${failure}`)
+    }
+  )
+
+  handle(
+    CHANNELS.app.copySkillCadPath,
+    z.object({ fileName: z.string().trim().min(1, '缺少图纸文件名').max(260) }),
+    async ({ fileName }): Promise<string> => {
+      // 与打开图纸同一套白名单校验；只把真实存在的 templates/cad/*.dwg 绝对路径写入剪贴板
+      const found = await resolveSkillCadFile(getTowerLibraryDir(), fileName)
+      if (!found.ok) throw new AppError(found.message)
+      clipboard.writeText(found.filePath)
+      return found.filePath
     }
   )
 

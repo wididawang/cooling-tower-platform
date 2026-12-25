@@ -51,7 +51,9 @@ export default function TowerLibraryPage(): JSX.Element {
     }
   }, [probe])
 
-  // 技能页 iframe 请求「用系统默认程序打开 CAD 图纸」：
+  // 技能页 iframe 的宿主桥接：
+  // - open-cad：用系统默认程序打开 CAD 图纸
+  // - copy-cad-path：把 CAD 图纸绝对路径写入剪贴板
   // 只接受来自本 iframe（lctera-skill://tower-library）的消息；主进程还会再校验文件名与目录白名单。
   useEffect(() => {
     const onMessage = (event: MessageEvent): void => {
@@ -59,23 +61,41 @@ export default function TowerLibraryPage(): JSX.Element {
       const frame = iframeRef.current
       if (!frame || event.source !== frame.contentWindow) return
       const data = event.data as { type?: string; requestId?: string; file?: string } | null
-      if (!data || data.type !== 'open-cad' || typeof data.requestId !== 'string' || typeof data.file !== 'string') {
-        return
-      }
+      if (!data || typeof data.requestId !== 'string' || typeof data.file !== 'string') return
+      const isOpen = data.type === 'open-cad'
+      const isCopy = data.type === 'copy-cad-path'
+      if (!isOpen && !isCopy) return
       const requestId = data.requestId
-      const reply = (ok: boolean, error = ''): void => {
+      const reply = (payload: { ok: boolean; error?: string; path?: string }): void => {
         frame.contentWindow?.postMessage(
-          { source: 'lctera-skill-host', type: 'open-cad-result', requestId, ok, error },
+          {
+            source: 'lctera-skill-host',
+            type: isOpen ? 'open-cad-result' : 'copy-cad-result',
+            requestId,
+            ok: payload.ok,
+            error: payload.error ?? '',
+            path: payload.path ?? ''
+          },
           SKILL_ORIGIN
         )
+      }
+      if (isCopy) {
+        void window.api.app
+          .copySkillCadPath(data.file)
+          .then((result) => {
+            if (result.ok) reply({ ok: true, path: result.data })
+            else reply({ ok: false, error: result.error })
+          })
+          .catch((err: unknown) => reply({ ok: false, error: err instanceof Error ? err.message : '复制路径失败' }))
+        return
       }
       void window.api.app
         .openSkillCadFile(data.file)
         .then((result) => {
-          if (result.ok) reply(true)
-          else reply(false, result.error)
+          if (result.ok) reply({ ok: true })
+          else reply({ ok: false, error: result.error })
         })
-        .catch((err: unknown) => reply(false, err instanceof Error ? err.message : '打开图纸失败'))
+        .catch((err: unknown) => reply({ ok: false, error: err instanceof Error ? err.message : '打开图纸失败' }))
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)

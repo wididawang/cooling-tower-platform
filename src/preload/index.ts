@@ -70,6 +70,7 @@ const api: Api = {
     info: () => invoke<AppInfo>(CHANNELS.app.info),
     towerLibraryStatus: () => invoke<TowerLibraryProbeResult>(CHANNELS.app.towerLibraryStatus),
     openSkillCadFile: (fileName: string) => invoke<void>(CHANNELS.app.openSkillCadFile, { fileName }),
+    copySkillCadPath: (fileName: string) => invoke<string>(CHANNELS.app.copySkillCadPath, { fileName }),
     auditStatus: () => invoke<AuditStatus>(CHANNELS.app.auditStatus),
     onAuditStatusChanged: (callback: (status: AuditStatus) => void) => {
       const listener = (_event: unknown, status: AuditStatus): void => callback(status)

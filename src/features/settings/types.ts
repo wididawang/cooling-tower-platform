@@ -151,6 +151,8 @@ export interface AppApi {
   towerLibraryStatus: () => Promise<Result<TowerLibraryProbeResult>>
   /** 用系统默认程序打开 Skill 的 CAD 图纸；只接受 templates/cad/ 下真实存在的 .dwg 文件名 */
   openSkillCadFile: (fileName: string) => Promise<Result<void>>
+  /** 把 Skill 的 CAD 图纸绝对路径写入剪贴板；只接受 templates/cad/ 下真实存在的 .dwg 文件名 */
+  copySkillCadPath: (fileName: string) => Promise<Result<string>>
   /** 查询审计状态（降级时可重复查询，不依赖一次性事件） */
   auditStatus: () => Promise<Result<AuditStatus>>
   /** 订阅审计状态变化（降级 / 恢复），返回取消监听函数 */

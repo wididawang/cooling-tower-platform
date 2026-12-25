@@ -14,6 +14,7 @@ import { flushAuditRetryQueue, onAuditStatusChange } from '@main/utils/auditLog'
 import { logger } from '@main/utils/logger'
 import { AppError } from '@main/utils/result'
 import { createMainWindow, focusMainWindow, isDevServerRuntime } from '@main/window'
+import { registerSkillProtocolHandler, registerSkillSchemePrivileges, SKILL_SCHEME } from '@main/skillProtocol'
 import {
   customProfile,
   describeCandidate,
@@ -64,6 +65,8 @@ function ensureDataDrive(): void {
 
 app.setName('CoolingPlatform')
 app.setAppUserModelId('com.lctera.coolingplatform')
+// Skill 模板页只读协议：必须在 app ready 之前登记协议权限
+registerSkillSchemePrivileges()
 
 /**
  * 把进程内唯一 StorageProfile 落实到目录创建、TEMP 与 Electron userData 路径。
@@ -288,16 +291,23 @@ async function bootstrap(): Promise<void> {
     return
   }
   logger.info('应用已就绪，开始初始化')
+  // 只读 Skill 协议：把 cooling-tower-library 的 templates 目录实时映射给「工程资料库」页面
+  registerSkillProtocolHandler()
 
   if (app.isPackaged && !isDevServerRuntime()) {
     Menu.setApplicationMenu(null)
     // 打包版加 CSP；如打包后出现白屏，可把 script-src 放宽为 'self' 'unsafe-inline' 再排查
     session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+      if (details.url.startsWith(`${SKILL_SCHEME}:`)) {
+        // Skill 页面的 CSP 由协议响应头按最小权限单独下发，这里不再叠加主程序 CSP
+        callback({ responseHeaders: details.responseHeaders })
+        return
+      }
       callback({
         responseHeaders: {
           ...details.responseHeaders,
           'Content-Security-Policy': [
-            "default-src 'self'; img-src 'self' data: https://th.wallhaven.cc https://w.wallhaven.cc; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:; connect-src 'self'"
+            "default-src 'self'; img-src 'self' data: https://th.wallhaven.cc https://w.wallhaven.cc; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:; connect-src 'self'; frame-src 'self' lctera-skill:"
           ]
         }
       })

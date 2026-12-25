@@ -102,17 +102,19 @@ export const HELP_TOPICS: HelpTopic[] = [
     key: 'engineering',
     title: '工程资料库',
     route: '/engineering',
-    purpose: '集中管理冷却塔型号、配置、规格参数、单台用料和工程文件绑定。',
+    purpose: '直接打开 cooling-tower-library 技能页面（templates/tower-library.html），查看和维护冷却塔塔型采购清单与 CAD 图纸。',
     steps: [
-      '左侧选择塔型或新建塔型，中间查看该塔型下的配置。',
-      '新建或复制配置后，在详情面板维护基本参数、规格参数和单台用料。',
-      '在「CAD 文件 / Inventor 文件」里绑定工程目录与主文件，只读引用，不复制原始文件。'
+      '页面从独立开发副本的 Skill 目录实时读取，更新 Skill 文件后点右上角「重新加载」或重新进入本页即可看到最新内容。',
+      '页面顶部可切换「采购清单 / CAD 图纸」；在页面里新建塔型、维护采购清单、导入 Excel 或导出 JSON。本机有未导出修改时不会被静默覆盖（自动备份 + 弹窗确认），需导出 JSON 回写 data/towers.json 才算落盘。',
+      '如果 Skill 目录或关键文件缺失，页面会显示缺失提示和「重新加载」按钮。'
     ],
     fields: [
-      { name: '配置版本', desc: '配置内容改动会自动升版，历史版本可查看。' },
-      { name: '资料状态', desc: '按配置完整度与文件绑定情况实时计算。' }
+      {
+        name: '塔型采购清单',
+        desc: 'cooling-tower-library Skill 的离线页面（入口 templates/tower-library.html），默认读取 G:\\LC\\AI产出\\冷却塔技术平台\\cooling-platform-技能页改造\\skills\\cooling-tower-library。'
+      }
     ],
-    notes: ['工程文件只做路径登记和存在性检查，不会修改或搬动磁盘上的原始文件。']
+    notes: ['页面通过只读协议 lctera-skill:// 加载，只允许访问独立副本的 cooling-tower-library Skill 目录（templates 页面 / CAD 图纸与 templates/data 内嵌数据）；不改动原工程资料库数据和其它业务功能。']
   },
   {
     key: 'orders',

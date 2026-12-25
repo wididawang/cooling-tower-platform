@@ -31,6 +31,14 @@ export interface StorageMigrationSummary {
   }
 }
 
+/** 塔型资料库 Skill 模板目录的只读探测结果 */
+export interface TowerLibraryProbeResult {
+  available: boolean
+  url: string
+  skillDir: string
+  message: string
+}
+
 export interface BackupInfo {
   file: string
   sizeBytes: number
@@ -139,6 +147,10 @@ export interface AuditStatus {
 
 export interface AppApi {
   info: () => Promise<Result<AppInfo>>
+  /** 检查塔型资料库 Skill 模板目录与关键文件是否可用（只读） */
+  towerLibraryStatus: () => Promise<Result<TowerLibraryProbeResult>>
+  /** 用系统默认程序打开 Skill 的 CAD 图纸；只接受 templates/cad/ 下真实存在的 .dwg 文件名 */
+  openSkillCadFile: (fileName: string) => Promise<Result<void>>
   /** 查询审计状态（降级时可重复查询，不依赖一次性事件） */
   auditStatus: () => Promise<Result<AuditStatus>>
   /** 订阅审计状态变化（降级 / 恢复），返回取消监听函数 */

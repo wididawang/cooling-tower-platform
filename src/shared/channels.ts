@@ -1,6 +1,10 @@
 export const CHANNELS = {
   app: {
     info: 'app:info',
+    /** 只读探测塔型资料库 Skill 模板目录与关键文件是否就绪 */
+    towerLibraryStatus: 'app:towerLibraryStatus',
+    /** 用系统默认程序打开 Skill 的 CAD 图纸（仅限 templates/cad/*.dwg，父页面校验后调用） */
+    openSkillCadFile: 'app:openSkillCadFile',
     backupNow: 'app:backupNow',
     backupList: 'app:backupList',
     /** 只读全量校验一份备份（数据库 + manifest 里每个资料文件） */

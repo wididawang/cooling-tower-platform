@@ -56,6 +56,7 @@ import type {
   SettingsPatch,
   SpecInput,
   StorageMigrationSummary,
+  TowerLibraryProbeResult,
   WallpaperDownloadResult,
   WallpaperSearchResult
 } from '@shared/types'
@@ -67,6 +68,8 @@ function invoke<T>(channel: string, payload?: unknown): Promise<import('@shared/
 const api: Api = {
   app: {
     info: () => invoke<AppInfo>(CHANNELS.app.info),
+    towerLibraryStatus: () => invoke<TowerLibraryProbeResult>(CHANNELS.app.towerLibraryStatus),
+    openSkillCadFile: (fileName: string) => invoke<void>(CHANNELS.app.openSkillCadFile, { fileName }),
     auditStatus: () => invoke<AuditStatus>(CHANNELS.app.auditStatus),
     onAuditStatusChanged: (callback: (status: AuditStatus) => void) => {
       const listener = (_event: unknown, status: AuditStatus): void => callback(status)

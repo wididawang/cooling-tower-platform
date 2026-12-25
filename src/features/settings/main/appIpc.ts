@@ -12,7 +12,8 @@ import type {
   BackupInspect,
   BackupVerifyResult,
   RestoreStatus,
-  StorageMigrationSummary
+  StorageMigrationSummary,
+  TowerLibraryProbeResult
 } from '@shared/types'
 import { backupNow, listBackups, verifyBackupFull } from '@features/settings/main/backupService'
 import {
@@ -29,6 +30,7 @@ import { assertOpenPathAllowed } from '@features/settings/main/openPathGuard'
 import { getBackupDir, getDataDir, getDbPath, getLibraryStorageDir, getLogDir } from '@main/utils/paths'
 import { logger } from '@main/utils/logger'
 import { getAuditStatus } from '@main/utils/auditLog'
+import { getTowerLibraryDir, probeTowerLibrary, resolveSkillCadFile } from '@main/skillProtocol'
 import { AppError } from '@main/utils/result'
 import { handle } from '@main/ipc/registerIpc'
 
@@ -86,6 +88,26 @@ export function registerAppIpc(): void {
       lastBackupPath: latestBackup?.file ?? null
     }
   })
+
+  handle(CHANNELS.app.towerLibraryStatus, emptySchema, (): Promise<TowerLibraryProbeResult> => probeTowerLibrary())
+
+  handle(
+    CHANNELS.app.openSkillCadFile,
+    z.object({ fileName: z.string().trim().min(1, '缺少图纸文件名').max(260) }),
+    async ({ fileName }): Promise<void> => {
+      // 只允许打开独立副本 Skill 的 templates/cad/ 下真实存在的 .dwg；
+      // 文件名白名单 + realpath 目录范围校验都在 resolveSkillCadFile 里做，不拼接任何命令。
+      const found = await resolveSkillCadFile(getTowerLibraryDir(), fileName)
+      if (!found.ok) throw new AppError(found.message)
+      try {
+        await stat(found.filePath)
+      } catch {
+        throw new AppError('图纸文件不存在或无法访问')
+      }
+      const failure = await shell.openPath(found.filePath)
+      if (failure.length > 0) throw new AppError(`打开图纸失败：${failure}`)
+    }
+  )
 
   handle(CHANNELS.app.backupNow, emptySchema, (): Promise<BackupInfo> => backupNow())
 

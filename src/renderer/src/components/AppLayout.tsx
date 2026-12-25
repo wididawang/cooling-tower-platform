@@ -20,7 +20,7 @@ import { helpKeyForPath } from '@features/help/ui/helpContent'
 const NAV_ITEMS: readonly AppNavItem[] = [
   { to: '/selector', label: '智能选型', icon: DraftingCompass, hint: '选择产品型号与配置，生成采购方案' },
   { to: '/library', label: '资料库', icon: FolderOpen, hint: '受管资料的文件夹目录、文件列表与文件元数据' },
-  { to: '/engineering', label: '工程资料库', icon: Library, hint: '塔型、配置、规格参数、单台用料与工程文件' },
+  { to: '/engineering', label: '工程资料库', icon: Library, hint: '塔型资料库（cooling-tower-library 技能页面）' },
   { to: '/orders', label: '客户订单', icon: ReceiptText, hint: '客户订单快照、查询、确认、复制与导出' },
   { to: '/settings', label: '系统设置', icon: Settings, hint: '工程目录、数据存储、备份恢复与日志' }
 ]
@@ -187,7 +187,7 @@ function SearchBox(): JSX.Element {
     const text = keyword.trim()
     const hit = flatHits[activeIndex] ?? flatHits[0]
     if (hit) go(hit.item.route)
-    else if (text) navigate(`/engineering?q=${encodeURIComponent(text)}`)
+    else if (text) navigate('/engineering')
   }
 
   const onInputKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
@@ -288,7 +288,7 @@ function SearchBox(): JSX.Element {
           ) : (
             <div className="px-3 py-4">
               <div className="text-[12px] text-secondary">没有找到与「{keyword.trim()}」匹配的内容。</div>
-              <div className="mt-1 text-[11px] text-tertiary">按 Enter 可到工程资料库中按关键词继续筛选。</div>
+              <div className="mt-1 text-[11px] text-tertiary">按 Enter 打开「工程资料库」页面。</div>
             </div>
           )}
         </div>

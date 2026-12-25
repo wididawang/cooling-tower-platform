@@ -12,7 +12,7 @@ description: 冷却塔塔型采购清单与 CAD 图纸资料库的读写与维�
 - 用户要新建塔型、填型号、维护某个型号的采购清单。
 - 用户要改某行组件的规格、采购数量、单位或备注。
 - 用户要新增自定义组件分类（内置 19 项之外）。
-- 用户要录入「采购清单」Excel：让他在 `templates/tower-library.html` 点「导入 Excel」拖入，核对后保存、导出 JSON 再交回；也可以由 AI 按 Excel 原表直接写 `data/towers.json`。
+- 用户要录入「采购清单」Excel：让他在 `templates/tower-library.html` 点「导入 Excel」拖入，核对后保存；在 LCTERA 客户端里保存会自动写回 `data/towers.json` 并同步 `templates/data/towers-data.js`，浏览器或旧客户端仍可导出 JSON 后由 AI 写回。也可以由 AI 按 Excel 原表直接写 `data/towers.json`。
 - 用户要看/换 CAD 钣金排版图：DWG 放 `templates/cad/`，跑 `node tools/sync-data.mjs` 生成 `templates/data/cad-drawings.js`。
 - 用户要把 `data/towers.json` 发布同步到仓库。
 
@@ -27,7 +27,7 @@ description: 冷却塔塔型采购清单与 CAD 图纸资料库的读写与维�
 ## 硬规则
 
 - **数量字段是单台口径**：字段 `qtyPerTower`，基准 1 台。采购清单里「数量: N台」按 N 折回单台；现有 8 个塔型都是 1 台，原表采购数量就是字段值。界面列名显示「采购数量」。
-- **改完数据必须同步页面**：每次写完 `data/towers.json`，在 skill 目录运行 `node tools/sync-data.mjs`，重新生成 `templates/data/towers-data.js`（和 `templates/data/cad-drawings.js`）。页面打开自动读取最新数据，不再让用户手动「导入 JSON」；页面检测到本机有未导出修改时不会静默覆盖，会先自动备份并弹窗让用户选（保留本地 / 用最新数据）。
+- **改完数据必须同步页面**：每次写完 `data/towers.json`，在 skill 目录运行 `node tools/sync-data.mjs`，重新生成 `templates/data/towers-data.js`（和 `templates/data/cad-drawings.js`）。在 LCTERA 客户端里页面保存后会自动写回 `data/towers.json` 并同步生成 `templates/data/towers-data.js`；写前做结构校验、按文件哈希检测外部修改，冲突时不自动覆盖（由用户选覆盖文件或采用文件数据），写前备份旧文件到 `data/backups/`（保留最近 20 份），两个文件替换失败会回滚。浏览器或旧客户端里仍保存在本机 localStorage，有未导出修改时不会静默覆盖，可导出 JSON 交回 AI 写回。
 - **型号唯一**：`modelCode` 去空格后不区分大小写比较，重复就拒绝写入并说明和哪个塔型冲突。
 - **不要删别人的行**：用户没让删的组件行保持原样；改数量就只改数量。
 - **写回过一次就算一致**：每次写入同步更新顶层 `updatedAt` 和该塔型的 `updatedAt`，`schemaVersion` 保持不变。

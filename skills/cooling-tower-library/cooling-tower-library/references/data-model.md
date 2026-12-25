@@ -7,6 +7,8 @@
 - `templates/data/towers-data.js`：`window.TOWER_LIBRARY_DATA = <towers.json 内容>`，页面打开自动读取，不用手动导入 JSON（必须放 templates 下，Electron `lctera-skill://` 只映射 templates）。
 - `templates/data/cad-drawings.js`：按 `templates/cad/*.dwg` 生成的 CAD 图纸清单（`window.CAD_DRAWINGS`，每项带 `absPath` 绝对路径）。
 
+> LCTERA 客户端自动写回时，会在 `data/backups/` 留存替换前的 `data/towers.json`（文件名 `towers-YYYYMMDD-HHmmss-SSS.json`，只保留最近 20 份）；该目录不需要手动维护。
+
 ## 顶层
 
 ```json

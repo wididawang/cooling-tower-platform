@@ -1,6 +1,6 @@
 # 冷却塔资料库 Skill（cooling-tower-library）
 
-纯文件型冷却塔资料库技能：AI 读取 `SKILL.md` 后按手册维护 `data/towers.json` 的塔型采购清单（8 个塔型、19 个组件分类）、增删自定义分类；离线页面 `templates/tower-library.html` 顶部可在「采购清单 / CAD 图纸」两个页签之间切换，打开自动读取最新数据，不用手动导入 JSON；本机有未导出修改时不会被静默覆盖（自动备份 + 弹窗确认）；`templates/cad/` 放 CAD 钣金排版图 DWG。无数据库、无第三方依赖。
+纯文件型冷却塔资料库技能：AI 读取 `SKILL.md` 后按手册维护 `data/towers.json` 的塔型采购清单（8 个塔型、19 个组件分类）、增删自定义分类；离线页面 `templates/tower-library.html` 顶部可在「采购清单 / CAD 图纸」两个页签之间切换，打开自动读取最新数据，不用手动导入 JSON；在 LCTERA 客户端里保存后自动写回 Skill 文件（`data/towers.json` + `templates/data/towers-data.js`，写前校验、哈希冲突保护、备份与回滚）；浏览器或旧客户端保留本机编辑与导出 JSON 兜底；`templates/cad/` 放 CAD 钣金排版图 DWG。无数据库、无第三方依赖。
 
 > 本目录是独立开发副本（`cooling-platform-技能页改造\skills\cooling-tower-library`），Electron 的 `lctera-skill://` 只读取这里的 `templates`。
 
@@ -61,14 +61,17 @@ node -e "const d=require('./data/towers.json');const keys=new Set(d.materialTemp
 
 双击 `templates/tower-library.html` 在浏览器打开，默认是「采购清单」页签：页面自动读取 `templates/data/towers-data.js`（由 `data/towers.json` 生成），**不用再点「导入 JSON」**。顶部切到「CAD 图纸」页签看 `templates/cad/` 里的 10 张 DWG 卡片（型号、闭式/开塔、格式/大小/更新时间、打开图纸、复制路径）。
 
-**数据保护（禁止静默覆盖）**：
+**数据同步与保护（不静默覆盖）**：
 
-- 在页面里新建/编辑/删除/导入后，页面会把本机数据标记为「有未导出的修改」，工具栏出现黄色提示；点「导出 JSON」后才算已导出。
-- 内嵌数据（`templates/data/towers-data.js`）更新时：
-  - 本机没有未导出修改 → 自动换成最新版，换之前先把旧数据自动存进「本机备份」；
-  - 本机有未导出修改 → **不覆盖**，弹窗让你选「保留我的修改」或「用最新数据覆盖」（覆盖前自动备份旧数据，可恢复）。
-- 页面底部「本机备份」可查看、下载、恢复最近 3 份自动备份；旧版页面只存了 localStorage 没存标记的，按「有未导出修改」保守处理。
-- 改动都按「导出 JSON」交回 AI 写回 `data/towers.json` 并 `node tools/sync-data.mjs` 后才算落盘。
+- 在 **LCTERA 客户端**里：新建/编辑/删除塔型、分类修改、复制、导入 Excel、恢复备份后，页面保存本地状态并经宿主桥接交给主进程自动写回 Skill：
+  - `data/towers.json`（唯一数据源）与 `templates/data/towers-data.js`（页面内嵌数据）成对更新；
+  - 写前校验数据结构，按 `data/towers.json` 的 SHA-256 基线检测外部修改；
+  - 写前把旧 `data/towers.json` 备份到 `data/backups/`（保留最近 20 份）；
+  - 两个文件先写临时文件并回读校验，再依次替换；第二个文件替换失败会回滚第一个文件；回滚失败时页面会明确显示两个文件各自状态；
+  - 页面底部实时显示「同步中 / 已同步（时间）/ 同步失败（原因 + 重试）」。
+- **外部修改冲突**：`data/towers.json` 被外部改过时不自动覆盖，弹窗让用户选「用本机修改覆盖文件」或「采用 Skill 文件数据」（采用前先校验文件数据有效）；两种选择前都会把本机状态自动存进「本机备份」。
+- **旧客户端或浏览器直接打开**：修改保存在本机 localStorage，标记「有未导出的修改」，点「导出 JSON」后可交回 AI 写回 `data/towers.json` 并 `node tools/sync-data.mjs`；内嵌数据更新时保持不静默覆盖（无未导出修改自动更新前先备份，有未导出修改弹窗让用户选）。
+- 页面底部「本机备份」可查看、下载、恢复最近 3 份本机自动备份；旧版页面只存了 localStorage 没存标记的，按「有未导出修改」保守处理。
 
 ## CAD 图纸界面
 
@@ -97,8 +100,8 @@ node -e "const d=require('./data/towers.json');const keys=new Set(d.materialTemp
 1. 改 `data/towers.json`（AI 按 `references/operations.md` 写入）。
 2. 在 skill 目录运行 `node tools/sync-data.mjs`：重新生成 `templates/data/towers-data.js`、`templates/data/cad-drawings.js`，并校验 towers.json 能解析。
 3. 双击 `templates/tower-library.html`（或在 Electron 客户端「工程资料库」页）自动就是最新数据，不用导入 JSON。
-4. 页面上改完：点「导出 JSON」→ 覆盖 `data/towers.json` → 再跑一次 `node tools/sync-data.mjs`。
-5. 本目录是独立开发副本，只用于改造/测试；正式发布需另行确认，不自动打包、不自动推送。
+4. 在 LCTERA 客户端页面里改完：保存即自动写回 `data/towers.json` 与 `templates/data/towers-data.js`，无需再手动导出；浏览器或旧客户端仍是「导出 JSON」→ 覆盖 `data/towers.json` → 跑 `node tools/sync-data.mjs`。
+5. 本目录是独立开发副本，发布需按发布流程确认（构建安装包、推送 GitHub、更新正式 skill 与 client）。
 
 ## 已下载副本怎么拿到新参数
 
@@ -106,6 +109,7 @@ node -e "const d=require('./data/towers.json');const keys=new Set(d.materialTemp
 
 ## 版本
 
+- v1.5.0（2026-12-25）：LCTERA 客户端自动写回——页面保存（新建/编辑/删除/分类/复制/Excel 导入/备份恢复）后经宿主桥接与主进程 IPC 写回 `data/towers.json` 并同步 `templates/data/towers-data.js`；写前结构校验、文件哈希外部修改冲突保护（覆盖文件 / 采用文件数据）、旧文件备份到 `data/backups/`（保留 20 份）、双文件失败回滚与状态提示；旧客户端/浏览器保留本机编辑与导出 JSON 兜底。
 - v1.4.1（2026-12-25）：独立副本改造——派生数据挪到 `templates/data/`（适配 `lctera-skill://` 只映射 templates）；本机修改未导出检测 + 覆盖前自动备份 + 冲突弹窗确认 + 本机备份可恢复/下载；Electron 下 CAD 安全打开（父页面校验 + 主进程 `templates/cad/*.dwg` 白名单 + `shell.openPath`），复制路径用真实绝对路径并移除 `window.prompt`。
 - v1.4.0（2026-12-25）：界面改为「采购清单」并按桌面 `塔型采购清单总表` 8 份 Excel 原表重录 8 个塔型；新增「CAD 图纸」页签（`templates/cad/` 10 张 DWG 卡片，打开图纸/复制路径）；新增 `towers-data.js`、`cad-drawings.js` 与 `tools/sync-data.mjs`，页面打开自动载入最新数据，去掉「导入 JSON」按钮。
 - v1.3.0（2026-12-24）：导入 Excel 同时支持「采购清单 / 订单配置表」格式（组件名称 / 型号规格 / 采购数量，合并单元格铺平，按 `数量: N台` 折回单台用量）；空数量照空导入并提示。

@@ -157,7 +157,7 @@ export function registerAppIpc(): void {
   handle(CHANNELS.app.migrateStorage, emptySchema, async (): Promise<StorageMigrationSummary | null> => {
     const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
     const options = {
-      title: '选择新的数据存放文件夹（程序会在其中新建 data / backups / temp 子目录）',
+      title: '选择新的数据存放文件夹（程序会在其中新建 冷却塔平台数据库 / 冷却塔平台数据 / 冷却塔平台备份 / 冷却塔平台临时）',
       properties: ['openDirectory', 'createDirectory'] as ('openDirectory' | 'createDirectory')[]
     }
     // 冒烟构建支持直接指定目标目录以跳过原生文件夹选择框；正式构建编译期消除

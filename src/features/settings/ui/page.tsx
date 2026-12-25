@@ -6,7 +6,8 @@ import type {
   BackupInfo,
   BackupInspect,
   BackupVerifyResult,
-  RestoreStatus
+  RestoreStatus,
+  StorageMigrationSummary
 } from '@shared/types'
 import { toastError, toastSuccess } from '@renderer/store/toastStore'
 import { formatBytes, formatDateTime } from '@renderer/utils/format'
@@ -30,6 +31,29 @@ import AppearanceSettings from './AppearanceSettings'
  */
 
 const FIELD = 'v4-input'
+
+/** 已迁移但还没重启时记住新位置，重进设置页也能看到「立即重启」提示 */
+const MIGRATION_PENDING_KEY = 'kelde:storage-migration-pending'
+
+function readPendingMigration(): StorageMigrationSummary | null {
+  try {
+    const raw = window.localStorage.getItem(MIGRATION_PENDING_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<StorageMigrationSummary>
+    return typeof parsed.newDbPath === 'string' && typeof parsed.newDataDir === 'string'
+      ? (parsed as StorageMigrationSummary)
+      : null
+  } catch {
+    return null
+  }
+}
+
+function storageModeLabel(mode: AppInfo['storageMode']): string {
+  if (mode === 'custom') return '自定义位置'
+  if (mode === 'portable') return '本机用户目录'
+  if (mode === 'legacy') return '默认位置'
+  return '—'
+}
 
 type SectionKey = 'appearance' | 'basic' | 'storage' | 'library' | 'backup'
 
@@ -81,11 +105,26 @@ export default function Settings(): JSX.Element {
   const [restoreBusy, setRestoreBusy] = useState(false)
   const [logTail, setLogTail] = useState<AppLogTail | null>(null)
   const [loadingLog, setLoadingLog] = useState(false)
+  const [migrateBusy, setMigrateBusy] = useState(false)
+  const [migration, setMigration] = useState<StorageMigrationSummary | null>(null)
 
   const refresh = useCallback(async (): Promise<void> => {
     const [infoResult, settingsResult] = await Promise.all([window.api.app.info(), window.api.settings.get()])
-    if (infoResult.ok) setInfo(infoResult.data)
-    else toastError(infoResult.error)
+    if (infoResult.ok) {
+      setInfo(infoResult.data)
+      const pending = readPendingMigration()
+      if (pending && pending.newDbPath === infoResult.data.dbPath) {
+        // 已经在用新位置，说明重启已完成，清掉待重启提示
+        try {
+          window.localStorage.removeItem(MIGRATION_PENDING_KEY)
+        } catch {
+          /* ignore */
+        }
+        setMigration(null)
+      } else {
+        setMigration(pending)
+      }
+    } else toastError(infoResult.error)
     if (settingsResult.ok) {
       setKeepInput(String(settingsResult.data.backupKeep))
       setOffsiteInput(settingsResult.data.offsiteBackupDir ?? '')
@@ -251,6 +290,29 @@ export default function Settings(): JSX.Element {
     if (!result.ok) toastError(result.error)
   }
 
+  const migrateStorage = async (): Promise<void> => {
+    if (migrateBusy) return
+    setMigrateBusy(true)
+    try {
+      const result = await window.api.app.migrateStorage()
+      if (!result.ok) {
+        toastError(result.error)
+        return
+      }
+      // 用户在选择文件夹对话框里点了取消
+      if (!result.data) return
+      setMigration(result.data)
+      try {
+        window.localStorage.setItem(MIGRATION_PENDING_KEY, JSON.stringify(result.data))
+      } catch {
+        /* 存不下只影响重进设置页时是否还显示提示 */
+      }
+      toastSuccess('数据已迁移到新位置，重启后生效')
+    } finally {
+      setMigrateBusy(false)
+    }
+  }
+
   const openPath = async (target: string | undefined): Promise<void> => {
     if (!target) return
     const result = await window.api.app.openPath(target)
@@ -373,16 +435,33 @@ export default function Settings(): JSX.Element {
           {section === 'storage' ? (
             <InfoCard
               title="数据存储"
-              description="数据库文件与数据目录位置；迁移数据位置请使用既有存储迁移流程，避免直接改目录。"
+              description="数据库、数据目录与备份目录的位置；可自行更改存储位置，迁移完成并重启后生效。"
               actions={
-                <SecondaryButton size="sm" icon={<FolderOpen size={13} aria-hidden="true" />} onClick={() => void openPath(info?.dataDir)}>
-                  打开数据目录
-                </SecondaryButton>
+                <>
+                  <SecondaryButton size="sm" loading={migrateBusy} onClick={() => void migrateStorage()}>
+                    更改存储位置
+                  </SecondaryButton>
+                  <SecondaryButton size="sm" icon={<FolderOpen size={13} aria-hidden="true" />} onClick={() => void openPath(info?.dataDir)}>
+                    打开数据目录
+                  </SecondaryButton>
+                </>
               }
             >
+              {migration ? (
+                <div className="v4-notice v4-notice-warning mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <span className="min-w-0 break-all">已迁移到新位置：{migration.newDataDir}（重启后生效）</span>
+                  <PrimaryButton size="sm" onClick={() => void relaunchNow()}>
+                    立即重启
+                  </PrimaryButton>
+                </div>
+              ) : null}
+              <InfoRow label="存储模式" value={storageModeLabel(info?.storageMode)} />
               <InfoRow label="数据库文件" value={info?.dbPath ?? ''} onCopy />
               <InfoRow label="数据目录" value={info?.dataDir ?? ''} onCopy />
               <InfoRow label="备份目录" value={info?.backupDir ?? ''} onCopy />
+              <div className="mt-3 text-[11.5px] leading-5 text-tertiary">
+                更改存储位置：选择新的存放文件夹后，程序会在其中新建「冷却塔平台数据库」「冷却塔平台数据」「冷却塔平台备份」「冷却塔平台临时」四个文件夹，把数据库、资料库和收件箱附件复制过去并逐项校验，重启后生效；原位置的数据会保留，不会自动删除。
+              </div>
             </InfoCard>
           ) : null}
 

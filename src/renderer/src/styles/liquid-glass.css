@@ -135,6 +135,10 @@ html[data-skin='midnight'],
 html[data-skin='custom'][data-custom-dark='true'] {
   color-scheme: dark;
   --app-bg-rgb: 10 12 18;
+  --app-bg-elevated-rgb: 20 25 38;
+  --sidebar-rgb: 14 17 26;
+  --surface-1-rgb: 24 29 42;
+  --input-bg-rgb: 18 22 34;
   --text-rgb: 236 240 248;
   --text-2-rgb: 168 177 194;
   --text-3-rgb: 118 128 148;
@@ -185,6 +189,10 @@ html[data-skin='custom'][data-custom-dark='true'] {
 html[data-skin='ocean'] {
   color-scheme: dark;
   --app-bg-rgb: 7 22 44;
+  --app-bg-elevated-rgb: 12 34 66;
+  --sidebar-rgb: 8 26 52;
+  --surface-1-rgb: 16 44 80;
+  --input-bg-rgb: 10 30 60;
   --text-rgb: 230 240 255;
   --text-2-rgb: 158 184 218;
   --text-3-rgb: 106 134 174;
@@ -228,6 +236,10 @@ html[data-skin='ocean'] {
 html[data-skin='aurora'] {
   color-scheme: dark;
   --app-bg-rgb: 8 22 28;
+  --app-bg-elevated-rgb: 12 34 44;
+  --sidebar-rgb: 10 28 36;
+  --surface-1-rgb: 16 44 54;
+  --input-bg-rgb: 12 32 42;
   --text-rgb: 230 246 248;
   --text-2-rgb: 156 188 196;
   --text-3-rgb: 104 138 148;
@@ -273,6 +285,11 @@ html[data-skin='aurora'] {
  * 避免深字压深底看不清；强调色一起提亮，保证按钮和链接可读。 */
 html[data-skin-tone='light'][data-bg-lum='dark'] {
   color-scheme: dark;
+  --app-bg-rgb: 10 12 18;
+  --app-bg-elevated-rgb: 20 25 38;
+  --sidebar-rgb: 14 17 26;
+  --surface-1-rgb: 24 29 42;
+  --input-bg-rgb: 18 22 34;
   --text-rgb: 236 240 248;
   --text-2-rgb: 168 177 194;
   --text-3-rgb: 118 128 148;
@@ -851,6 +868,11 @@ body {
 }
 .modal-panel > div:first-child {
   border-top: 1px solid rgb(var(--glass-border-rgb) / calc(var(--glass-border-alpha) + 0.12)) !important;
+  background: transparent !important;
+}
+/* 弹窗 / 抽屉底栏与标题栏一致，直接透出玻璃底，不在深色外观下露出一条实色横条 */
+.modal-panel > div:last-child,
+.drawer-panel > div:last-child {
   background: transparent !important;
 }
 .drawer-panel {

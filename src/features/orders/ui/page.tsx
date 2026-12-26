@@ -2,22 +2,16 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Copy, Printer } from 'lucide-react'
 import type {
-  ConfigurationLibraryFile,
   EngineeringModel,
-  LibraryFileUsageRef,
   ManualMaterialInput,
   OrderDetail,
-  OrderFileCheck,
-  OrderLibraryContext,
   OrderListQuery,
   OrderStatus,
   OrderSummary,
   ProcurementRow,
-  SchemeAdjustments,
-  SchemeEngineeringFile
+  SchemeAdjustments
 } from '@shared/types'
 import { applyAdjustments } from '@features/selector/domain/calculation'
-import { ParseStatusBadge } from '@features/library/ui/FileListPanel'
 import {
   DataTable,
   EmptyState,
@@ -35,8 +29,8 @@ import { toastError, toastSuccess } from '@renderer/store/toastStore'
 
 /**
  * 客户订单（V4.0 极简商务风）：
- * - 列表：筛选（搜索 / 客户 / 日期 / 状态）+ 8 列资料表；客户订单没有编号（已确认口径）
- * - 详情：快照只读（配置、规格、采购清单含人工调整、计算过程、工程文件原始路径与丢失提示）
+ * - 列表：筛选（搜索 / 客户 / 日期 / 状态）+ 资料表；客户订单没有编号（已确认口径）
+ * - 详情：快照只读（型号、采购清单含人工调整、计算过程）
  * - 草稿可修改人工调整；确认 / 取消；复制为新订单（从当前资料库重算，不覆盖旧单）；导出 Excel；打印
  */
 
@@ -50,20 +44,7 @@ const STATUS_TONE: Record<OrderStatus, StatusTone> = {
   confirmed: 'success',
   cancelled: 'neutral'
 }
-const FILE_TYPE_LABELS: Record<string, string> = {
-  source_root: '原始资料根目录',
-  cad_directory: 'CAD 图纸目录',
-  cad_main: 'CAD 主图',
-  inventor_directory: 'Inventor 模型目录',
-  inventor_assembly: 'Inventor 装配主文件'
-}
-const ROLE_LABELS: Record<string, string> = {
-  cad_main: 'CAD 主图',
-  cad: 'CAD 图纸',
-  iam: 'Inventor 装配',
-  ipt: 'Inventor 零件',
-  other: '其他'
-}
+const CATEGORY_LABELS: Record<string, string> = { closed: '闭式', open: '开式' }
 const EMPTY_MANUAL = { category: '', name: '', spec: '', unit: '', qty: '', note: '' }
 const EMPTY_ADJUSTMENTS: SchemeAdjustments = { qtyEdits: {}, removedRowIds: [], addedRows: [] }
 
@@ -78,76 +59,9 @@ function shortTime(iso: string | null): string {
 }
 
 function originText(row: { origin: string; edited: boolean; note: string | null }): string {
-  const base = row.origin === 'manual' ? '手动添加' : '配置用料'
+  const base = row.origin === 'manual' ? '手动添加' : '型号用料'
   if (row.edited) return `人工调整 · ${base}${row.note ? ` · ${row.note}` : ''}`
   return row.note ? `${base} · ${row.note}` : base
-}
-
-async function copyText(text: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text)
-    toastSuccess('已复制完整路径')
-  } catch {
-    toastError('复制失败：系统剪贴板不可用')
-  }
-}
-
-function PathCell({ text }: { text: string }): JSX.Element {
-  return (
-    <div className="v4-path min-w-0">
-      <span className="v4-path-text" title={text}>
-        {text}
-      </span>
-      {text ? (
-        <button type="button" className="v4-copy-btn v4-print-hide" title="复制完整路径" onClick={() => void copyText(text)}>
-          <Copy size={12} aria-hidden="true" />
-        </button>
-      ) : null}
-    </div>
-  )
-}
-
-function OrderFileTable({
-  files
-}: {
-  files: OrderFileCheck[]
-}): JSX.Element {
-  const columns: DataTableColumn<OrderFileCheck>[] = [
-    {
-      key: 'fileType',
-      title: '类型',
-      width: 128,
-      render: (file) => <span className="whitespace-nowrap text-secondary">{FILE_TYPE_LABELS[file.fileType] ?? file.fileType}</span>
-    },
-    {
-      key: 'originalPath',
-      title: '原始路径（历史快照，仅归档）',
-      render: (file) => <PathCell text={file.originalFilePath ?? file.originalDirectory ?? ''} />
-    },
-    { key: 'revision', title: '版本', width: 64, render: (file) => <span className="text-secondary">{file.revision ?? '—'}</span> },
-    {
-      key: 'atOrder',
-      title: '下单时',
-      width: 96,
-      render: (file) =>
-        file.fileExistsAtOrderTime ? (
-          <StatusBadge tone="success">存在</StatusBadge>
-        ) : (
-          <StatusBadge tone="warning">保存时已缺失</StatusBadge>
-        )
-    },
-    {
-      key: 'archived',
-      title: '当前',
-      width: 140,
-      render: () => <StatusBadge tone="neutral">仅归档，不再访问</StatusBadge>
-    }
-  ]
-  return (
-    <div className="overflow-hidden rounded-[10px] border border-line">
-      <DataTable columns={columns} rows={files} rowKey={(file) => file.id} density="compact" ariaLabel="历史工程文件归档快照" />
-    </div>
-  )
 }
 
 export default function OrdersPage(): JSX.Element {
@@ -168,9 +82,6 @@ export default function OrdersPage(): JSX.Element {
 
   const [detail, setDetail] = useState<OrderDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
-  const [libraryLive, setLibraryLive] = useState<OrderLibraryContext | null>(null)
-  const [libraryLiveLoading, setLibraryLiveLoading] = useState(false)
-  const [libraryLiveError, setLibraryLiveError] = useState<string | null>(null)
   const [acting, setActing] = useState<string | null>(null)
 
   // 草稿编辑
@@ -217,24 +128,14 @@ export default function OrdersPage(): JSX.Element {
 
   const loadDetail = useCallback(async (orderId: string): Promise<void> => {
     setDetailLoading(true)
-    setLibraryLiveLoading(true)
-    setLibraryLiveError(null)
-    const [res, liveRes] = await Promise.all([window.api.orders.detail(orderId), window.api.orders.libraryContext(orderId)])
+    const res = await window.api.orders.detail(orderId)
     setDetailLoading(false)
-    setLibraryLiveLoading(false)
     if (!res.ok) {
       toastError(res.error)
       setDetail(null)
-      setLibraryLive(null)
       return
     }
     setDetail(res.data)
-    if (liveRes.ok) {
-      setLibraryLive(liveRes.data)
-    } else {
-      setLibraryLive(null)
-      setLibraryLiveError(liveRes.error)
-    }
   }, [])
 
   useEffect(() => {
@@ -250,8 +151,6 @@ export default function OrdersPage(): JSX.Element {
     setEditMode(false)
     setEditingRowId(null)
     setManualForm(EMPTY_MANUAL)
-    setLibraryLive(null)
-    setLibraryLiveError(null)
     if (!selectedId) {
       setDetail(null)
       return
@@ -463,12 +362,6 @@ export default function OrdersPage(): JSX.Element {
     window.print()
   }
 
-  const openManagedLibraryFile = (fileId: string): void => {
-    void window.api.library.openWithSystem(fileId).then((res) => {
-      if (!res.ok) toastError(res.error)
-    })
-  }
-
   // ---------- 详情视图 ----------
   if (selectedId) {
     const rows = preview ? preview.rows : detail?.calculation.final.rows ?? []
@@ -580,156 +473,12 @@ export default function OrdersPage(): JSX.Element {
       })
     }
 
-    const cadFiles = detail ? detail.files.filter((file) => file.fileType === 'source_root' || file.fileType.startsWith('cad_')) : []
-    const inventorFiles = detail ? detail.files.filter((file) => file.fileType.startsWith('inventor_')) : []
-    const cadEntries = detail ? detail.engineering.entries.filter((entry) => entry.fileRole.startsWith('cad')) : []
-    const inventorEntries = detail ? detail.engineering.entries.filter((entry) => !entry.fileRole.startsWith('cad')) : []
-
-    const libraryRefColumns: DataTableColumn<LibraryFileUsageRef>[] = [
-      {
-        key: 'fileName',
-        title: '文件名称（保存时引用）',
-        className: 'min-w-[160px]',
-        render: (ref) => (
-          <div className="min-w-0">
-            <div className="max-w-[200px] truncate font-medium text-primary" title={ref.fileName}>
-              {ref.fileName}
-            </div>
-            <div className="mt-0.5 max-w-[200px] truncate text-[11px] text-tertiary" title={ref.folderPath ?? ''}>
-              {ref.folderPath || '—'}
-            </div>
-          </div>
-        )
-      },
-      {
-        key: 'version',
-        title: '版本',
-        width: 68,
-        render: (ref) => <span className="text-secondary">V{ref.versionNumber}</span>
-      },
-      {
-        key: 'checksum',
-        title: 'SHA-256（快照）',
-        width: 150,
-        render: (ref) => (
-          <span className="font-mono text-[11px] text-secondary" title={ref.checksum}>
-            {ref.checksum.slice(0, 14)}…
-          </span>
-        )
-      },
-      {
-        key: 'parseStatus',
-        title: '当时解析状态',
-        width: 100,
-        render: (ref) => <ParseStatusBadge status={ref.parseStatus} />
-      },
-      {
-        key: 'contentUsed',
-        title: '正文使用',
-        width: 96,
-        render: (ref) =>
-          ref.contentUsed ? <StatusBadge tone="success">已使用文本</StatusBadge> : <StatusBadge tone="neutral">仅元数据</StatusBadge>
-      },
-      {
-        key: 'usedAt',
-        title: '使用时间',
-        width: 130,
-        render: (ref) => <span className="text-[11.5px] text-secondary">{shortTime(ref.usedAt)}</span>
-      }
-    ]
-
-    const liveLibraryColumns: DataTableColumn<ConfigurationLibraryFile>[] = [
-      {
-        key: 'name',
-        title: '文件名称',
-        className: 'min-w-[170px]',
-        render: (file) => (
-          <div className="min-w-0">
-            <div className="max-w-[220px] truncate font-medium text-primary" title={file.name}>
-              {file.name}
-            </div>
-            <div className="mt-0.5 text-[11px] text-tertiary">
-              {file.extension ? file.extension.toUpperCase() : '—'} · {Math.max(1, Math.round(file.fileSize / 1024))} KB · V
-              {file.versionNumber}
-            </div>
-          </div>
-        )
-      },
-      {
-        key: 'folder',
-        title: '所在文件夹',
-        className: 'min-w-[150px]',
-        render: (file) => (
-          <span className="block max-w-[220px] truncate text-[12px] text-secondary" title={file.folderPath}>
-            {file.folderPath}
-          </span>
-        )
-      },
-      {
-        key: 'parse',
-        title: '解析状态',
-        width: 96,
-        render: (file) => <ParseStatusBadge status={file.parseStatus} />
-      },
-      {
-        key: 'actions',
-        title: '操作',
-        width: 140,
-        render: (file) => (
-          <span className="inline-flex items-center gap-2.5">
-            <button type="button" className="v4-link" onClick={() => openManagedLibraryFile(file.fileId)}>
-              打开
-            </button>
-            <button
-              type="button"
-              className="v4-link"
-              onClick={() => navigate(`/library?folder=${encodeURIComponent(file.folderId)}`)}
-            >
-              资料库查看
-            </button>
-          </span>
-        )
-      }
-    ]
-
-    const entryList = (entries: SchemeEngineeringFile[]): JSX.Element | null => {
-      if (entries.length === 0) return null
-      return (
-        <div className="mt-3">
-          <div className="mb-1.5 text-[12px] text-secondary">保存时索引的文件（{entries.length} 个）</div>
-          <div className="max-h-[180px] overflow-auto rounded-[10px] border border-line">
-            <table className="w-full text-[12px]">
-              <tbody>
-                {entries.map((entry) => (
-                  <tr key={entry.relativePath} className="border-b border-line last:border-b-0">
-                    <td className="whitespace-nowrap px-3 py-1.5 text-secondary">{ROLE_LABELS[entry.fileRole] ?? entry.fileRole}</td>
-                    <td className="break-all px-3 py-1.5 font-mono text-[11.5px] text-primary" title={entry.absolutePath}>
-                      {entry.absolutePath}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-1.5">
-                      {entry.existsStatus === 'exists' ? (
-                        <StatusBadge tone="success">保存时存在</StatusBadge>
-                      ) : (
-                        <StatusBadge tone="danger">保存时缺失</StatusBadge>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )
-    }
-
     return (
       <PageContainer>
         <PageTitle
-          title={detail ? `${detail.order.customerName} · ${detail.configuration.modelCode || '冷却塔'}` : '订单详情'}
+          title={detail ? `${detail.order.customerName} · ${detail.model.modelCode || '冷却塔'}` : '订单详情'}
           description={
-            detail
-              ? `创建 ${shortTime(detail.order.createdAt)} · 快照 ${shortTime(detail.snapshotCreatedAt)} · 资料库版本 ${detail.libraryVersion || '—'}`
-              : '正在读取订单快照…'
+            detail ? `创建 ${shortTime(detail.order.createdAt)} · 快照 ${shortTime(detail.snapshotCreatedAt)}` : '正在读取订单快照…'
           }
           actions={
             <SecondaryButton className="v4-print-hide" onClick={() => selectOrder(null)}>
@@ -792,25 +541,17 @@ export default function OrdersPage(): JSX.Element {
 
             {/* 产品信息 */}
             <InfoCard title="产品信息">
-              <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
                 <div className="min-w-0">
                   <div className="text-[11.5px] text-tertiary">产品型号</div>
-                  <div className="mt-1 truncate text-[14px] font-medium text-primary">{detail.configuration.modelCode || '—'}</div>
+                  <div className="mt-1 truncate text-[14px] font-medium text-primary">{detail.model.modelCode || '—'}</div>
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[11.5px] text-tertiary">规格</div>
-                  <div className="mt-1 truncate text-[14px] font-medium text-primary">{detail.configuration.configurationCode || '—'}</div>
-                </div>
-                <div className="min-w-0">
-                  <div className="text-[11.5px] text-tertiary">配置</div>
-                  <div className="mt-1 truncate text-[14px] font-medium text-primary" title={detail.configuration.configurationName}>
-                    {detail.configuration.configurationName || '—'}
-                  </div>
-                </div>
-                <div className="min-w-0">
-                  <div className="text-[11.5px] text-tertiary">配置版本</div>
-                  <div className="mt-1 text-[14px] font-medium text-primary">
-                    {detail.revision?.revisionCode ?? detail.order.revisionCode ?? '—'}
+                  <div className="text-[11.5px] text-tertiary">产品类别</div>
+                  <div className="mt-1 truncate text-[14px] font-medium text-primary">
+                    {detail.model.productCategory
+                      ? CATEGORY_LABELS[detail.model.productCategory] ?? detail.model.productCategory
+                      : '—'}
                   </div>
                 </div>
                 <div className="min-w-0">
@@ -818,27 +559,6 @@ export default function OrdersPage(): JSX.Element {
                   <div className="mt-1 text-[14px] font-medium text-primary">{detail.order.towerQty} 台</div>
                 </div>
               </div>
-            </InfoCard>
-
-            {/* 配置参数（快照） */}
-            <InfoCard title={`配置参数（${detail.specs.length} 项，快照）`}>
-              {detail.specs.length === 0 ? (
-                <div className="text-[12.5px] text-tertiary">保存时该配置没有规格参数</div>
-              ) : (
-                <div className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2 xl:grid-cols-3">
-                  {detail.specs.map((spec) => (
-                    <div key={spec.attributeKey} className="flex gap-2 border-b border-line pb-1.5 text-[12.5px]">
-                      <span className="w-[110px] shrink-0 truncate text-secondary" title={spec.attributeName}>
-                        {spec.attributeName}
-                      </span>
-                      <span className="min-w-0 flex-1 break-all font-medium text-primary">
-                        {spec.attributeValue}
-                        {spec.unit ? ` ${spec.unit}` : ''}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
             </InfoCard>
 
             {/* 异常 */}
@@ -849,10 +569,7 @@ export default function OrdersPage(): JSX.Element {
                     <div className="mb-1 font-medium">错误级异常（{errorIssues.length} 条）</div>
                     <ul className="space-y-0.5">
                       {errorIssues.map((issue, index) => (
-                        <li key={`e-${issue.code}-${index}`}>
-                          · {issue.message}
-                          {issue.source === 'file' ? '（工程文件）' : issue.source === 'library' ? '（关联资料）' : ''}
-                        </li>
+                        <li key={`e-${issue.code}-${index}`}>· {issue.message}</li>
                       ))}
                     </ul>
                   </div>
@@ -862,10 +579,7 @@ export default function OrdersPage(): JSX.Element {
                     <div className="mb-1 font-medium">提示（{warnIssues.length} 条）</div>
                     <ul className="space-y-0.5">
                       {warnIssues.map((issue, index) => (
-                        <li key={`w-${issue.code}-${index}`}>
-                          · {issue.message}
-                          {issue.source === 'file' ? '（工程文件）' : issue.source === 'library' ? '（关联资料）' : ''}
-                        </li>
+                        <li key={`w-${issue.code}-${index}`}>· {issue.message}</li>
                       ))}
                     </ul>
                   </div>
@@ -1019,142 +733,6 @@ export default function OrdersPage(): JSX.Element {
               )}
             </InfoCard>
 
-            {/* CAD 文件 */}
-            <InfoCard
-              title="CAD 文件"
-              description="历史订单只记录保存时的原始路径，不复制文件；文件现在找不到时只提示丢失，不替换成别的路径。"
-            >
-              {cadFiles.length === 0 && cadEntries.length === 0 ? (
-                <div className="text-[12.5px] text-secondary">{detail.engineering.note}</div>
-              ) : (
-                <>
-                  {cadFiles.length > 0 ? <OrderFileTable files={cadFiles} /> : null}
-                  {entryList(cadEntries)}
-                </>
-              )}
-            </InfoCard>
-
-            {/* Inventor 模型 */}
-            <InfoCard
-              title="Inventor 模型"
-              description="历史订单只记录保存时的原始路径，不复制文件；文件现在找不到时只提示丢失，不替换成别的路径。"
-            >
-              {inventorFiles.length === 0 && inventorEntries.length === 0 ? (
-                <div className="text-[12.5px] text-secondary">{detail.engineering.note}</div>
-              ) : (
-                <>
-                  {inventorFiles.length > 0 ? <OrderFileTable files={inventorFiles} /> : null}
-                  {entryList(inventorEntries)}
-                </>
-              )}
-            </InfoCard>
-
-            {/* 配置关联资料（快照 + 当前关联配置实时校验） */}
-            <InfoCard
-              title={
-                <>
-                  配置关联资料
-                  <StatusBadge tone={detail.libraryRefs.length > 0 ? 'success' : 'neutral'}>
-                    快照 {detail.libraryRefs.length} 份
-                  </StatusBadge>
-                </>
-              }
-              description="订单保存时冻结资料文件版本与 SHA-256 引用（不复制解析正文）；下方同时按订单当前关联配置实时校验资料范围，历史快照不随资料更新而改变。"
-              padding="none"
-            >
-              <div className="px-5 pb-5 pt-1">
-                <div className="text-[12.5px] font-medium text-primary">
-                  订单保存时使用的资料引用（{detail.libraryRefs.length} 份）
-                </div>
-                {detail.libraryRefs.length === 0 ? (
-                  <div className="mt-2 rounded-[10px] border border-dashed border-line px-4 py-3 text-[12px] text-tertiary">
-                    {detail.order.configurationId
-                      ? '该订单保存时配置没有可引用的关联资料，未记录资料引用快照。'
-                      : '该订单保存时没有关联配置，没有配置关联资料引用。'}
-                  </div>
-                ) : (
-                  <div className="mt-2 overflow-hidden rounded-[10px] border border-line">
-                    <DataTable
-                      columns={libraryRefColumns}
-                      rows={detail.libraryRefs}
-                      rowKey={(ref) => ref.id}
-                      density="compact"
-                      ariaLabel="订单资料引用快照"
-                    />
-                  </div>
-                )}
-
-                <div className="mt-5 border-t border-line pt-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <div className="text-[12.5px] font-medium text-primary">当前配置关联资料（实时校验）</div>
-                      <div className="mt-0.5 text-[11.5px] text-tertiary">
-                        读取路径：订单 → 当前关联配置 ID → 配置关联资料库文件夹 → 当前有效文件；只读，不修改历史快照。
-                      </div>
-                    </div>
-                    {libraryLive?.configurationId ? (
-                      <span className="text-[11px] text-tertiary" title={libraryLive.configurationId}>
-                        配置 ID：{libraryLive.configurationId.slice(0, 8)}…
-                      </span>
-                    ) : null}
-                  </div>
-                  {libraryLiveLoading ? (
-                    <div className="mt-2 text-[12px] text-tertiary">正在校验当前配置关联资料…</div>
-                  ) : libraryLiveError ? (
-                    <div className="v4-notice v4-notice-error mt-2 text-[12px]">
-                      读取当前配置关联资料失败：{libraryLiveError}
-                    </div>
-                  ) : !libraryLive ? (
-                    <div className="mt-2 text-[12px] text-tertiary">暂无当前配置关联资料信息。</div>
-                  ) : libraryLive.message ? (
-                    <div className="v4-notice v4-notice-warning mt-2 text-[12px]">{libraryLive.message}</div>
-                  ) : (
-                    <div className="mt-2">
-                      <div className="flex flex-wrap gap-1.5">
-                        {libraryLive.bindings.map((binding) => (
-                          <span
-                            key={binding.id}
-                            className="inline-flex max-w-full items-center gap-1 rounded-md border border-line bg-surface2/40 px-2 py-0.5 text-[11.5px] text-secondary"
-                            title={binding.folderPath}
-                          >
-                            <span className="max-w-[220px] truncate">{binding.folderPath}</span>
-                            <span className="text-tertiary">
-                              · {binding.folderDeleted ? '目录已删除' : `${binding.activeFileCount} 个资料`}
-                            </span>
-                          </span>
-                        ))}
-                      </div>
-                      {libraryLive.skippedFiles.length > 0 ? (
-                        <div className="v4-notice v4-notice-warning mt-2 text-[12px]">
-                          有 {libraryLive.skippedFiles.length} 个受管文件缺失或校验异常，未计入当前有效资料：
-                          {libraryLive.skippedFiles.slice(0, 3).map((item) => item.name).join('、')}
-                          {libraryLive.skippedFiles.length > 3 ? ' 等' : ''}
-                        </div>
-                      ) : null}
-                      {libraryLive.files.length === 0 ? (
-                        <div className="mt-2 rounded-[10px] border border-dashed border-line px-4 py-3 text-[12px] text-tertiary">
-                          {libraryLive.bindings.length === 0
-                            ? '该订单关联的配置尚未关联资料库文件夹。'
-                            : '该订单关联配置当前没有有效资料。'}
-                        </div>
-                      ) : (
-                        <div className="mt-2 overflow-hidden rounded-[10px] border border-line">
-                          <DataTable
-                            columns={liveLibraryColumns}
-                            rows={libraryLive.files}
-                            rowKey={(file) => file.fileId}
-                            density="compact"
-                            maxHeight={240}
-                            ariaLabel="订单当前配置关联资料"
-                          />
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </InfoCard>
-
             {/* 底部操作条 */}
             <div className="v4-actionbar v4-print-hide">
               <div className="flex flex-wrap items-center gap-2">
@@ -1215,16 +793,7 @@ export default function OrdersPage(): JSX.Element {
         </div>
       )
     },
-    { key: 'modelCode', title: '产品型号', width: 110, render: (order) => order.modelCode || '—' },
-    {
-      key: 'config',
-      title: '规格配置',
-      render: (order) => (
-        <span className="text-secondary">
-          {order.configurationCode || '—'} · {order.configurationName || '—'}
-        </span>
-      )
-    },
+    { key: 'modelCode', title: '产品型号', width: 140, render: (order) => order.modelCode || '—' },
     { key: 'towerQty', title: '数量', align: 'right', width: 72, render: (order) => <span className="font-medium">{order.towerQty}</span> },
     { key: 'createdAt', title: '创建时间', width: 138, render: (order) => <span className="whitespace-nowrap text-secondary">{shortTime(order.createdAt)}</span> },
     {
@@ -1274,7 +843,7 @@ export default function OrdersPage(): JSX.Element {
               id="ord-search"
               className="v4-input"
               value={keyword}
-              placeholder="客户 / 型号 / 配置 / 备注"
+              placeholder="客户 / 型号 / 备注"
               onChange={(event) => setKeyword(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') void loadList()

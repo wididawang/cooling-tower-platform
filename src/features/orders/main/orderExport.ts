@@ -28,7 +28,7 @@ export async function exportCustomerOrderExcel(orderId: string, targetPath: stri
 /** 默认文件名：型号-台数-客户-采购清单.xlsx（客户订单没有编号） */
 export function defaultOrderExcelName(detail: OrderDetail): string {
   const safe = (value: string): string => value.replace(/[\\/:*?"<>|]/g, '_').trim()
-  const model = safe(detail.configuration.modelCode) || '冷却塔'
+  const model = safe(detail.model.modelCode) || '冷却塔'
   const customer = safe(detail.order.customerName) || '客户'
   return `${model}-${detail.order.towerQty}台-${customer}-采购清单.xlsx`
 }

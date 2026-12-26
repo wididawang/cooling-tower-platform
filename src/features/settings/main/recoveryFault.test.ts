@@ -38,7 +38,7 @@ vi.mock('better-sqlite3', async () => ({
 vi.mock('electron', () => ({ app: { getPath: () => state.userData } }))
 vi.mock('@main/utils/logger', () => ({ logger: { info: () => {}, warn: () => {}, error: () => {} } }))
 vi.mock('@main/db', () => ({ getDb: () => state.db, closeDb: () => undefined }))
-vi.mock('@main/db/migrate', () => ({ maxMigrationVersion: async () => 47 }))
+vi.mock('@main/db/migrate', () => ({ maxMigrationVersion: async () => 48 }))
 vi.mock('@main/utils/paths', () => ({
   getBackupDir: () => state.backupDir,
   getDbPath: () => state.dbPath,

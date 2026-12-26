@@ -1,6 +1,6 @@
 import type { Result } from '@shared/result'
 
-/** V4.0 工程资料库（配置化资料库）：塔型档案 → 配置 → 规格参数 / 单台用料 / 配置版本 */
+/** 工程资料库（型号级）：塔型 → 单台用料（采购清单） */
 
 export interface EngineeringModel {
   id: string
@@ -8,40 +8,14 @@ export interface EngineeringModel {
   normKey: string
   status: string
   note: string | null
-  configCount: number
-  createdAt: string
-  updatedAt: string
-}
-
-export interface ConfigSummary {
-  id: string
-  towerModelId: string
-  modelCode: string
-  configurationCode: string
-  configurationName: string
+  /** 产品类别：closed 闭式 / open 开式（来自用料卡 kind，没有卡时为 null） */
   productCategory: string | null
-  description: string | null
-  status: string
-  isLegacyDefault: boolean
-  currentRevisionId: string | null
-  currentRevisionCode: string | null
   materialCount: number
-  specCount: number
   createdAt: string
   updatedAt: string
 }
 
-export interface ConfigSpec {
-  id: string
-  configurationId: string
-  attributeKey: string
-  attributeName: string
-  attributeValue: string
-  unit: string | null
-  createdAt: string
-}
-
-export interface ConfigMaterial {
+export interface ModelMaterial {
   id: string
   cardId: string | null
   category: string
@@ -56,205 +30,20 @@ export interface ConfigMaterial {
   note: string | null
 }
 
-export interface ConfigRevisionInfo {
-  id: string
-  configurationId: string
-  revisionCode: string
-  status: string
-  note: string | null
-  createdBy: string | null
-  createdAt: string
-}
-
-export interface ConfigIssue {
+export interface ModelIssue {
   level: 'error' | 'warn'
   code: string
   message: string
 }
 
-export interface ConfigDetail {
-  config: ConfigSummary
-  specs: ConfigSpec[]
-  materials: ConfigMaterial[]
-  revisions: ConfigRevisionInfo[]
-  issues: ConfigIssue[]
-}
-
-export interface ConfigCreateInput {
-  towerModelId: string
-  configurationCode: string
-  configurationName: string
-  productCategory?: string
-  description?: string
-}
-
-export interface ConfigUpdateInput {
-  id: string
-  configurationName: string
-  productCategory?: string
-  description?: string
-  status?: 'active' | 'disabled'
-}
-
-export interface ConfigDuplicateInput {
-  sourceId: string
-  configurationCode: string
-  configurationName: string
-}
-
-export interface SpecInput {
-  id?: string
-  configurationId: string
-  attributeKey: string
-  attributeName: string
-  attributeValue: string
-  unit?: string
-}
-
-export interface ConfigMaterialInput {
-  configurationId: string
-  category: string
-  name?: string
-  spec: string
-  unit: string
-  qtyPerTower: number | null
-  qtyBlankConfirmed?: boolean
-  note?: string
-}
-
-export interface ConfigMaterialPatch {
-  id: string
-  configurationId: string
-  category: string
-  name?: string
-  spec: string
-  unit: string
-  qtyPerTower: number | null
-  qtyBlankConfirmed?: boolean
-  note?: string
-}
-
-/** 拖入采购清单/订单配置表 Excel 识别出的单台用料行 */
-export interface MaterialImportRow {
-  /** Excel 里的行号，方便回溯 */
-  line: number
-  category: string
-  spec: string
-  unit: string
-  qtyPerTower: number | null
-  note: string | null
-  /** 需要人核对的原因（备注提到库存、原表没填数量等），没有为 null */
-  warn: string | null
-}
-
-export interface MaterialImportSkippedRow {
-  line: number
-  reason: string
-  summary: string
-}
-
-export interface MaterialImportPreview {
-  fileName: string
-  /** 抬头「型号：」，没写为 null */
-  towerModel: string | null
-  /** 抬头「数量：N台」，没写为 null */
-  headerQty: number | null
-  rows: MaterialImportRow[]
-  skipped: MaterialImportSkippedRow[]
-  warnings: string[]
-  /** 已归档到内置资料库的文件 ID（导入识别时生成） */
-  libraryFileId?: string
-  /** 归档文件夹名 */
-  libraryFolderName?: string
-}
-
-export interface MaterialImportRowInput {
-  category: string
-  spec: string
-  unit: string
-  qtyPerTower: number | null
-  qtyBlankConfirmed?: boolean
-  note?: string | null
-}
-
-export interface MaterialImportInput {
-  configurationId: string
-  mode: 'append' | 'replace'
-  sourceName?: string
-  rows: MaterialImportRowInput[]
-}
-
-export interface ConfigMaterialImportResult {
-  detail: ConfigDetail
-  added: number
-  skippedExisting: number
-  removed: number
-}
-
-export interface FileSetEntry {
-  id: string
-  relativePath: string
-  absolutePath: string
-  fileName: string
-  fileExtension: string | null
-  /** cad_main / cad / iam / ipt / other */
-  fileRole: string
-  fileSize: number | null
-  modifiedAt: string | null
-  /** 按需计算的 SHA-256（当前扫描不主动计算，保留字段） */
-  fileHash: string | null
-  existsStatus: 'exists' | 'missing' | 'unknown'
-  createdAt: string
-  updatedAt: string
-}
-
-export interface EngineeringFileSet {
-  id: string
-  configurationId: string
-  revisionId: string | null
-  cadDirectory: string | null
-  cadMainFile: string | null
-  inventorDirectory: string | null
-  inventorAssemblyFile: string | null
-  sourceRoot: string | null
-  createdAt: string
-  updatedAt: string
-}
-
-export interface FileSetIssue {
-  level: 'error' | 'warn'
-  code: string
-  message: string
-}
-
-export interface FileSetDetail {
-  configId: string
-  set: EngineeringFileSet | null
-  entries: FileSetEntry[]
-  issues: FileSetIssue[]
-  checkedAt: string
+export interface ModelDetail {
+  model: EngineeringModel
+  materials: ModelMaterial[]
+  issues: ModelIssue[]
 }
 
 export interface EngineeringApi {
   models: () => Promise<Result<EngineeringModel[]>>
-  /** 历史工程文件绑定归档信息（只读数据库，不访问本地路径、不允许扫描/打开） */
-  fileSet: (configId: string) => Promise<Result<FileSetDetail>>
-  createModel: (input: { modelCode: string; note?: string }) => Promise<Result<EngineeringModel>>
-  removeModel: (modelId: string) => Promise<Result<void>>
-  configs: (modelId?: string) => Promise<Result<ConfigSummary[]>>
-  configDetail: (configId: string) => Promise<Result<ConfigDetail>>
-  createConfig: (input: ConfigCreateInput) => Promise<Result<ConfigDetail>>
-  duplicateConfig: (input: ConfigDuplicateInput) => Promise<Result<ConfigDetail>>
-  updateConfig: (input: ConfigUpdateInput) => Promise<Result<ConfigDetail>>
-  removeConfig: (configId: string) => Promise<Result<void>>
-  saveSpec: (input: SpecInput) => Promise<Result<ConfigDetail>>
-  removeSpec: (input: { id: string; configurationId: string }) => Promise<Result<ConfigDetail>>
-  addMaterial: (input: ConfigMaterialInput) => Promise<Result<ConfigDetail>>
-  updateMaterial: (input: ConfigMaterialPatch) => Promise<Result<ConfigDetail>>
-  removeMaterial: (input: { id: string; configurationId: string }) => Promise<Result<ConfigDetail>>
-  /** 接收渲染层拖入文件的字节内容，由主进程先归档到内置资料库再从受管文件解析 */
-  parseMaterialImport: (input: { fileName: string; bytes: Uint8Array }) => Promise<Result<MaterialImportPreview>>
-  importMaterials: (input: MaterialImportInput) => Promise<Result<ConfigMaterialImportResult>>
-  confirmBlankQty: (input: { configurationId: string }) => Promise<Result<ConfigDetail>>
-  reorderMaterials: (input: { configurationId: string; orderedIds: string[] }) => Promise<Result<ConfigDetail>>
+  /** 按型号读取单台用料（采购清单）与完整性检查 */
+  modelDetail: (modelId: string) => Promise<Result<ModelDetail>>
 }

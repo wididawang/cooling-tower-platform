@@ -19,15 +19,13 @@ import type {
 
 export interface CalcMaterialInput {
   materialId: string
-  configurationId: string
-  configurationCode: string
-  configurationName: string
-  revisionCode: string
   category: string
   name: string
   spec: string
   unit: string
   qtyPerTower: number | null
+  /** 客户确认这行单台用量就留空：行保留、总量为 null，不报「单台用量为空」 */
+  qtyBlankConfirmed?: boolean
   materialCode?: string | null
 }
 
@@ -65,7 +63,7 @@ function sumByUnit(rows: ProcurementRow[]): UnitTotal[] {
 }
 
 function sourceLabel(source: ProcurementSource): string {
-  return `${source.configurationName} ${source.revisionCode} · ${source.category} ${source.name} ${source.spec}`.trim()
+  return `${source.category} ${source.name} ${source.spec}`.trim()
 }
 
 function formulaOf(row: ProcurementRow, towerQty: number): string {
@@ -121,12 +119,12 @@ export function computeProcurement(input: { towerQty: number; items: CalcMateria
       issues.push({ level: 'error', code: 'UNIT_EMPTY', message: `「${label}」没填单位`, source: 'calculation' })
     }
 
-    const dupKey = `${item.configurationId}\u0000${category}\u0000${spec}`
+    const dupKey = `${category}\u0000${spec}`
     if (dupSeen.has(dupKey)) {
       issues.push({
         level: 'error',
         code: 'DUPLICATE_MATERIAL',
-        message: `「${label}」在同一配置里重复出现，请到工程资料库核对`,
+        message: `「${label}」在同一型号里重复出现，请到工程资料库核对`,
         source: 'calculation'
       })
     }
@@ -135,7 +133,9 @@ export function computeProcurement(input: { towerQty: number; items: CalcMateria
     const perTower = item.qtyPerTower
     let validPerTower: number | null = null
     if (perTower === null || perTower === undefined || !Number.isFinite(perTower)) {
-      issues.push({ level: 'error', code: 'QTY_MISSING', message: `「${label}」单台用量为空`, source: 'calculation' })
+      if (!item.qtyBlankConfirmed) {
+        issues.push({ level: 'error', code: 'QTY_MISSING', message: `「${label}」单台用量为空`, source: 'calculation' })
+      }
     } else if (perTower <= 0) {
       issues.push({
         level: 'error',
@@ -163,10 +163,6 @@ export function computeProcurement(input: { towerQty: number; items: CalcMateria
     const mergeKey = code ? `code|${code}|${spec}|${unit}` : `attrs|${category}|${name}|${spec}|${unit}`
     const source: ProcurementSource = {
       materialId: item.materialId,
-      configurationId: item.configurationId,
-      configurationCode: item.configurationCode,
-      configurationName: item.configurationName,
-      revisionCode: item.revisionCode,
       category,
       name,
       spec,
@@ -198,7 +194,7 @@ export function computeProcurement(input: { towerQty: number; items: CalcMateria
       sources: [source],
       merged: false,
       mergeBasis: 'single',
-      origin: 'config',
+      origin: 'model',
       edited: false,
       note: null
     }

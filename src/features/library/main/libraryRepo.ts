@@ -3,7 +3,6 @@ import { getDb } from '@main/db'
 import { AppError } from '@main/utils/result'
 import type {
   AddLibraryFileVersionInput,
-  ConfigurationBoundFolder,
   DeleteFolderResult,
   LibraryFile,
   LibraryFileContentState,
@@ -13,7 +12,6 @@ import type {
   LibraryFolderSummary,
   LibraryImportDuplicate,
   LibrarySearchFilesInput,
-  ProjectLibraryBinding,
   RegisterLibraryFileInput,
   RegisterLibraryFileResult
 } from '../types'
@@ -26,9 +24,6 @@ import type {
  * - 新文件/新版本会同步写入 library_file_versions，并把解析状态重置为 pending；
  * - 解析任务状态持久化在 library_file_contents，并按文件版本绑定；
  * - 所有文件删除均为软删除，不物理删除磁盘文件或旧版本。
- *
- * 注意：project_library_bindings.project_id 实际存的是 tower_configurations.id；
- * 本文件所有关联方法都按配置 ID（tower_configurations.id）读写，不存在独立 projects 表。
  */
 
 type Db = ReturnType<typeof getDb>
@@ -417,371 +412,6 @@ export function deleteFolder(folderId: string, opts: { confirmNonEmpty?: boolean
   })
   run()
   return { deletedFolderIds: ids, deletedFileCount: fileCount }
-}
-
-// ---------- 配置关联资料库文件夹（project_library_bindings） ----------
-
-interface BindingRow {
-  id: string
-  project_id: string
-  folder_id: string
-  include_subfolders: number
-  created_at: string
-}
-
-/** 主进程内部查询结果：含受管 storage_key，只能在 main 进程内使用，不能直接返回给 Renderer */
-export interface ConfigurationLibraryFileRecord {
-  fileId: string
-  name: string
-  extension: string | null
-  mimeType: string | null
-  fileSize: number
-  versionId: string
-  versionNumber: number
-  checksum: string
-  storageKey: string
-  folderId: string
-  folderName: string
-  folderPath: string
-  parseStatus: LibraryFileContentStatus
-  parseError: string | null
-  derivedKey: string | null
-}
-
-interface ConfigurationLibraryFileRow {
-  id: string
-  name: string
-  extension: string | null
-  mime_type: string | null
-  folder_id: string
-  folder_name: string
-  version_id: string
-  version_number: number
-  version_checksum: string
-  version_storage_key: string
-  version_file_size: number
-  parse_status: string | null
-  parse_error: string | null
-  content_file_version_id: string | null
-  content_checksum: string | null
-  derived_key: string | null
-}
-
-function mapBinding(row: BindingRow): ProjectLibraryBinding {
-  return {
-    id: row.id,
-    projectId: row.project_id,
-    folderId: row.folder_id,
-    includeSubfolders: row.include_subfolders === 1,
-    createdAt: row.created_at
-  }
-}
-
-/** project_library_bindings.project_id 对应 tower_configurations.id；写入/查询前必须确认配置真实存在 */
-function requireExistingConfiguration(db: Db, rawConfigurationId: string): string {
-  const configurationId = (rawConfigurationId ?? '').trim()
-  if (!configurationId) throw new AppError('配置 ID 不能为空')
-  const row = db.prepare('SELECT id FROM tower_configurations WHERE id = ?').get(configurationId) as
-    | { id: string }
-    | undefined
-  if (!row) throw new AppError('配置不存在')
-  return row.id
-}
-
-function buildFolderPathMap(db: Db): Map<string, string> {
-  const rows = db.prepare('SELECT * FROM library_folders').all() as unknown as FolderRow[]
-  const byId = new Map(rows.map((row) => [row.id, row]))
-  const pathById = new Map<string, string>()
-  const resolvePath = (folderId: string): string => {
-    const cached = pathById.get(folderId)
-    if (cached !== undefined) return cached
-    const segments: string[] = []
-    const seen = new Set<string>()
-    let current = byId.get(folderId)
-    while (current && !seen.has(current.id)) {
-      seen.add(current.id)
-      segments.unshift(current.name)
-      current = current.parent_id ? byId.get(current.parent_id) : undefined
-    }
-    const label = segments.join(' / ')
-    pathById.set(folderId, label)
-    return label
-  }
-  for (const row of rows) resolvePath(row.id)
-  return pathById
-}
-
-/** 查询配置的原始关联记录（包含已软删除文件夹的关联，便于调用方显式处理或显示失效状态） */
-export function listBindingsByConfigurationId(configurationId: string): ProjectLibraryBinding[] {
-  const db = getDb()
-  const configId = requireExistingConfiguration(db, configurationId)
-  const rows = db
-    .prepare('SELECT * FROM project_library_bindings WHERE project_id = ? ORDER BY created_at, id')
-    .all(configId) as unknown as BindingRow[]
-  return rows.map(mapBinding)
-}
-
-/** 配置已关联的文件夹列表（带当前目录路径、有效资料数量；已软删除的目录标记 folderDeleted=true 且数量为 0） */
-export function listBoundFolders(configurationId: string): ConfigurationBoundFolder[] {
-  const db = getDb()
-  const bindings = listBindingsByConfigurationId(configurationId)
-  const pathById = buildFolderPathMap(db)
-  const allFolders = new Map(
-    (db.prepare('SELECT * FROM library_folders').all() as unknown as FolderRow[]).map((row) => [row.id, row])
-  )
-  const result = bindings.map((binding) => {
-    const folder = allFolders.get(binding.folderId)
-    const folderDeleted = !folder || folder.deleted_at !== null
-    let activeFileCount = 0
-    if (!folderDeleted) {
-      const folderIds = binding.includeSubfolders ? folderSubtreeIds(db, binding.folderId) : [binding.folderId]
-      if (folderIds.length > 0) {
-        const placeholders = folderIds.map(() => '?').join(', ')
-        const countRow = db
-          .prepare(`SELECT COUNT(*) AS n FROM library_files WHERE deleted_at IS NULL AND folder_id IN (${placeholders})`)
-          .get(...folderIds) as { n: number }
-        activeFileCount = Number(countRow.n)
-      }
-    }
-    return {
-      id: binding.id,
-      configurationId: binding.projectId,
-      folderId: binding.folderId,
-      includeSubfolders: binding.includeSubfolders,
-      createdAt: binding.createdAt,
-      folderName: folder?.name ?? '未知文件夹',
-      folderPath: pathById.get(binding.folderId) ?? folder?.name ?? '未知文件夹',
-      folderDeleted,
-      activeFileCount
-    }
-  })
-  return result.sort(
-    (left, right) => left.folderPath.localeCompare(right.folderPath, 'zh-Hans-CN') || left.folderId.localeCompare(right.folderId)
-  )
-}
-
-/** 添加配置与文件夹的关联；配置/文件夹必须真实存在且未删除；同一配置重复关联同一文件夹会被拒绝 */
-export function addFolderBinding(
-  configurationId: string,
-  folderId: string,
-  options: { includeSubfolders?: boolean } = {}
-): ProjectLibraryBinding {
-  const db = getDb()
-  const configId = requireExistingConfiguration(db, configurationId)
-  const targetFolderId = (folderId ?? '').trim()
-  if (!targetFolderId) throw new AppError('文件夹 ID 不能为空')
-  const run = db.transaction((): ProjectLibraryBinding => {
-    requireActiveFolder(db, targetFolderId)
-    const existing = db
-      .prepare('SELECT id FROM project_library_bindings WHERE project_id = ? AND folder_id = ?')
-      .get(configId, targetFolderId) as { id: string } | undefined
-    if (existing) throw new AppError('该配置已经关联此文件夹，不能重复关联')
-    const id = randomUUID()
-    const now = nowIso()
-    const includeSubfolders = options.includeSubfolders === false ? 0 : 1
-    db.prepare(
-      `INSERT INTO project_library_bindings (id, project_id, folder_id, include_subfolders, created_at)
-       VALUES (?, ?, ?, ?, ?)`
-    ).run(id, configId, targetFolderId, includeSubfolders, now)
-    return {
-      id,
-      projectId: configId,
-      folderId: targetFolderId,
-      includeSubfolders: includeSubfolders === 1,
-      createdAt: now
-    }
-  })
-  return run()
-}
-
-/** 移除配置与文件夹的关联：只删除关联记录，不删除文件夹和资料 */
-export function removeFolderBinding(configurationId: string, folderId: string): void {
-  const db = getDb()
-  const configId = requireExistingConfiguration(db, configurationId)
-  const targetFolderId = (folderId ?? '').trim()
-  if (!targetFolderId) throw new AppError('文件夹 ID 不能为空')
-  db.prepare('DELETE FROM project_library_bindings WHERE project_id = ? AND folder_id = ?').run(configId, targetFolderId)
-}
-
-/** 设置某个已关联文件夹是否包含子目录：只改关联选项，不删除文件夹和资料，也不改动其他关联 */
-export function updateFolderBindingOptions(
-  configurationId: string,
-  folderId: string,
-  options: { includeSubfolders: boolean }
-): ProjectLibraryBinding {
-  const db = getDb()
-  const configId = requireExistingConfiguration(db, configurationId)
-  const targetFolderId = (folderId ?? '').trim()
-  if (!targetFolderId) throw new AppError('文件夹 ID 不能为空')
-  if (typeof options?.includeSubfolders !== 'boolean') throw new AppError('是否包含子目录参数不合法')
-  const run = db.transaction((): ProjectLibraryBinding => {
-    requireActiveFolder(db, targetFolderId)
-    const existing = db
-      .prepare('SELECT * FROM project_library_bindings WHERE project_id = ? AND folder_id = ?')
-      .get(configId, targetFolderId) as unknown as BindingRow | undefined
-    if (!existing) throw new AppError('该配置尚未关联此文件夹')
-    db.prepare('UPDATE project_library_bindings SET include_subfolders = ? WHERE project_id = ? AND folder_id = ?').run(
-      options.includeSubfolders ? 1 : 0,
-      configId,
-      targetFolderId
-    )
-    return {
-      ...mapBinding(existing),
-      includeSubfolders: options.includeSubfolders
-    }
-  })
-  return run()
-}
-
-/**
- * 批量替换配置的关联文件夹（事务保存）：
- * - 配置真实存在、所有文件夹都必须存在且未软删除，否则整批回滚；
- * - folderIds 中有重复项直接拒绝；
- * - 传空数组表示清空该配置的关联；
- * - 已关联文件夹未显式指定 includeSubfolders 时保留原有子目录选项；新关联文件夹默认包含子目录；
- * - includeSubfoldersByFolder 可按文件夹单独覆盖子目录选项（用于保存页面保留每个文件夹的设置）。
- */
-export function replaceFolderBindings(
-  configurationId: string,
-  folderIds: string[],
-  options: {
-    includeSubfolders?: boolean
-    includeSubfoldersByFolder?: Record<string, boolean>
-    maxFolders?: number
-  } = {}
-): ProjectLibraryBinding[] {
-  const db = getDb()
-  const configId = requireExistingConfiguration(db, configurationId)
-  if (!Array.isArray(folderIds)) throw new AppError('关联文件夹列表格式不正确')
-  const ids = folderIds.map((item) => (typeof item === 'string' ? item.trim() : ''))
-  if (ids.some((id) => !id)) throw new AppError('关联文件夹 ID 不能为空')
-  const uniqueIds = new Set(ids)
-  if (uniqueIds.size !== ids.length) throw new AppError('关联文件夹列表不能包含重复文件夹')
-  const limit = options.maxFolders ?? 200
-  if (ids.length > limit) throw new AppError(`关联文件夹数量不能超过 ${limit} 个`)
-  const perFolder = options.includeSubfoldersByFolder
-  if (perFolder !== undefined) {
-    if (!perFolder || typeof perFolder !== 'object' || Array.isArray(perFolder)) {
-      throw new AppError('文件夹子目录选项格式不正确')
-    }
-    for (const [key, value] of Object.entries(perFolder)) {
-      if (!key.trim() || key.length > 80) throw new AppError('文件夹子目录选项中的文件夹 ID 不合法')
-      if (typeof value !== 'boolean') throw new AppError('文件夹子目录选项不合法')
-    }
-  }
-  const globalExplicit = typeof options.includeSubfolders === 'boolean' ? options.includeSubfolders : undefined
-  const defaultInclude = options.includeSubfolders === false ? 0 : 1
-  const run = db.transaction(() => {
-    requireExistingConfiguration(db, configId)
-    for (const folderId of ids) requireActiveFolder(db, folderId)
-    const existingRows = db
-      .prepare('SELECT folder_id, include_subfolders, created_at FROM project_library_bindings WHERE project_id = ?')
-      .all(configId) as { folder_id: string; include_subfolders: number; created_at: string }[]
-    const existingByFolder = new Map(existingRows.map((row) => [row.folder_id, row]))
-    db.prepare('DELETE FROM project_library_bindings WHERE project_id = ?').run(configId)
-    const insert = db.prepare(
-      `INSERT INTO project_library_bindings (id, project_id, folder_id, include_subfolders, created_at)
-       VALUES (?, ?, ?, ?, ?)`
-    )
-    const now = nowIso()
-    for (const folderId of ids) {
-      const existing = existingByFolder.get(folderId)
-      let includeSubfolders: number
-      if (perFolder && Object.prototype.hasOwnProperty.call(perFolder, folderId)) {
-        includeSubfolders = perFolder[folderId] ? 1 : 0
-      } else if (globalExplicit !== undefined) {
-        includeSubfolders = globalExplicit ? 1 : 0
-      } else if (existing) {
-        includeSubfolders = existing.include_subfolders ? 1 : 0
-      } else {
-        includeSubfolders = defaultInclude
-      }
-      insert.run(randomUUID(), configId, folderId, includeSubfolders, existing?.created_at ?? now)
-    }
-  })
-  run()
-  return listBindingsByConfigurationId(configId)
-}
-
-function contentMatchesVersion(row: ConfigurationLibraryFileRow): boolean {
-  return (
-    row.content_file_version_id !== null &&
-    row.content_file_version_id === row.version_id &&
-    row.content_checksum === row.version_checksum
-  )
-}
-
-/**
- * 查询配置关联文件夹（含所有有效子目录）内的有效资料：
- * - 递归范围按当前目录关系实时计算：父目录移动、新建子目录、导入新文件都会自动反映；
- * - project_library_bindings.project_id = tower_configurations.id；
- * - 排除软删除文件夹、软删除文件、没有有效版本的资料；当前版本解析状态绑定到当前版本；
- * - 多个关联文件夹范围重叠时，结果按文件去重；
- * - 返回的 storageKey/derivedKey 只供主进程 libraryService 校验与安全读取，禁止直接返回给 Renderer。
- */
-export function listFilesByConfigurationId(configurationId: string): ConfigurationLibraryFileRecord[] {
-  const db = getDb()
-  const configId = requireExistingConfiguration(db, configurationId)
-  const bindings = listBindingsByConfigurationId(configId)
-  const folderIds = new Set<string>()
-  for (const binding of bindings) {
-    if (!findFolderRow(db, binding.folderId, false)) continue
-    const ids = binding.includeSubfolders ? folderSubtreeIds(db, binding.folderId) : [binding.folderId]
-    for (const id of ids) folderIds.add(id)
-  }
-  if (folderIds.size === 0) return []
-  const placeholders = [...folderIds].map(() => '?').join(', ')
-  const rows = db
-    .prepare(
-      `SELECT f.id, f.name, f.extension, f.mime_type, f.folder_id,
-              fo.name AS folder_name,
-              v.id AS version_id, v.version_number, v.checksum AS version_checksum,
-              v.storage_key AS version_storage_key, v.file_size AS version_file_size,
-              c.status AS parse_status, c.error_message AS parse_error,
-              c.file_version_id AS content_file_version_id, c.checksum AS content_checksum,
-              c.derived_key AS derived_key
-       FROM library_files f
-       JOIN library_folders fo ON fo.id = f.folder_id AND fo.deleted_at IS NULL
-       JOIN library_file_versions v ON v.id = (
-         SELECT v2.id FROM library_file_versions v2
-         WHERE v2.file_id = f.id
-         ORDER BY v2.version_number DESC
-         LIMIT 1
-       )
-       LEFT JOIN library_file_contents c ON c.file_id = f.id
-       WHERE f.deleted_at IS NULL AND f.folder_id IN (${placeholders})`
-    )
-    .all(...folderIds) as unknown as ConfigurationLibraryFileRow[]
-  const pathById = buildFolderPathMap(db)
-  const result = rows.map((row): ConfigurationLibraryFileRecord => {
-    const matched = contentMatchesVersion(row)
-    const parseStatus = matched ? normalizeStatus(row.parse_status) : 'pending'
-    const parseError = matched ? row.parse_error ?? null : null
-    return {
-      fileId: row.id,
-      name: row.name,
-      extension: row.extension,
-      mimeType: row.mime_type,
-      fileSize: Number(row.version_file_size),
-      versionId: row.version_id,
-      versionNumber: Number(row.version_number),
-      checksum: row.version_checksum,
-      storageKey: row.version_storage_key,
-      folderId: row.folder_id,
-      folderName: row.folder_name,
-      folderPath: pathById.get(row.folder_id) ?? row.folder_name,
-      parseStatus,
-      parseError,
-      derivedKey: matched && parseStatus === 'completed' ? row.derived_key : null
-    }
-  })
-  result.sort(
-    (left, right) =>
-      left.folderPath.localeCompare(right.folderPath, 'zh-Hans-CN') ||
-      left.name.localeCompare(right.name, 'zh-Hans-CN') ||
-      left.fileId.localeCompare(right.fileId)
-  )
-  return result
 }
 
 // ---------- 文件 ----------
@@ -1268,4 +898,104 @@ export function resetLibraryFileContentForParse(fileId: string, opts: { force?: 
 /** 新版本落库后：把当前 pending 内容行重新绑定并重置解析状态（供 addLibraryFileVersion 之外的场景使用） */
 export function getCurrentParseContentState(fileId: string): LibraryFileContentState {
   return getLibraryFileContentState(fileId)
+}
+
+// ---------- 按型号匹配资料库文件（CAD 图纸按型号名自动匹配） ----------
+
+export interface ModelLibraryFileMatch {
+  fileId: string
+  name: string
+  extension: string | null
+  fileSize: number
+  versionNumber: number
+  folderId: string
+  folderPath: string
+}
+
+/** 型号编码清洗：去掉括号里的备注，如「KBL-500T（6组冷却器）」→「KBL-500T」 */
+export function cleanModelCodeForMatch(modelCode: string): string {
+  const raw = (modelCode ?? '').trim()
+  const base = raw.replace(/[（(][^）)]*[）)]/g, '').trim()
+  return (base || raw).toUpperCase()
+}
+
+/** 开塔型号在资料库里的 CAD 文件命名：500K → KEDK-500T、600K → KEDK-600T */
+const OPEN_TOWER_CAD_ALIAS: Record<string, string> = { '500K': 'KEDK-500T', '600K': 'KEDK-600T' }
+
+function modelFileCandidates(modelCode: string): string[] {
+  const base = cleanModelCodeForMatch(modelCode)
+  const list = [base]
+  const alias = OPEN_TOWER_CAD_ALIAS[base]
+  if (alias) list.push(alias)
+  return list
+}
+
+function fileStemMatchesCandidate(stem: string, candidate: string): boolean {
+  if (stem === candidate) return true
+  return stem.startsWith(`${candidate}-`) || stem.startsWith(`${candidate}_`) || stem.startsWith(`${candidate} `)
+}
+
+/** 资料库全部有效文件里，按型号名匹配到的文件（CAD / Inventor 等，不做扩展名过滤） */
+export function listModelLibraryFiles(modelCode: string): ModelLibraryFileMatch[] {
+  const db = getDb()
+  const candidates = modelFileCandidates(modelCode)
+  if (candidates.length === 0) return []
+  const rows = db
+    .prepare(
+      `SELECT f.id, f.name, f.extension, f.folder_id,
+              v.file_size, v.version_number
+       FROM library_files f
+       JOIN library_folders fo ON fo.id = f.folder_id AND fo.deleted_at IS NULL
+       JOIN library_file_versions v ON v.id = (
+         SELECT v2.id FROM library_file_versions v2
+         WHERE v2.file_id = f.id
+         ORDER BY v2.version_number DESC
+         LIMIT 1
+       )
+       WHERE f.deleted_at IS NULL`
+    )
+    .all() as unknown as {
+    id: string
+    name: string
+    extension: string | null
+    folder_id: string
+    file_size: number
+    version_number: number
+  }[]
+
+  const folders = db.prepare('SELECT id, parent_id, name FROM library_folders').all() as unknown as {
+    id: string
+    parent_id: string | null
+    name: string
+  }[]
+  const folderById = new Map(folders.map((folder) => [folder.id, folder]))
+  const folderPathOf = (folderId: string): string => {
+    const segments: string[] = []
+    const seen = new Set<string>()
+    let current = folderById.get(folderId)
+    while (current && !seen.has(current.id)) {
+      seen.add(current.id)
+      segments.unshift(current.name)
+      current = current.parent_id ? folderById.get(current.parent_id) : undefined
+    }
+    return segments.join(' / ')
+  }
+
+  const out: ModelLibraryFileMatch[] = []
+  for (const row of rows) {
+    const dot = row.name.lastIndexOf('.')
+    const stem = (dot > 0 ? row.name.slice(0, dot) : row.name).toUpperCase()
+    if (!candidates.some((candidate) => fileStemMatchesCandidate(stem, candidate))) continue
+    out.push({
+      fileId: row.id,
+      name: row.name,
+      extension: row.extension,
+      fileSize: Number(row.file_size),
+      versionNumber: Number(row.version_number),
+      folderId: row.folder_id,
+      folderPath: folderPathOf(row.folder_id)
+    })
+  }
+  out.sort((left, right) => left.name.localeCompare(right.name, 'zh-Hans-CN') || left.fileId.localeCompare(right.fileId))
+  return out
 }

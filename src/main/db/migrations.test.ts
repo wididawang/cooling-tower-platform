@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { applyMigrations } from '../../test/migrateForTest'
 import { ShimDb } from '../../test/sqliteShim'
 
-const EXPECTED_MIGRATIONS = 47
+const EXPECTED_MIGRATIONS = 48
 // 24 个迁移文件里的 CREATE [UNIQUE] INDEX 总数：45
 // 0025 数据安全与索引性能：新增 7 个索引（library_scan_generations 状态 1、library_files generation+path 唯一 1、
 // generation+modified 1、generation+category 1、technical_documents deleted_at 1、file_path_key 1、status+updated 1；
@@ -22,7 +22,8 @@ const EXPECTED_MIGRATIONS = 47
 // 0045 资料库全文检索：只新增 FTS5 虚拟表 library_search_fts（及其 shadow 表），普通索引数量不变
 // 0046 批量导入任务：library_import_jobs 2 个、library_import_items 2 个，共新增 4 个索引
 // 0047 全文索引映射表 library_search_ids：只新增表（主键/唯一约束走 sqlite_autoindex，不计入普通索引），普通索引数量不变
-const EXPECTED_INDEXES = 161
+// 0048 删除配置功能：删掉配置/规格/版本/工程文件/配置关联资料库/方案资料引用等 17 个索引（含订单快照与订单文件快照重建时去掉的 1 个），普通索引净减 17 个
+const EXPECTED_INDEXES = 144
 
 let dir: string
 let db: ShimDb
@@ -38,11 +39,11 @@ afterEach(() => {
 })
 
 describe('数据库迁移', () => {
-  it('空库执行一次：47 个迁移全部执行，版本 1..47 连续', () => {
+  it('空库执行一次：48 个迁移全部执行，版本 1..48 连续', () => {
     const applied = applyMigrations(db)
     expect(applied).toHaveLength(EXPECTED_MIGRATIONS)
     expect(applied[0]).toBe('0001_init.sql')
-    expect(applied[applied.length - 1]).toBe('0047_library_search_ids.sql')
+    expect(applied[applied.length - 1]).toBe('0048_drop_configurations.sql')
 
     const rows = db.prepare('SELECT version, name FROM schema_migrations ORDER BY version').all() as unknown as {
       version: number
@@ -73,14 +74,11 @@ describe('数据库迁移', () => {
       'library_files',
       'library_file_versions',
       'library_file_contents',
-      'project_library_bindings',
       'legacy_library_files',
       'legacy_library_dirs',
       'legacy_library_scan_generations',
       'materials',
       'material_cards',
-      'scheme_generations',
-      'library_usage_refs',
       'library_search_fts',
       'purchase_orders',
       'purchase_items',
@@ -122,13 +120,6 @@ describe('数据库迁移', () => {
       ])
     )
     expect(columnsOf('library_folders')).toEqual(['id', 'parent_id', 'name', 'created_at', 'updated_at', 'deleted_at'])
-    expect(columnsOf('project_library_bindings')).toEqual([
-      'id',
-      'project_id',
-      'folder_id',
-      'include_subfolders',
-      'created_at'
-    ])
     expect(columnsOf('library_file_versions')).toEqual([
       'id',
       'file_id',
@@ -193,7 +184,7 @@ describe('数据库迁移', () => {
     expect(models.map((row) => row.nominal_tonnage)).toEqual([400, 450])
   })
 
-  it('索引数量是 161 条，旧资料库表归档后 path 索引保持原样，新资料库存储路径唯一', () => {
+  it('索引数量是 144 条，旧资料库表归档后 path 索引保持原样，新资料库存储路径唯一', () => {
     applyMigrations(db)
     const row = db
       .prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%'")
@@ -217,6 +208,32 @@ describe('数据库迁移', () => {
       )
       .get() as unknown as { n: number }
     expect(Number(storageKeyUnique.n)).toBe(1)
+  })
+
+  it('0048 删掉配置功能：配置相关表与列都不在了，订单表改成型号字段', () => {
+    applyMigrations(db)
+    const tables = (
+      db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as unknown as { name: string }[]
+    ).map((row) => row.name)
+    for (const table of [
+      'tower_configurations',
+      'configuration_revisions',
+      'configuration_specs',
+      'engineering_file_sets',
+      'engineering_file_entries',
+      'project_library_bindings',
+      'library_usage_refs',
+      'scheme_generations',
+      'order_file_snapshots'
+    ]) {
+      expect(tables, `不应再有表 ${table}`).not.toContain(table)
+    }
+    const columnsOf = (table: string): string[] =>
+      (db.pragma(`table_info('${table}')`) as unknown as { name: string }[]).map((row) => row.name)
+    expect(columnsOf('material_cards')).not.toContain('configuration_id')
+    expect(columnsOf('customer_orders')).toEqual(expect.arrayContaining(['model_id', 'model_code']))
+    expect(columnsOf('customer_orders')).not.toContain('configuration_id')
+    expect(columnsOf('order_snapshots')).not.toContain('configuration_id')
   })
 })
 

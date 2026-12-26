@@ -9,7 +9,6 @@ import { ShimDb } from '../../../test/sqliteShim'
 const holder = vi.hoisted(() => ({ db: null as unknown }))
 vi.mock('@main/db', () => ({ getDb: () => holder.db }))
 
-import * as engineeringRepo from '@features/engineering/main/engineeringRepo'
 import { createOrder } from './orderService'
 import { defaultOrderExcelName, exportCustomerOrderExcel } from './orderExport'
 
@@ -30,6 +29,32 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
+let seq = 0
+const NOW = '2026-12-26T00:00:00.000Z'
+
+function seedModel(input: { modelCode: string }) {
+  seq += 1
+  const modelId = `model-${seq}`
+  db.prepare(
+    `INSERT INTO tower_models (id, model_code, norm_key, status, note, created_at, updated_at)
+     VALUES (?, ?, ?, 'active', NULL, ?, ?)`
+  ).run(modelId, input.modelCode, input.modelCode.toUpperCase(), NOW, NOW)
+  const cardId = `card-${seq}`
+  db.prepare(
+    `INSERT INTO material_cards (id, tower_model, kind, model_id, note, created_at, updated_at)
+     VALUES (?, ?, 'closed', ?, NULL, ?, ?)`
+  ).run(cardId, input.modelCode, modelId, NOW, NOW)
+  const addMaterial = (row: { category: string; spec: string; unit: string; qtyPerTower: number }) => {
+    seq += 1
+    db.prepare(
+      `INSERT INTO materials (id, category, tower_model, name, spec, unit, qty_per_tower,
+                              qty_blank_confirmed, card_id, model_id, sort_order, source, note, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 0, 'manual', NULL, ?, ?)`
+    ).run(`mat-${seq}`, row.category, input.modelCode, row.category, row.spec, row.unit, row.qtyPerTower, cardId, modelId, NOW, NOW)
+  }
+  return { modelId, addMaterial }
+}
+
 function workbookText(workbook: ExcelJS.Workbook): string {
   const parts: string[] = []
   workbook.eachSheet((sheet) => {
@@ -45,34 +70,16 @@ function workbookText(workbook: ExcelJS.Workbook): string {
 
 describe('P4 客户订单 Excel 导出（只写 Excel，不复制工程文件）', () => {
   it('导出复用采购清单模板：含客户/型号/台数/分组物料/人工调整备注，输出目录不多出文件', async () => {
-    const model = engineeringRepo.createModel({ modelCode: 'KBL-100T' })
-    const cfg = engineeringRepo.createConfig({
-      towerModelId: model.id,
-      configurationCode: 'STD',
-      configurationName: '标准配置',
-      productCategory: 'closed'
-    })
-    engineeringRepo.addMaterial({
-      configurationId: cfg.config.id,
-      category: '冷却器',
-      spec: '6×L-100',
-      unit: '台',
-      qtyPerTower: 6
-    })
-    engineeringRepo.addMaterial({
-      configurationId: cfg.config.id,
-      category: '板件',
-      spec: '1000×1000×2',
-      unit: '件',
-      qtyPerTower: 4
-    })
+    const seed = seedModel({ modelCode: 'KBL-100T' })
+    seed.addMaterial({ category: '冷却器', spec: '6×L-100', unit: '台', qtyPerTower: 6 })
+    seed.addMaterial({ category: '板件', spec: '1000×1000×2', unit: '件', qtyPerTower: 4 })
 
-    const draft = await createOrder({ customerName: '无锡测试客户', note: '月底交付', configurationId: cfg.config.id, towerQty: 2 })
+    const draft = await createOrder({ customerName: '无锡测试客户', note: '月底交付', modelId: seed.modelId, towerQty: 2 })
     const firstRowId = draft.calculation.base.rows.find((row) => row.spec === '6×L-100')!.rowId
     const order = await createOrder({
       customerName: '无锡测试客户',
       note: '月底交付',
-      configurationId: cfg.config.id,
+      modelId: seed.modelId,
       towerQty: 2,
       adjustments: {
         qtyEdits: { [firstRowId]: 15 },

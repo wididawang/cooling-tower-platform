@@ -7,33 +7,27 @@ import {
   listAllLibraryFiles,
   listFolderSummaries,
   listLibraryFiles,
+  listModelLibraryFiles,
   searchLibraryFiles,
   getLibraryFile,
   getLibraryFileVersions,
   resetLibraryFileContentForParse
 } from './libraryRepo'
 import {
-  addConfigurationLibraryBinding,
   addLibraryFileVersionFromSource,
   copyLibraryFile,
   createFolderService,
   deleteFolderService,
   deleteLibraryFileService,
   downloadLibraryFileTo,
-  getConfigurationLibraryContext,
   getLibraryFilePreview,
   importLibraryFile,
-  listConfigurationLibraryBindings,
   moveFolderService,
   moveLibraryFileService,
-  readConfigurationLibraryFileText,
-  removeConfigurationLibraryBinding,
   renameFolderService,
   renameLibraryFileService,
   resolveLibraryFileForSystemOpen,
-  restoreLibraryFileService,
-  saveConfigurationLibraryBindings,
-  updateConfigurationLibraryBinding
+  restoreLibraryFileService
 } from './libraryService'
 import { enqueueLibraryParse } from './libraryParser'
 import { rebuildLibrarySearchIndex, searchLibrary, syncLibrarySearchFile } from './librarySearch'
@@ -48,9 +42,6 @@ import {
 import { listImportJobs } from './libraryImportRepo'
 import { cleanupOrphanLibraryFiles } from './libraryOrphanCleanup'
 import type {
-  ConfigurationBoundFolder,
-  ConfigurationLibraryContext,
-  ConfigurationLibraryTextResult,
   DeleteFolderResult,
   LibraryFile,
   LibraryFilePreview,
@@ -64,7 +55,8 @@ import type {
   LibraryImportResult,
   LibraryOrphanCleanupResult,
   LibrarySearchIndexRebuildResult,
-  LibrarySearchResult
+  LibrarySearchResult,
+  ModelLibraryFile
 } from '../types'
 
 const folderNameSchema = z
@@ -75,7 +67,6 @@ const folderNameSchema = z
 const folderIdSchema = z.string().trim().min(1, '文件夹 ID 不能为空').max(80, '文件夹 ID 不合法')
 const fileIdSchema = z.string().trim().min(1, '文件 ID 不能为空').max(120, '文件 ID 不合法')
 const nullableParentSchema = z.string().trim().min(1, '目标文件夹 ID 不合法').max(80).nullable()
-const configurationIdSchema = z.string().trim().min(1, '配置 ID 不能为空').max(100, '配置 ID 不合法')
 const jobIdSchema = z.string().trim().min(1, '导入任务 ID 不能为空').max(80, '导入任务 ID 不合法')
 
 function focusedWindow(): BrowserWindow | undefined {
@@ -327,71 +318,11 @@ export function registerLibraryIpc(): void {
     return addLibraryFileVersionFromSource(fileId, picked.filePaths[0], getLibraryStorageDir())
   })
 
-  // ---------- 工程配置（tower_configurations.id）关联资料库文件夹 ----------
+  // ---------- 按型号匹配资料库文件（选型 / 方案页的 CAD 图纸自动匹配） ----------
   handle(
-    CHANNELS.library.listConfigurationBindings,
-    configurationIdSchema,
-    (configurationId): ConfigurationBoundFolder[] => listConfigurationLibraryBindings(configurationId)
-  )
-
-  handle(
-    CHANNELS.library.configurationLibraryContext,
-    configurationIdSchema,
-    (configurationId): Promise<ConfigurationLibraryContext> =>
-      getConfigurationLibraryContext(configurationId, getLibraryStorageDir())
-  )
-
-  handle(
-    CHANNELS.library.addConfigurationBinding,
-    z.object({
-      configurationId: configurationIdSchema,
-      folderId: folderIdSchema,
-      includeSubfolders: z.boolean().optional()
-    }),
-    (input): ConfigurationBoundFolder[] => addConfigurationLibraryBinding(input)
-  )
-
-  handle(
-    CHANNELS.library.removeConfigurationBinding,
-    z.object({
-      configurationId: configurationIdSchema,
-      folderId: folderIdSchema
-    }),
-    (input): ConfigurationBoundFolder[] => removeConfigurationLibraryBinding(input)
-  )
-
-  handle(
-    CHANNELS.library.updateConfigurationBinding,
-    z.object({
-      configurationId: configurationIdSchema,
-      folderId: folderIdSchema,
-      includeSubfolders: z.boolean()
-    }),
-    (input): ConfigurationBoundFolder[] => updateConfigurationLibraryBinding(input)
-  )
-
-  handle(
-    CHANNELS.library.saveConfigurationBindings,
-    z.object({
-      configurationId: configurationIdSchema,
-      folderIds: z.array(folderIdSchema).max(200, '关联文件夹数量不能超过 200 个'),
-      includeSubfolders: z.boolean().optional(),
-      includeSubfoldersByFolder: z
-        .record(z.string().max(80, '文件夹 ID 不合法'), z.boolean())
-        .refine((map) => Object.keys(map).length <= 200, '关联文件夹选项不能超过 200 个')
-        .optional()
-    }),
-    (input): ConfigurationBoundFolder[] => saveConfigurationLibraryBindings(input)
-  )
-
-  handle(
-    CHANNELS.library.readConfigurationFileText,
-    z.object({
-      configurationId: configurationIdSchema,
-      fileId: fileIdSchema
-    }),
-    (input): Promise<ConfigurationLibraryTextResult> =>
-      readConfigurationLibraryFileText(input.configurationId, input.fileId, getLibraryStorageDir())
+    CHANNELS.library.modelFiles,
+    z.string().trim().min(1, '型号不能为空').max(80, '型号过长'),
+    (modelCode): ModelLibraryFile[] => listModelLibraryFiles(modelCode)
   )
 
   // ---------- 孤儿受管副本安全清理（第 11B 前置修复） ----------

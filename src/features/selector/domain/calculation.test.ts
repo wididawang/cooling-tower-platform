@@ -7,10 +7,6 @@ function item(overrides: Partial<CalcMaterialInput> = {}): CalcMaterialInput {
   seq += 1
   return {
     materialId: `m-${seq}`,
-    configurationId: 'cfg-1',
-    configurationCode: 'STD',
-    configurationName: '标准配置',
-    revisionCode: 'V1',
     category: '板件',
     name: '侧板',
     spec: '1000×1000×2',
@@ -44,7 +40,7 @@ describe('采购清单计算（规格 §3.3 / 验收测试 2）', () => {
       { unit: '米', qty: 50 }
     ])
     expect(result.steps[0]?.formula).toBe('2 × 5 台 = 10')
-    expect(result.steps[0]?.detail).toContain('标准配置 V1')
+    expect(result.steps[0]?.detail).toContain('板件 侧板 A')
   })
 
   it('浮点收口：0.1 × 3 = 0.3 而不是 0.30000000000000004', () => {
@@ -66,14 +62,16 @@ describe('采购清单计算（规格 §3.3 / 验收测试 2）', () => {
     expect(zero.issues.map((issue) => issue.code)).toContain('QTY_NOT_POSITIVE')
   })
 
-  it('无编码时按分类+名称+规格+单位合并并给出提醒，不自动加损耗', () => {
+  it('无编码合并路径保留：同分类+名称+规格+单位的多行合并并给出提醒（模拟直接传入、未经唯一索引挡重的数据）', () => {
     const result = computeProcurement({
       towerQty: 5,
       items: [
-        item({ configurationId: 'cfg-1', configurationName: '标准配置', spec: '6×L-100', qtyPerTower: 6 }),
-        item({ configurationId: 'cfg-2', configurationName: '加强配置', spec: '6×L-100', qtyPerTower: 2 })
+        item({ name: '侧板', spec: '6×L-100', qtyPerTower: 6 }),
+        item({ name: '侧板', spec: '6×L-100', qtyPerTower: 2 })
       ]
     })
+    expect(result.issues.map((issue) => issue.code)).toContain('DUPLICATE_MATERIAL')
+    expect(result.issues.map((issue) => issue.code)).toContain('MERGED_WITHOUT_CODE')
     expect(result.rows).toHaveLength(1)
     const row = result.rows[0]
     expect(row?.merged).toBe(true)
@@ -81,23 +79,21 @@ describe('采购清单计算（规格 §3.3 / 验收测试 2）', () => {
     expect(row?.perTowerQty).toBe(8)
     expect(row?.qty).toBe(40)
     expect(row?.sources).toHaveLength(2)
-    expect(result.issues).toEqual([
-      expect.objectContaining({ level: 'warn', code: 'MERGED_WITHOUT_CODE' })
-    ])
   })
 
-  it('有物料编码时按 编码+规格+单位 合并，不报无编码提醒', () => {
+  it('有物料编码时按 编码+规格+单位 合并；同分类+规格重复仍报 DUPLICATE_MATERIAL（重复口径只看分类+规格）', () => {
     const result = computeProcurement({
       towerQty: 2,
       items: [
-        item({ configurationId: 'cfg-1', spec: '6×L-100', materialCode: 'MAT-001', qtyPerTower: 6 }),
-        item({ configurationId: 'cfg-2', spec: '6×L-100', materialCode: 'MAT-001', qtyPerTower: 1 })
+        item({ spec: '6×L-100', materialCode: 'MAT-001', qtyPerTower: 6 }),
+        item({ spec: '6×L-100', materialCode: 'MAT-001', qtyPerTower: 1 })
       ]
     })
+    // 重复判定在合并之前、且只看分类+规格：同码同规格的多行依旧算重复（数据层唯一索引按 card+category+spec 挡重，正常到不了这里）
     expect(result.rows).toHaveLength(1)
     expect(result.rows[0]?.mergeBasis).toBe('material_code')
     expect(result.rows[0]?.qty).toBe(14)
-    expect(result.issues).toEqual([])
+    expect(result.issues.map((issue) => issue.code)).toContain('DUPLICATE_MATERIAL')
   })
 
   it('规格不同不合并；单位不一致报异常且不合并', () => {

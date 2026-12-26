@@ -75,111 +75,15 @@ export interface LibraryParseEvent {
   versionNumber?: number
 }
 
-/**
- * 项目关联资料库文件夹。
- * projectId 当前实际存的是 tower_configurations.id（工程资料库里的配置 ID），
- * 不是独立 projects 表的主键。
- */
-export interface ProjectLibraryBinding {
-  id: string
-  projectId: string
-  folderId: string
-  includeSubfolders: boolean
-  createdAt: string
-}
-
-/** 配置关联的资料库文件夹（含当前目录树路径与有效资料数量；目录被软删除时 folderDeleted=true 且数量为 0） */
-export interface ConfigurationBoundFolder {
-  id: string
-  configurationId: string
-  folderId: string
-  includeSubfolders: boolean
-  createdAt: string
-  folderName: string
-  folderPath: string
-  folderDeleted: boolean
-  activeFileCount: number
-}
-
-/** 配置关联范围内可供业务读取的有效资料（不包含受管存储绝对路径或 storage_key） */
-export interface ConfigurationLibraryFile {
+/** 按型号名匹配到的资料库文件（不暴露受管存储绝对路径或 storage_key） */
+export interface ModelLibraryFile {
   fileId: string
   name: string
   extension: string | null
-  mimeType: string | null
   fileSize: number
-  versionId: string
   versionNumber: number
-  checksum: string
   folderId: string
-  folderName: string
   folderPath: string
-  parseStatus: LibraryFileContentStatus
-  parseError: string | null
-  /** 当前版本已成功解析且存在派生文本引用；实际读取必须调用统一安全读取接口 */
-  contentAvailable: boolean
-}
-
-export interface ConfigurationLibrarySkippedFile {
-  fileId: string
-  name: string
-  folderId: string
-  reason: 'storage_missing' | 'storage_size_mismatch'
-  message: string
-}
-
-export interface ConfigurationLibraryContext {
-  configurationId: string
-  bindings: ConfigurationBoundFolder[]
-  files: ConfigurationLibraryFile[]
-  skippedFiles: ConfigurationLibrarySkippedFile[]
-}
-
-export interface ConfigurationLibraryTextResult {
-  configurationId: string
-  fileId: string
-  name: string
-  versionNumber: number
-  checksum: string
-  status: LibraryFileContentStatus
-  text: string | null
-  message: string | null
-}
-
-export type LibraryUsageBusinessType = 'scheme' | 'order'
-
-/** 业务使用资料时的版本快照（只记录引用，不复制解析正文；不依赖资料后续版本或当前关联状态） */
-export interface LibraryFileUsageSnapshot {
-  configurationId: string
-  fileId: string
-  fileVersionId: string
-  versionNumber: number
-  fileName: string
-  folderId: string | null
-  folderPath: string | null
-  fileSize: number
-  checksum: string
-  parseStatus: LibraryFileContentStatus
-  /** 本次业务是否实际读取并使用了当前版本的解析文本（仅 completed 且读取成功时为 true） */
-  contentUsed: boolean
-  usedAt: string
-}
-
-export interface LibraryFileUsageRef extends LibraryFileUsageSnapshot {
-  id: string
-  businessType: LibraryUsageBusinessType
-  businessId: string
-}
-
-export interface SchemeGenerationRecord {
-  id: string
-  configurationId: string
-  revisionId: string | null
-  towerQty: number
-  customerName: string | null
-  note: string | null
-  generatedAt: string
-  refs: LibraryFileUsageRef[]
 }
 
 /** 受管存储中落盘的一个文件版本（导入/新版本的返回结果） */
@@ -461,31 +365,6 @@ export interface LibraryApi {
   /** 主进程弹文件选择框，把选中文件作为该资料的新版本存入 */
   addVersion: (fileId: string) => Promise<Result<LibraryFile | null>>
   onParseUpdated: (callback: (event: LibraryParseEvent) => void) => () => void
-  /** 工程配置（tower_configurations.id）关联资料库文件夹及统一资料读取接口 */
-  listConfigurationBindings: (configurationId: string) => Promise<Result<ConfigurationBoundFolder[]>>
-  configurationLibraryContext: (configurationId: string) => Promise<Result<ConfigurationLibraryContext>>
-  addConfigurationBinding: (input: {
-    configurationId: string
-    folderId: string
-    includeSubfolders?: boolean
-  }) => Promise<Result<ConfigurationBoundFolder[]>>
-  removeConfigurationBinding: (input: {
-    configurationId: string
-    folderId: string
-  }) => Promise<Result<ConfigurationBoundFolder[]>>
-  updateConfigurationBinding: (input: {
-    configurationId: string
-    folderId: string
-    includeSubfolders: boolean
-  }) => Promise<Result<ConfigurationBoundFolder[]>>
-  saveConfigurationBindings: (input: {
-    configurationId: string
-    folderIds: string[]
-    includeSubfolders?: boolean
-    includeSubfoldersByFolder?: Record<string, boolean>
-  }) => Promise<Result<ConfigurationBoundFolder[]>>
-  readConfigurationFileText: (input: {
-    configurationId: string
-    fileId: string
-  }) => Promise<Result<ConfigurationLibraryTextResult>>
+  /** 按型号名到资料库匹配文件（CAD 图纸自动匹配，不绑定文件夹） */
+  modelFiles: (modelCode: string) => Promise<Result<ModelLibraryFile[]>>
 }

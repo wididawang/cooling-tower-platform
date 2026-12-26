@@ -1,36 +1,24 @@
 import { randomUUID } from 'crypto'
-import { APP_VERSION } from '@shared/constants'
 import { getDb } from '@main/db'
 import { AppError } from '@main/utils/result'
 import { buildScheme } from '@features/selector/main/selectorService'
 import { applyAdjustments, validateTowerQty } from '@features/selector/domain/calculation'
-import { getConfigurationLibraryContext } from '@features/library/main/libraryService'
-import { insertLibraryUsageRefs, listLibraryUsageRefs } from '@features/library/main/libraryUsageRepo'
-import type { ConfigMaterial, ConfigRevisionInfo, ConfigSpec } from '@features/engineering/types'
-import type {
-  ManualMaterialInput,
-  SchemeAdjustments,
-  SchemeEngineeringFiles,
-  SchemeIssue,
-  SchemeResult
-} from '@features/selector/types'
+import type { ModelMaterial } from '@features/engineering/types'
+import type { ManualMaterialInput, SchemeAdjustments, SchemeIssue, SchemeResult } from '@features/selector/types'
 import type {
   OrderCalculationSnapshot,
-  OrderConfigSnapshot,
   OrderCreateInput,
   OrderDetail,
   OrderDraftUpdateInput,
-  OrderFileCheck,
-  OrderFileSnapshot,
-  OrderLibraryContext,
   OrderListQuery,
+  OrderModelSnapshot,
   OrderStatus,
   OrderSummary
 } from '@features/orders/types'
 
 /**
  * V4.0 P4 客户订单服务（主进程）：
- * - 保存订单时把当时的配置、用料、计算结果、工程文件位置冻结成快照
+ * - 保存订单时把当时的型号、单台用料、计算结果冻结成快照
  * - 历史订单只读展示快照，之后改工程资料库不影响历史订单
  * - 复制历史订单为新订单时从当前资料库重新计算，不覆盖旧单
  * - 客户订单编号已取消：不生成、不保存编号
@@ -75,41 +63,11 @@ function adjustmentKey(adj: SchemeAdjustments): string {
   return JSON.stringify(adj)
 }
 
-/** 合并计算/配置异常与工程文件异常，同一问题只报一次，warn 升级为 error */
-function mergeIssues(calcIssues: SchemeIssue[], fileIssues: SchemeIssue[]): SchemeIssue[] {
-  const out: SchemeIssue[] = []
-  const index = new Map<string, number>()
-  for (const issue of [...calcIssues, ...fileIssues]) {
-    const key = `${issue.code}|${issue.message}`
-    const at = index.get(key)
-    if (at === undefined) {
-      index.set(key, out.length)
-      out.push(issue)
-    } else if (out[at]?.level === 'warn' && issue.level === 'error') {
-      out[at] = issue
-    }
-  }
-  return out
-}
-
-function currentLibraryVersion(db: Db): string {
-  try {
-    const row = db.prepare('SELECT MAX(version) AS version FROM schema_migrations').get() as
-      | { version: number | null }
-      | undefined
-    return `${APP_VERSION} / schema v${row?.version ?? 0}`
-  } catch {
-    return APP_VERSION
-  }
-}
-
 function localDateText(iso: string): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return iso.slice(0, 10)
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
-
-// 第 10 阶段：订单不再读取、校验或冻结任何历史外部文件路径；新订单的工程资料统一记录在 libraryRefs（fileId/版本）中。
 
 // ---------- 订单行 ----------
 
@@ -119,42 +77,23 @@ interface OrderRow {
   note: string | null
   status: string
   tower_qty: number
-  configuration_id: string | null
-  revision_id: string | null
+  model_id: string | null
   model_code: string | null
-  configuration_code: string | null
-  configuration_name: string | null
-  revision_code: string | null
   created_at: string
   updated_at: string
   confirmed_at: string | null
   cancelled_at: string | null
   calculation_snapshot_json?: string | null
-  engineering_snapshot_json?: string | null
 }
 
 interface SnapshotRow {
   id: string
   order_id: string
-  configuration_id: string | null
-  revision_id: string | null
-  configuration_snapshot_json: string | null
+  model_id: string | null
+  model_code: string | null
+  model_snapshot_json: string | null
   material_snapshot_json: string | null
   calculation_snapshot_json: string | null
-  engineering_snapshot_json: string | null
-  library_version: string | null
-  created_at: string
-}
-
-interface FileSnapRow {
-  id: string
-  snapshot_id: string
-  file_type: string | null
-  original_directory: string | null
-  original_file_path: string | null
-  file_name: string | null
-  revision: string | null
-  file_exists_at_order_time: number | null
   created_at: string
 }
 
@@ -173,10 +112,7 @@ function parseJson<T>(json: string | null | undefined, fallback: T): T {
 
 function countFromRow(row: OrderRow): { rowCount: number; errorCount: number } {
   const calc = parseJson<Partial<OrderCalculationSnapshot>>(row.calculation_snapshot_json, {})
-  const eng = parseJson<Partial<SchemeEngineeringFiles>>(row.engineering_snapshot_json, {})
-  const calcIssues = calc.final?.issues ?? []
-  const fileIssues = eng.issues ?? []
-  const issues = mergeIssues(calcIssues, fileIssues)
+  const issues = calc.final?.issues ?? []
   return {
     rowCount: calc.final?.rows?.length ?? 0,
     errorCount: issues.filter((issue) => issue.level === 'error').length
@@ -191,12 +127,8 @@ function mapSummary(row: OrderRow, counts?: { rowCount: number; errorCount: numb
     note: row.note,
     status: toStatus(row.status),
     towerQty: row.tower_qty,
-    configurationId: row.configuration_id,
-    revisionId: row.revision_id,
+    modelId: row.model_id,
     modelCode: row.model_code,
-    configurationCode: row.configuration_code,
-    configurationName: row.configuration_name,
-    revisionCode: row.revision_code,
     rowCount: computed.rowCount,
     errorCount: computed.errorCount,
     createdAt: row.created_at,
@@ -207,7 +139,7 @@ function mapSummary(row: OrderRow, counts?: { rowCount: number; errorCount: numb
 }
 
 const ORDER_SELECT = `
-  SELECT o.*, s.calculation_snapshot_json, s.engineering_snapshot_json
+  SELECT o.*, s.calculation_snapshot_json
   FROM customer_orders o
   LEFT JOIN order_snapshots s ON s.order_id = o.id`
 
@@ -220,12 +152,9 @@ function readOrderWithSnapshot(db: Db, orderId: string): OrderRow {
 // ---------- 快照构建 ----------
 
 interface SnapshotPayload {
-  config: OrderConfigSnapshot
-  revision: ConfigRevisionInfo | null
-  specs: ConfigSpec[]
-  materials: ConfigMaterial[]
+  model: OrderModelSnapshot
+  materials: ModelMaterial[]
   calculation: OrderCalculationSnapshot
-  engineering: SchemeEngineeringFiles
   issues: SchemeIssue[]
 }
 
@@ -237,21 +166,11 @@ function buildSnapshotPayload(scheme: SchemeResult, adjustments: SchemeAdjustmen
     issues: scheme.issues
   }
   const final = applyAdjustments(base, adjustments)
-  const engineering: SchemeEngineeringFiles = {
-    ...scheme.engineeringFiles,
-    checkedAt: nowIso()
-  }
-  const issues = mergeIssues(final.issues, engineering.issues)
   return {
-    config: {
-      modelCode: scheme.config.modelCode,
-      configurationCode: scheme.config.configurationCode,
-      configurationName: scheme.config.configurationName,
-      productCategory: scheme.config.productCategory,
-      status: scheme.config.status
+    model: {
+      modelCode: scheme.model.modelCode,
+      productCategory: scheme.model.productCategory
     },
-    revision: scheme.revision,
-    specs: scheme.specs,
     materials: scheme.rawMaterials,
     calculation: {
       // 客户名称和备注存进订单表，这里只冻结采购计算
@@ -259,8 +178,7 @@ function buildSnapshotPayload(scheme: SchemeResult, adjustments: SchemeAdjustmen
       adjustments,
       final
     },
-    engineering,
-    issues
+    issues: final.issues
   }
 }
 
@@ -268,10 +186,9 @@ interface InsertOrderInput {
   customerName: string
   note: string | null
   towerQty: number
-  configurationId: string
+  modelId: string
   adjustments: SchemeAdjustments
   confirm: boolean
-  libraryRootDir: string
 }
 
 async function insertOrder(db: Db, input: InsertOrderInput): Promise<string> {
@@ -283,15 +200,12 @@ async function insertOrder(db: Db, input: InsertOrderInput): Promise<string> {
   const qtyError = validateTowerQty(input.towerQty)
   if (qtyError) throw new AppError(qtyError)
 
-  const scheme = await buildScheme(
-    {
-      configurationId: input.configurationId,
-      towerQty: input.towerQty,
-      customerName,
-      note: note ?? undefined
-    },
-    { libraryRootDir: input.libraryRootDir, recordUsage: false }
-  )
+  const scheme = await buildScheme({
+    modelId: input.modelId,
+    towerQty: input.towerQty,
+    customerName,
+    note: note ?? undefined
+  })
   const adjustments = sanitizeAdjustments(input.adjustments)
   const payload = buildSnapshotPayload(scheme, adjustments)
   const errors = payload.issues.filter((issue) => issue.level === 'error')
@@ -306,50 +220,35 @@ async function insertOrder(db: Db, input: InsertOrderInput): Promise<string> {
     const status: OrderStatus = input.confirm ? 'confirmed' : 'draft'
     db.prepare(
       `INSERT INTO customer_orders (
-         id, customer_name, note, status, tower_qty, configuration_id, revision_id,
-         model_code, configuration_code, configuration_name, revision_code,
+         id, customer_name, note, status, tower_qty, model_id, model_code,
          created_at, updated_at, confirmed_at, cancelled_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
     ).run(
       orderId,
       customerName,
       note,
       status,
       input.towerQty,
-      scheme.config.id,
-      scheme.revision?.id ?? null,
-      scheme.config.modelCode,
-      scheme.config.configurationCode,
-      scheme.config.configurationName,
-      scheme.revision?.revisionCode ?? null,
+      scheme.model.id,
+      scheme.model.modelCode,
       now,
       now,
       input.confirm ? now : null
     )
     db.prepare(
       `INSERT INTO order_snapshots (
-         id, order_id, configuration_id, revision_id,
-         configuration_snapshot_json, material_snapshot_json, calculation_snapshot_json,
-         engineering_snapshot_json, library_version, created_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         id, order_id, model_id, model_code,
+         model_snapshot_json, material_snapshot_json, calculation_snapshot_json, created_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       snapshotId,
       orderId,
-      scheme.config.id,
-      scheme.revision?.id ?? null,
-      JSON.stringify({ config: payload.config, revision: payload.revision, specs: payload.specs }),
+      scheme.model.id,
+      scheme.model.modelCode,
+      JSON.stringify(payload.model),
       JSON.stringify(payload.materials),
       JSON.stringify(payload.calculation),
-      JSON.stringify(payload.engineering),
-      currentLibraryVersion(db),
       now
-    )
-    // 订单资料引用与订单、快照同一事务落库；任一步失败整单回滚，不留下错误的使用快照
-    insertLibraryUsageRefs(
-      db,
-      'order',
-      orderId,
-      scheme.library.refs.map((ref) => ({ ...ref, usedAt: now }))
     )
     return orderId
   })
@@ -358,19 +257,14 @@ async function insertOrder(db: Db, input: InsertOrderInput): Promise<string> {
 
 // ---------- 写操作 ----------
 
-export interface OrderLibraryOptions {
-  libraryRootDir?: string
-}
-
-export async function createOrder(input: OrderCreateInput, options: OrderLibraryOptions = {}): Promise<OrderDetail> {
+export async function createOrder(input: OrderCreateInput): Promise<OrderDetail> {
   const orderId = await insertOrder(getDb(), {
     customerName: input.customerName,
     note: input.note ?? null,
     towerQty: input.towerQty,
-    configurationId: input.configurationId,
+    modelId: input.modelId,
     adjustments: input.adjustments ?? emptyAdjustments(),
-    confirm: input.confirm === true,
-    libraryRootDir: options.libraryRootDir ?? ''
+    confirm: input.confirm === true
   })
   return getOrderDetail(orderId)
 }
@@ -438,31 +332,28 @@ export function cancelOrder(orderId: string): OrderDetail {
 }
 
 /** 复制历史订单为新订单：从当前资料库重新计算并建新快照，不覆盖旧单 */
-export async function duplicateOrder(orderId: string, options: OrderLibraryOptions = {}): Promise<OrderDetail> {
+export async function duplicateOrder(orderId: string): Promise<OrderDetail> {
   const db = getDb()
   const row = readOrderWithSnapshot(db, orderId)
-  if (!row.configuration_id) throw new AppError('原订单没有关联配置，无法按当前资料库重新计算')
-  const configExists = db
-    .prepare('SELECT id, configuration_name FROM tower_configurations WHERE id = ?')
-    .get(row.configuration_id) as { id: string; configuration_name: string } | undefined
-  if (!configExists) {
-    throw new AppError('原订单对应的配置已不存在，无法从当前资料库重算；请到「智能选型」重新选择配置并生成方案')
+  if (!row.model_id) throw new AppError('原订单没有关联型号，无法按当前资料库重新计算')
+  const modelExists = db.prepare('SELECT id FROM tower_models WHERE id = ?').get(row.model_id) as
+    | { id: string }
+    | undefined
+  if (!modelExists) {
+    throw new AppError('原订单对应的型号已不存在，无法从当前资料库重算；请到「智能选型」重新选择型号并生成方案')
   }
   const sourceDate = localDateText(row.created_at)
   const baseNote = (row.note ?? '').trim()
   const suffix = `复制自 ${sourceDate} 的订单`
   const note = baseNote ? `${baseNote}；${suffix}` : suffix
-  return createOrder(
-    {
-      customerName: row.customer_name,
-      note: note.slice(0, 300),
-      configurationId: row.configuration_id,
-      towerQty: row.tower_qty,
-      adjustments: emptyAdjustments(),
-      confirm: false
-    },
-    options
-  )
+  return createOrder({
+    customerName: row.customer_name,
+    note: note.slice(0, 300),
+    modelId: row.model_id,
+    towerQty: row.tower_qty,
+    adjustments: emptyAdjustments(),
+    confirm: false
+  })
 }
 
 // ---------- 读操作 ----------
@@ -485,10 +376,7 @@ export function listOrders(query: OrderListQuery = {}): OrderSummary[] {
     if (from && date < from) continue
     if (to && date > to) continue
     if (keyword) {
-      const haystack = [row.customer_name, row.model_code, row.configuration_name, row.note, row.revision_code]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
+      const haystack = [row.customer_name, row.model_code, row.note].filter(Boolean).join(' ').toLowerCase()
       if (!haystack.includes(keyword)) continue
     }
     out.push(mapSummary(row))
@@ -504,14 +392,9 @@ export function getOrderDetail(orderId: string): OrderDetail {
     .get(orderId) as unknown as SnapshotRow | undefined
   if (!snapshot) throw new AppError('订单快照缺失')
 
-  const configSnap = parseJson<{
-    config?: OrderConfigSnapshot
-    revision?: ConfigRevisionInfo | null
-    specs?: ConfigSpec[]
-  }>(snapshot.configuration_snapshot_json, {})
-  const materials = parseJson<ConfigMaterial[]>(snapshot.material_snapshot_json, [])
+  const modelSnap = parseJson<Partial<OrderModelSnapshot>>(snapshot.model_snapshot_json, {})
+  const materials = parseJson<ModelMaterial[]>(snapshot.material_snapshot_json, [])
   const calculation = parseJson<OrderCalculationSnapshot | null>(snapshot.calculation_snapshot_json, null)
-  const engineering = parseJson<SchemeEngineeringFiles | null>(snapshot.engineering_snapshot_json, null)
 
   const emptyCalc: OrderCalculationSnapshot = {
     base: { rows: [], steps: [], totalsByUnit: [], issues: [] },
@@ -519,40 +402,11 @@ export function getOrderDetail(orderId: string): OrderDetail {
     final: { rows: [], steps: [], totalsByUnit: [], issues: [] }
   }
   const calc = calculation ?? emptyCalc
-  const eng: SchemeEngineeringFiles = engineering ?? {
-    status: 'not_bound',
-    set: null,
-    entries: [],
-    issues: [],
-    note: '保存时没有工程文件信息',
-    checkedAt: snapshot.created_at
-  }
-  const issues = mergeIssues(calc.final.issues ?? [], eng.issues ?? [])
+  const issues = calc.final.issues ?? []
 
-  const fileRows = db
-    .prepare('SELECT * FROM order_file_snapshots WHERE snapshot_id = ? ORDER BY file_type, created_at')
-    .all(snapshot.id) as unknown as FileSnapRow[]
-  const files: OrderFileCheck[] = fileRows.map((file) => {
-    const snapshotFile: OrderFileSnapshot = {
-      id: file.id,
-      fileType: file.file_type ?? 'other',
-      originalDirectory: file.original_directory,
-      originalFilePath: file.original_file_path,
-      fileName: file.file_name,
-      revision: file.revision,
-      fileExistsAtOrderTime: file.file_exists_at_order_time === 1,
-      createdAt: file.created_at
-    }
-    // 历史外部路径快照仅作归档展示，不再访问磁盘判断存在性
-    return { ...snapshotFile, existsNow: false, archived: true }
-  })
-
-  const config: OrderConfigSnapshot = configSnap.config ?? {
-    modelCode: row.model_code ?? '',
-    configurationCode: row.configuration_code ?? '',
-    configurationName: row.configuration_name ?? '',
-    productCategory: null,
-    status: 'active'
+  const model: OrderModelSnapshot = {
+    modelCode: modelSnap.modelCode ?? row.model_code ?? '',
+    productCategory: modelSnap.productCategory ?? null
   }
 
   const summary = mapSummary(row, {
@@ -562,59 +416,15 @@ export function getOrderDetail(orderId: string): OrderDetail {
   // 订单当前客户名/备注始终以订单表为准
   summary.customerName = row.customer_name
   summary.note = row.note
-  const libraryRefs = listLibraryUsageRefs('order', orderId)
 
   return {
     order: summary,
     snapshotId: snapshot.id,
-    configuration: config,
-    revision: configSnap.revision ?? null,
-    specs: configSnap.specs ?? [],
+    model,
     rawMaterials: materials,
     calculation: calc,
-    engineering: eng,
-    files,
     issues,
-    libraryRefs,
-    libraryVersion: snapshot.library_version ?? '',
     snapshotCreatedAt: snapshot.created_at
-  }
-}
-
-/**
- * 订单当前关联配置的实时资料范围：
- * 始终按 customer_orders.configuration_id → tower_configurations.id → 配置关联资料库读取，
- * 不复用订单 ID 当配置 ID；无配置订单明确返回空范围与提示，不读取任何资料库内容。
- */
-export async function getOrderLibraryContext(orderId: string, rootDir: string): Promise<OrderLibraryContext> {
-  const db = getDb()
-  const row = db
-    .prepare('SELECT id, configuration_id FROM customer_orders WHERE id = ?')
-    .get(orderId) as { id: string; configuration_id: string | null } | undefined
-  if (!row) throw new AppError('订单不存在或已被删除')
-  const configurationId = (row.configuration_id ?? '').trim() || null
-  if (!configurationId) {
-    return {
-      orderId,
-      configurationId: null,
-      bindings: [],
-      files: [],
-      skippedFiles: [],
-      message: '订单未关联配置，没有配置关联资料'
-    }
-  }
-  const config = db.prepare('SELECT id FROM tower_configurations WHERE id = ?').get(configurationId) as
-    | { id: string }
-    | undefined
-  if (!config) throw new AppError('订单关联的配置已不存在，无法读取配置关联资料')
-  const context = await getConfigurationLibraryContext(configurationId, rootDir)
-  return {
-    orderId,
-    configurationId,
-    bindings: context.bindings,
-    files: context.files,
-    skippedFiles: context.skippedFiles,
-    message: null
   }
 }
 

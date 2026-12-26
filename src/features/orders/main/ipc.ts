@@ -3,15 +3,13 @@ import { z } from 'zod'
 import { CHANNELS } from '@shared/channels'
 import { handle } from '@main/ipc/registerIpc'
 import { validateTowerQty } from '@features/selector/domain/calculation'
-import { getLibraryStorageDir } from '@main/utils/paths'
-import type { OrderDetail, OrderLibraryContext, OrderSummary } from '@features/orders/types'
+import type { OrderDetail, OrderSummary } from '@features/orders/types'
 import {
   cancelOrder,
   confirmOrder,
   createOrder,
   duplicateOrder,
   getOrderDetail,
-  getOrderLibraryContext,
   listOrders,
   updateDraftOrder
 } from '@features/orders/main/orderService'
@@ -42,7 +40,7 @@ export function registerOrdersIpc(): void {
     z.object({
       customerName: z.string().trim().min(1, '客户名称不能为空').max(80),
       note: z.string().trim().max(300).optional(),
-      configurationId: z.string().trim().min(1, '缺少配置').max(80),
+      modelId: z.string().trim().min(1, '缺少型号').max(80),
       towerQty: z
         .number()
         .int()
@@ -55,22 +53,19 @@ export function registerOrdersIpc(): void {
         {
           operation: 'order.create',
           objectType: 'customer_order',
-          businessId: input.configurationId,
+          businessId: input.modelId,
           detail: { customerName: input.customerName, towerQty: input.towerQty, confirm: input.confirm === true }
         },
         () =>
-          createOrder(
-            {
-              customerName: input.customerName,
-              note: input.note,
-              configurationId: input.configurationId,
-              towerQty: input.towerQty,
-              adjustments: input.adjustments,
-              confirm: input.confirm
-            },
-            { libraryRootDir: getLibraryStorageDir() }
-          ),
-        (detail) => ({ objectId: detail.order.id, detail: { status: detail.order.status, libraryRefCount: detail.libraryRefs.length } })
+          createOrder({
+            customerName: input.customerName,
+            note: input.note,
+            modelId: input.modelId,
+            towerQty: input.towerQty,
+            adjustments: input.adjustments,
+            confirm: input.confirm
+          }),
+        (detail) => ({ objectId: detail.order.id, detail: { status: detail.order.status, rowCount: detail.order.rowCount } })
       )
   )
 
@@ -89,12 +84,6 @@ export function registerOrdersIpc(): void {
   )
 
   handle(CHANNELS.orders.detail, idSchema, (orderId): OrderDetail => getOrderDetail(orderId))
-
-  handle(
-    CHANNELS.orders.libraryContext,
-    idSchema,
-    (orderId): Promise<OrderLibraryContext> => getOrderLibraryContext(orderId, getLibraryStorageDir())
-  )
 
   handle(
     CHANNELS.orders.updateDraft,
@@ -120,7 +109,7 @@ export function registerOrdersIpc(): void {
     (orderId): Promise<OrderDetail> =>
       withAuditAsync(
         { operation: 'order.duplicate', objectType: 'customer_order', objectId: orderId },
-        () => duplicateOrder(orderId, { libraryRootDir: getLibraryStorageDir() }),
+        () => duplicateOrder(orderId),
         (detail) => ({ detail: { newOrderId: detail.order.id } })
       )
   )

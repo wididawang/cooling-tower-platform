@@ -1,12 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Database, FileCheck2, Minus, Plus, ShieldCheck } from 'lucide-react'
-import type {
-  ConfigDetail,
-  ConfigSummary,
-  ConfigurationLibraryContext,
-  EngineeringModel
-} from '@shared/types'
+import type { EngineeringModel, ModelDetail, ModelLibraryFile } from '@shared/types'
 import { validateTowerQty } from '@features/selector/domain/calculation'
 import {
   InfoCard,
@@ -24,8 +19,8 @@ import { toastError, toastSuccess } from '@renderer/store/toastStore'
 
 /**
  * 智能选型（V4.0 极简商务风）：
- * STEP 01 客户信息 → STEP 02 产品选择 → STEP 03 数量设置 → STEP 04 资料匹配 → 生成采购方案
- * 规则保持：配置必须明确选择，不做名称模糊匹配；不确定的型号/配置显示「待确认」，不自动猜。
+ * STEP 01 客户信息 → STEP 02 产品选择（只选产品类别 + 冷却塔型号）→ STEP 03 数量设置 → STEP 04 资料匹配 → 生成采购方案
+ * 选了型号后自动读取该型号的单台用料（采购清单），并按型号名到资料库匹配 CAD 图纸；不再有「配置」层。
  */
 
 const CATEGORY_OPTIONS = [
@@ -44,7 +39,6 @@ interface SelectorDraft {
   note: string
   categoryFilter: string
   modelId: string
-  configId: string
   towerQty: string
   savedAt: string
 }
@@ -61,7 +55,6 @@ function readDraft(): SelectorDraft | null {
       note: typeof parsed.note === 'string' ? parsed.note : '',
       categoryFilter: typeof parsed.categoryFilter === 'string' ? parsed.categoryFilter : 'all',
       modelId: typeof parsed.modelId === 'string' ? parsed.modelId : '',
-      configId: typeof parsed.configId === 'string' ? parsed.configId : '',
       towerQty: typeof parsed.towerQty === 'string' ? parsed.towerQty : '1',
       savedAt: typeof parsed.savedAt === 'string' ? parsed.savedAt : ''
     }
@@ -105,13 +98,19 @@ function toneToBadge(tone: MatchTone): { tone: StatusTone; text: string } {
   }
 }
 
+const CAD_EXTENSIONS = ['dwg', 'dxf']
+const INVENTOR_EXTENSIONS = ['iam', 'ipt', 'idw', 'ipn']
+
+function hasExtension(file: ModelLibraryFile, extensions: string[]): boolean {
+  return extensions.includes((file.extension ?? '').toLowerCase())
+}
+
 export default function SelectorPage(): JSX.Element {
   const navigate = useNavigate()
   const draftRef = useRef<SelectorDraft | null>(readDraft())
   const restoredRef = useRef(false)
 
   const [models, setModels] = useState<EngineeringModel[]>([])
-  const [configs, setConfigs] = useState<ConfigSummary[]>([])
   const [loading, setLoading] = useState(true)
 
   const [customerName, setCustomerName] = useState(() => draftRef.current?.customerName ?? '')
@@ -120,9 +119,8 @@ export default function SelectorPage(): JSX.Element {
   const [orderNote, setOrderNote] = useState(() => draftRef.current?.note ?? '')
   const [categoryFilter, setCategoryFilter] = useState(() => draftRef.current?.categoryFilter ?? 'all')
   const [modelId, setModelId] = useState('')
-  const [configId, setConfigId] = useState('')
-  const [configDetail, setConfigDetail] = useState<ConfigDetail | null>(null)
-  const [libraryContext, setLibraryContext] = useState<ConfigurationLibraryContext | null>(null)
+  const [modelDetail, setModelDetail] = useState<ModelDetail | null>(null)
+  const [modelFiles, setModelFiles] = useState<ModelLibraryFile[]>([])
   const [detailLoading, setDetailLoading] = useState(false)
   const [towerQty, setTowerQty] = useState(() => draftRef.current?.towerQty || '1')
   const [busy, setBusy] = useState(false)
@@ -130,25 +128,20 @@ export default function SelectorPage(): JSX.Element {
   useEffect(() => {
     let cancelled = false
     void (async () => {
-      const [modelRes, configRes] = await Promise.all([window.api.engineering.models(), window.api.engineering.configs()])
+      const modelRes = await window.api.engineering.models()
       if (cancelled) return
       if (!modelRes.ok) toastError(modelRes.error)
-      if (!configRes.ok) toastError(configRes.error)
       const nextModels = modelRes.ok ? modelRes.data : []
-      const nextConfigs = configRes.ok ? configRes.data : []
       setModels(nextModels)
-      setConfigs(nextConfigs)
       setLoading(false)
 
-      // 恢复上次草稿里的型号 / 配置（只在列表里确实存在时才恢复）
+      // 恢复上次草稿里的型号（只在列表里确实存在时才恢复）
       const draft = draftRef.current
       if (draft && !restoredRef.current) {
         restoredRef.current = true
         const hasModel = nextModels.some((item) => item.id === draft.modelId)
-        const hasConfig = nextConfigs.some((item) => item.id === draft.configId)
         if (hasModel) setModelId(draft.modelId)
-        if (hasConfig) setConfigId(draft.configId)
-        if (draft.customerName || draft.projectName || draft.contactName || draft.note || hasConfig) {
+        if (draft.customerName || draft.projectName || draft.contactName || draft.note || hasModel) {
           toastSuccess('已恢复上次保存的选型草稿')
         }
       }
@@ -158,66 +151,54 @@ export default function SelectorPage(): JSX.Element {
     }
   }, [])
 
-  // 选了配置后拉详情与配置关联资料（统一内置资料库），用于技术参数与 STEP 04 资料匹配
+  // 选了型号后：自动读取该型号的单台用料（采购清单）并按型号名匹配资料库 CAD
   useEffect(() => {
-    setLibraryContext(null)
-    if (!configId) {
-      setConfigDetail(null)
-      return
-    }
+    setModelDetail(null)
+    setModelFiles([])
+    if (!modelId) return
+    const model = models.find((item) => item.id === modelId)
+    if (!model) return
     let cancelled = false
     setDetailLoading(true)
     void (async () => {
-      const [detailRes, libraryRes] = await Promise.all([
-        window.api.engineering.configDetail(configId),
-        window.api.library.configurationLibraryContext(configId)
+      const [detailRes, filesRes] = await Promise.all([
+        window.api.engineering.modelDetail(modelId),
+        window.api.library.modelFiles(model.modelCode)
       ])
       if (cancelled) return
       setDetailLoading(false)
       if (!detailRes.ok) {
         toastError(detailRes.error)
-        setConfigDetail(null)
+        setModelDetail(null)
       } else {
-        setConfigDetail(detailRes.data)
+        setModelDetail(detailRes.data)
       }
-      if (libraryRes.ok) {
-        setLibraryContext(libraryRes.data)
+      if (filesRes.ok) {
+        setModelFiles(filesRes.data)
       } else {
-        setLibraryContext(null)
-        toastError(libraryRes.error)
+        setModelFiles([])
+        toastError(filesRes.error)
       }
     })()
     return () => {
       cancelled = true
     }
-  }, [configId])
+  }, [modelId, models])
 
   const visibleModels = useMemo(() => {
-    if (categoryFilter === 'all') return models.filter((model) => model.configCount > 0)
-    const allowed = new Set(
-      configs.filter((cfg) => cfg.productCategory === categoryFilter).map((cfg) => cfg.towerModelId)
-    )
-    return models.filter((model) => allowed.has(model.id))
-  }, [models, configs, categoryFilter])
+    if (categoryFilter === 'all') return models.filter((model) => model.materialCount > 0)
+    return models.filter((model) => model.productCategory === categoryFilter && model.materialCount > 0)
+  }, [models, categoryFilter])
 
-  const modelConfigs = useMemo(() => configs.filter((cfg) => cfg.towerModelId === modelId), [configs, modelId])
-  const selectedConfig = useMemo(() => configs.find((cfg) => cfg.id === configId) ?? null, [configs, configId])
+  const selectedModel = useMemo(() => models.find((model) => model.id === modelId) ?? null, [models, modelId])
 
   const changeCategory = (value: string): void => {
     setCategoryFilter(value)
     setModelId('')
-    setConfigId('')
   }
 
   const changeModel = (value: string): void => {
     setModelId(value)
-    setConfigId('')
-  }
-
-  // 规格 = 配置编码，配置 = 配置名称；两者指向同一条配置记录，选任意一个都会确定配置
-  const changeSpecCode = (code: string): void => {
-    const matched = modelConfigs.find((cfg) => cfg.configurationCode === code)
-    setConfigId(matched?.id ?? '')
   }
 
   const qtyNum = Number(towerQty.trim())
@@ -228,99 +209,64 @@ export default function SelectorPage(): JSX.Element {
     setTowerQty(String(next))
   }
 
-  const currentStep = !customerName.trim() ? 'customer' : !configId ? 'product' : qtyError ? 'qty' : 'match'
+  const currentStep = !customerName.trim() ? 'customer' : !modelId ? 'product' : qtyError ? 'qty' : 'match'
   const completedSteps = STEPS.map((s) => s.key).slice(0, STEPS.findIndex((s) => s.key === currentStep))
 
   // ---------- STEP 04 资料匹配 ----------
   const matchRows: MatchRow[] = useMemo(() => {
-    if (!configId) {
-      return [
-        { label: '单台用料是否匹配', tone: 'pending', text: '待确认' },
-        { label: 'CAD 图纸是否存在', tone: 'pending', text: '待确认' },
-        { label: 'Inventor 模型是否存在', tone: 'pending', text: '待确认' },
-        { label: '关联资料是否可用', tone: 'pending', text: '待确认' },
-        { label: '是否存在未确认资料', tone: 'pending', text: '待确认' }
-      ]
+    const pendingRows: MatchRow[] = [
+      { label: '单台用料是否匹配', tone: 'pending', text: '待确认' },
+      { label: 'CAD 图纸是否存在', tone: 'pending', text: '待确认' },
+      { label: 'Inventor 模型是否存在', tone: 'pending', text: '待确认' },
+      { label: '是否存在未确认资料', tone: 'pending', text: '待确认' }
+    ]
+    if (!modelId) return pendingRows
+    if (detailLoading && !modelDetail) {
+      return pendingRows.map((row) => ({ ...row, tone: 'loading' as MatchTone, text: '检查中' }))
     }
-    if (detailLoading && !configDetail) {
-      return [
-        { label: '单台用料是否匹配', tone: 'loading', text: '检查中' },
-        { label: 'CAD 图纸是否存在', tone: 'loading', text: '检查中' },
-        { label: 'Inventor 模型是否存在', tone: 'loading', text: '检查中' },
-        { label: '关联资料是否可用', tone: 'loading', text: '检查中' },
-        { label: '是否存在未确认资料', tone: 'loading', text: '检查中' }
-      ]
-    }
-    const issues = configDetail?.issues ?? []
-    const materials = configDetail?.materials ?? []
+    const issues = modelDetail?.issues ?? []
+    const materials = modelDetail?.materials ?? []
     const qtyMissing = issues.some((issue) => issue.code === 'QTY_MISSING')
-    const materialError = issues.some((issue) => issue.level === 'error' && issue.code === 'QTY_MISSING')
     const materialRow: MatchRow =
       materials.length === 0
-        ? { label: '单台用料是否匹配', tone: 'warn', text: '待补全', detail: '这套配置还没有单台用料，到工程资料库维护' }
-        : qtyMissing || materialError
-          ? {
-              label: '单台用料是否匹配',
-              tone: 'warn',
-              text: '待补全',
-              detail: '有物料单台用量为空或字段不完整'
-            }
+        ? { label: '单台用料是否匹配', tone: 'warn', text: '待补全', detail: '这个型号还没有单台用料' }
+        : qtyMissing
+          ? { label: '单台用料是否匹配', tone: 'warn', text: '待补全', detail: '有物料单台用量为空或字段不完整' }
           : { label: '单台用料是否匹配', tone: 'ok', text: `已匹配 · ${materials.length} 条` }
 
-    const libraryFiles = libraryContext?.files ?? []
-    const libraryBindings = libraryContext?.bindings ?? []
-    const librarySkipped = libraryContext?.skippedFiles ?? []
-    const cadLibFiles = libraryFiles.filter((file) => ['dwg', 'dxf'].includes((file.extension ?? '').toLowerCase()))
-    const invLibFiles = libraryFiles.filter((file) => ['iam', 'ipt', 'idw', 'ipn'].includes((file.extension ?? '').toLowerCase()))
-    const cadRow: MatchRow = !libraryContext
-      ? { label: 'CAD 图纸是否存在', tone: 'warn', text: '待检查', detail: '配置关联资料尚未读取' }
-      : libraryBindings.length === 0
-        ? { label: 'CAD 图纸是否存在', tone: 'warn', text: '未关联', detail: '到工程资料库的「关联资料库」页签关联资料库文件夹' }
-        : cadLibFiles.length === 0
-          ? { label: 'CAD 图纸是否存在', tone: 'warn', text: '暂无图纸', detail: `已关联资料库，但暂无 DWG/DXF 受管文件（共 ${libraryFiles.length} 个资料）` }
-          : { label: 'CAD 图纸是否存在', tone: 'ok', text: `资料库 · ${cadLibFiles.length} 个文件`, detail: '按资料库文件 ID 与当前版本引用，不访问本地路径' }
+    const cadFiles = modelFiles.filter((file) => hasExtension(file, CAD_EXTENSIONS))
+    const cadRow: MatchRow =
+      cadFiles.length === 0
+        ? {
+            label: 'CAD 图纸是否存在',
+            tone: 'warn',
+            text: '未找到',
+            detail: '资料库里没有文件名以该型号开头的 DWG/DXF 图纸'
+          }
+        : {
+            label: 'CAD 图纸是否存在',
+            tone: 'ok',
+            text: `资料库 · ${cadFiles.length} 个文件`,
+            detail: cadFiles
+              .slice(0, 3)
+              .map((file) => file.name)
+              .join('、')
+          }
 
-    const invRow: MatchRow = !libraryContext
-      ? { label: 'Inventor 模型是否存在', tone: 'warn', text: '待检查', detail: '配置关联资料尚未读取' }
-      : libraryBindings.length === 0
-        ? { label: 'Inventor 模型是否存在', tone: 'warn', text: '未关联', detail: '到工程资料库的「关联资料库」页签关联资料库文件夹' }
-        : invLibFiles.length === 0
-          ? { label: 'Inventor 模型是否存在', tone: 'warn', text: '暂无模型', detail: `已关联资料库，但暂无 IAM/IPT 受管文件（共 ${libraryFiles.length} 个资料）` }
-          : { label: 'Inventor 模型是否存在', tone: 'ok', text: `资料库 · ${invLibFiles.length} 个文件`, detail: '按资料库文件 ID 与当前版本引用，不访问本地路径' }
+    const invFiles = modelFiles.filter((file) => hasExtension(file, INVENTOR_EXTENSIONS))
+    const invRow: MatchRow =
+      invFiles.length === 0
+        ? { label: 'Inventor 模型是否存在', tone: 'warn', text: '未找到', detail: '资料库里没有文件名以该型号开头的 IAM/IPT 模型' }
+        : { label: 'Inventor 模型是否存在', tone: 'ok', text: `资料库 · ${invFiles.length} 个文件` }
 
-    const parsedCount = libraryFiles.filter((file) => file.parseStatus === 'completed').length
-    const pendingCount = libraryFiles.filter((file) => file.parseStatus === 'pending' || file.parseStatus === 'processing').length
-    const failedCount = libraryFiles.filter((file) => file.parseStatus === 'failed').length
-    const unsupportedCount = libraryFiles.filter((file) => file.parseStatus === 'unsupported').length
-    const libraryRow: MatchRow =
-      !libraryContext
-        ? { label: '关联资料是否可用', tone: 'warn', text: '待检查', detail: '配置关联资料尚未读取' }
-        : libraryBindings.length === 0
-          ? { label: '关联资料是否可用', tone: 'warn', text: '未关联', detail: '到工程资料库的「关联资料库」页签关联资料库文件夹（可选）' }
-          : libraryFiles.length === 0
-            ? {
-                label: '关联资料是否可用',
-                tone: 'warn',
-                text: '暂无有效资料',
-                detail: `已关联 ${libraryBindings.length} 个文件夹${librarySkipped.length > 0 ? `，${librarySkipped.length} 个受管文件缺失或异常` : ''}`
-              }
-            : {
-                label: '关联资料是否可用',
-                tone: failedCount > 0 || pendingCount > 0 || librarySkipped.length > 0 || unsupportedCount > 0 ? 'warn' : 'ok',
-                text: `${libraryFiles.length} 个有效资料`,
-                detail: `已解析 ${parsedCount} · 待解析 ${pendingCount} · 不支持 ${unsupportedCount} · 失败 ${failedCount}${
-                  librarySkipped.length > 0 ? ` · 缺失/异常 ${librarySkipped.length}` : ''
-                }`
-              }
-
-    const unconfirmed = issues.filter((issue) => issue.level === 'warn').length + librarySkipped.length
+    const unconfirmed = issues.filter((issue) => issue.level === 'warn').length
     const unconfirmedRow: MatchRow =
       unconfirmed > 0
         ? { label: '是否存在未确认资料', tone: 'warn', text: `${unconfirmed} 项待确认`, detail: '生成方案时会在异常提示区逐条列出' }
         : { label: '是否存在未确认资料', tone: 'ok', text: '无' }
 
-    return [materialRow, cadRow, invRow, libraryRow, unconfirmedRow]
-  }, [configId, configDetail, detailLoading, libraryContext])
+    return [materialRow, cadRow, invRow, unconfirmedRow]
+  }, [modelId, modelDetail, detailLoading, modelFiles])
 
   const saveDraft = (): void => {
     const draft: SelectorDraft = {
@@ -330,7 +276,6 @@ export default function SelectorPage(): JSX.Element {
       note: orderNote,
       categoryFilter,
       modelId,
-      configId,
       towerQty,
       savedAt: new Date().toISOString()
     }
@@ -349,7 +294,6 @@ export default function SelectorPage(): JSX.Element {
     setOrderNote('')
     setCategoryFilter('all')
     setModelId('')
-    setConfigId('')
     setTowerQty('1')
     try {
       window.localStorage.removeItem(DRAFT_KEY)
@@ -359,7 +303,7 @@ export default function SelectorPage(): JSX.Element {
   }
 
   const cancelForm = async (): Promise<void> => {
-    const dirty = Boolean(customerName.trim() || projectName.trim() || contactName.trim() || orderNote.trim() || configId)
+    const dirty = Boolean(customerName.trim() || projectName.trim() || contactName.trim() || orderNote.trim() || modelId)
     if (!dirty) return
     const ok = await askConfirm({
       title: '清空当前选型？',
@@ -376,8 +320,8 @@ export default function SelectorPage(): JSX.Element {
       toastError('先在 STEP 01 填客户名称')
       return
     }
-    if (!configId) {
-      toastError('先在 STEP 02 选好型号与配置')
+    if (!modelId) {
+      toastError('先在 STEP 02 选好冷却塔型号')
       return
     }
     if (qtyError) {
@@ -389,7 +333,7 @@ export default function SelectorPage(): JSX.Element {
     try {
       const note = composeNote(projectName, contactName, orderNote)
       const res = await window.api.selector.generateScheme({
-        configurationId: configId,
+        modelId,
         towerQty: qtyNum,
         customerName: customerName.trim(),
         note
@@ -399,29 +343,17 @@ export default function SelectorPage(): JSX.Element {
         return
       }
       const params = new URLSearchParams()
-      params.set('configId', configId)
+      params.set('modelId', modelId)
       params.set('towerQty', String(qtyNum))
       params.set('customer', customerName.trim())
       if (note) params.set('note', note)
-      // 正式方案已在主进程生成并记录一次方案快照；方案页直接展示该结果，刷新不会重复记录
       navigate(`/scheme?${params.toString()}`, { state: { formalScheme: res.data } })
     } catch (caught) {
       toastError(caught instanceof Error && caught.message ? caught.message : '生成采购方案失败')
     } finally {
       setBusy(false)
     }
-  }, [configId, customerName, projectName, contactName, orderNote, qtyError, busy, qtyNum, navigate])
-
-  const specOptions = modelConfigs.map((cfg) => ({
-    value: cfg.configurationCode,
-    label: `${cfg.configurationCode}${cfg.status !== 'active' ? '（已停用）' : ''}`
-  }))
-  const configOptions = modelConfigs.map((cfg) => ({
-    value: cfg.id,
-    label: `${cfg.configurationName}${cfg.status !== 'active' ? '（已停用）' : ''}${
-      cfg.currentRevisionCode ? ` · ${cfg.currentRevisionCode}` : ''
-    }`
-  }))
+  }, [modelId, customerName, projectName, contactName, orderNote, qtyError, busy, qtyNum, navigate])
 
   const matchBadge = (row: MatchRow): JSX.Element => {
     if (row.tone === 'ok') return <StatusBadge tone="success">{row.text}</StatusBadge>
@@ -437,15 +369,17 @@ export default function SelectorPage(): JSX.Element {
     return <FileCheck2 size={15} className="text-tertiary" aria-hidden="true" />
   }
 
+  const cadFiles = modelFiles.filter((file) => hasExtension(file, CAD_EXTENSIONS))
+
   return (
     <PageContainer>
-      <PageTitle title="智能选型" description="选择产品型号与配置，快速生成工程采购方案。" />
+      <PageTitle title="智能选型" description="选择产品类别与型号，自动读取采购清单和 CAD 图纸，快速生成工程采购方案。" />
 
       <StepIndicator steps={STEPS} current={currentStep} completed={completedSteps} />
 
       {loading ? (
         <InfoCard>
-          <div className="text-[13px] text-secondary">正在加载型号与配置…</div>
+          <div className="text-[13px] text-secondary">正在加载型号…</div>
         </InfoCard>
       ) : (
         <>
@@ -504,9 +438,9 @@ export default function SelectorPage(): JSX.Element {
             <div className="v4-hint">项目名称与日期会并入订单备注一起保存，不单独占数据库字段。</div>
           </InfoCard>
 
-          {/* STEP 02 产品选择 */}
+          {/* STEP 02 产品选择：只要产品类别 + 冷却塔型号 */}
           <InfoCard step="STEP 02" title="产品选择">
-            <div className="grid gap-x-4 gap-y-3 md:grid-cols-2 xl:grid-cols-4">
+            <div className="grid gap-x-4 gap-y-3 md:grid-cols-2">
               <SelectInput
                 label="产品类别"
                 value={categoryFilter}
@@ -520,59 +454,18 @@ export default function SelectorPage(): JSX.Element {
                 placeholder={visibleModels.length > 0 ? '请选择型号' : '暂无可用型号'}
                 options={visibleModels.map((model) => ({ value: model.id, label: model.modelCode }))}
               />
-              <SelectInput
-                label="规格（配置编码）"
-                value={selectedConfig?.configurationCode ?? ''}
-                onChange={changeSpecCode}
-                placeholder={modelId ? '请选择规格' : '先选型号'}
-                disabled={!modelId}
-                options={specOptions}
-              />
-              <SelectInput
-                label="配置（配置名称）"
-                value={configId}
-                onChange={setConfigId}
-                placeholder={modelId ? '请选择配置' : '先选型号'}
-                disabled={!modelId}
-                options={configOptions}
-              />
             </div>
-
-            <div className="mt-4 border-t border-line pt-3">
-              <div className="v4-label mb-2">技术参数</div>
-              {!configId ? (
-                <div className="text-[12.5px] text-tertiary">选好型号与配置后显示这套配置的规格参数。</div>
-              ) : detailLoading && !configDetail ? (
-                <div className="text-[12.5px] text-tertiary">正在读取规格参数…</div>
-              ) : configDetail && configDetail.specs.length === 0 ? (
-                <div className="v4-notice v4-notice-warning">这个配置还没有规格参数，可到「工程资料库」补。</div>
-              ) : configDetail ? (
-                <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2 xl:grid-cols-3">
-                  {configDetail.specs.map((spec) => (
-                    <div key={spec.id} className="flex items-baseline gap-2 border-b border-line pb-1.5 text-[12.5px]">
-                      <span className="w-[110px] shrink-0 truncate text-secondary" title={spec.attributeName}>
-                        {spec.attributeName}
-                      </span>
-                      <span className="min-w-0 flex-1 break-all font-medium text-primary">
-                        {spec.attributeValue}
-                        {spec.unit ? ` ${spec.unit}` : ''}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-              {configDetail ? (
-                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-secondary">
-                  <span>型号：{configDetail.config.modelCode}</span>
-                  <span>
-                    配置：{configDetail.config.configurationName}（{configDetail.config.configurationCode}）
-                  </span>
-                  <span>类别：{CATEGORY_LABELS[configDetail.config.productCategory ?? ''] ?? configDetail.config.productCategory ?? '未填'}</span>
-                  <span>当前版本：{configDetail.config.currentRevisionCode ?? '无'}</span>
-                  <span>单台用料：{configDetail.materials.length} 条</span>
-                </div>
-              ) : null}
-            </div>
+            {selectedModel ? (
+              <div className="v4-hint mt-3">
+                已选 {selectedModel.modelCode}
+                {selectedModel.productCategory ? `（${CATEGORY_LABELS[selectedModel.productCategory] ?? selectedModel.productCategory}）` : ''}
+                ：自动读取单台用料 {modelDetail?.materials.length ?? selectedModel.materialCount} 条
+                {detailLoading ? '（正在读取…）' : ''}
+                ，资料库 CAD {cadFiles.length} 个文件。
+              </div>
+            ) : (
+              <div className="v4-hint mt-3">选好型号后，自动去资料库读取这个型号的采购清单（单台用料）和 CAD 图纸。</div>
+            )}
           </InfoCard>
 
           {/* STEP 03 数量设置 */}
@@ -604,19 +497,17 @@ export default function SelectorPage(): JSX.Element {
 
               <div className="min-w-[260px] flex-1 rounded-[10px] border border-line bg-surface3 px-4 py-3">
                 <div className="mb-1 text-[12px] font-medium text-secondary">选型摘要</div>
-                {configId && !qtyError ? (
+                {modelId && selectedModel && !qtyError ? (
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] text-primary">
-                    <span className="font-medium">{configDetail?.config.modelCode ?? selectedConfig?.modelCode ?? '—'}</span>
-                    <span>{selectedConfig?.configurationName ?? '—'}</span>
-                    <span className="text-secondary">版本 {selectedConfig?.currentRevisionCode ?? '无'}</span>
-                    <span className="text-secondary">单台用料 {(configDetail?.materials.length ?? selectedConfig?.materialCount ?? 0)} 条</span>
+                    <span className="font-medium">{selectedModel.modelCode}</span>
+                    <span className="text-secondary">单台用料 {modelDetail?.materials.length ?? selectedModel.materialCount} 条</span>
                     <span className="font-semibold text-brand">
                       {qtyNum} 台 × 单台用料 = 待生成
                     </span>
                   </div>
                 ) : (
                   <div className="text-[12.5px] text-tertiary">
-                    {!configId ? '先完成产品选择（型号 + 配置），这里显示选型摘要。' : '填好塔数量后显示选型摘要。'}
+                    {!modelId ? '先选好产品类别与冷却塔型号，这里显示选型摘要。' : '填好塔数量后显示选型摘要。'}
                   </div>
                 )}
               </div>
@@ -624,7 +515,7 @@ export default function SelectorPage(): JSX.Element {
           </InfoCard>
 
           {/* STEP 04 资料匹配 */}
-          <InfoCard step="STEP 04" title="资料匹配" description="生成采购方案前，先确认这套配置的用料、工程文件与配置关联资料齐不齐。">
+          <InfoCard step="STEP 04" title="资料匹配" description="生成采购方案前，先确认这个型号的采购清单与资料库 CAD 图纸齐不齐。">
             <div className="grid gap-2 md:grid-cols-2">
               {matchRows.map((row) => (
                 <div
@@ -647,20 +538,20 @@ export default function SelectorPage(): JSX.Element {
           {/* 底部操作条 */}
           <div className="v4-actionbar">
             <div className="text-[12px] text-secondary">
-              {configId ? (
+              {modelId && selectedModel ? (
                 <>
-                  已选：{configDetail?.config.modelCode ?? selectedConfig?.modelCode} · {selectedConfig?.configurationName ?? ''}
+                  已选：{selectedModel.modelCode}
                   {!qtyError ? ` · ${qtyNum} 台` : ''}
                 </>
               ) : (
-                '选好型号与配置后，点「生成采购方案」进入采购方案页'
+                '选好产品类别与冷却塔型号后，点「生成采购方案」进入采购方案页'
               )}
             </div>
             <div className="flex items-center gap-2">
               <SecondaryButton onClick={() => void cancelForm()}>取消</SecondaryButton>
               <SecondaryButton onClick={saveDraft}>保存草稿</SecondaryButton>
               <PrimaryButton
-                disabled={!customerName.trim() || !configId || Boolean(qtyError)}
+                disabled={!customerName.trim() || !modelId || Boolean(qtyError)}
                 loading={busy}
                 onClick={() => void generateScheme()}
               >

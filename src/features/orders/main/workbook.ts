@@ -99,7 +99,7 @@ export async function buildCustomerOrderWorkbook(detail: OrderDetail): Promise<i
   }))
 
   const order = detail.order
-  const model = detail.configuration.modelCode
+  const model = detail.model.modelCode
   const customerPinyin = customerNamePinyin(order.customerName)
 
   const wb = new ExcelJS.Workbook()

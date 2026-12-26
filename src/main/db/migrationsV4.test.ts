@@ -14,8 +14,6 @@ import { ShimDb } from '../../test/sqliteShim'
 const holder = vi.hoisted(() => ({ db: null as unknown }))
 vi.mock('@main/db', () => ({ getDb: () => holder.db }))
 
-import * as engineeringRepo from '@features/engineering/main/engineeringRepo'
-
 let dir: string
 let db: ShimDb
 
@@ -52,8 +50,8 @@ function applyUpToV3(): void {
   )
 }
 
-describe('V4.0 迁移 0036 / 0037', () => {
-  it('V3.0 旧库升级：旧用料卡回填为默认配置 + V1 版本，旧采购订单清空', () => {
+describe('V4.0 迁移 0036~0048', () => {
+  it('V3.0 旧库一路升级到最新：旧采购订单清空，配置层被 0048 删除，物料按用料卡归到型号', () => {
     applyUpToV3()
 
     // 造 V3.0 数据：一张用料卡 + 两条物料 + 一张采购订单（原始 SQL）
@@ -78,124 +76,55 @@ describe('V4.0 迁移 0036 / 0037', () => {
     ).run(now)
     expect((db.prepare('SELECT COUNT(*) AS n FROM purchase_orders').get() as { n: number }).n).toBe(1)
 
-    // 升级
+    // 升级（一路跑到最新，含 0048 删配置层）
     applyMigrations(db)
 
     // 0037：旧采购订单与明细全部清空
     expect((db.prepare('SELECT COUNT(*) AS n FROM purchase_orders').get() as { n: number }).n).toBe(0)
     expect((db.prepare('SELECT COUNT(*) AS n FROM purchase_items').get() as { n: number }).n).toBe(0)
 
-    // 0036：旧卡变默认配置，挂回配置，生成 V1
-    const config = db
-      .prepare('SELECT id, configuration_code, is_legacy_default FROM tower_configurations')
-      .get() as { id: string; configuration_code: string; is_legacy_default: number } | undefined
-    expect(config?.configuration_code).toBe('DEFAULT')
-    expect(config?.is_legacy_default).toBe(1)
-    expect(config?.id).toBe('cfg_default_card_1')
-
-    const cardRow = db.prepare('SELECT configuration_id, model_id FROM material_cards WHERE id = ?').get('card_1') as {
-      configuration_id: string
-      model_id: string | null
-    }
-    expect(cardRow.configuration_id).toBe(config?.id)
-    expect(cardRow.model_id).toBeTruthy()
-
-    const detail = engineeringRepo.getConfigDetail(config?.id as string)
-    expect(detail.revisions).toHaveLength(1)
-    expect(detail.revisions[0]?.revisionCode).toBe('V1')
-    expect(detail.revisions[0]?.status).toBe('published')
-    expect(detail.materials).toHaveLength(2)
-
-    // 在默认配置上继续维护：自动升到 V2
-    const afterAdd = engineeringRepo.addMaterial({
-      configurationId: config?.id as string,
-      category: '电机',
-      spec: '5.5kW',
-      unit: '台',
-      qtyPerTower: 2
-    })
-    expect(afterAdd.config.currentRevisionCode).toBe('V2')
-    expect(engineeringRepo.getConfigDetail(afterAdd.config.id).materials).toHaveLength(3)
-
-    // 新配置的物料独立保存
-    const model = engineeringRepo.listModels()[0]
-    const newConfig = engineeringRepo.createConfig({
-      towerModelId: model?.id as string,
-      configurationCode: 'STD',
-      configurationName: '标准配置',
-      productCategory: 'closed'
-    })
-    engineeringRepo.addMaterial({
-      configurationId: newConfig.config.id,
-      category: '冷却器',
-      spec: '4×L-100',
-      unit: '台',
-      qtyPerTower: 4
-    })
-    expect(engineeringRepo.getConfigDetail(newConfig.config.id).materials[0]?.qtyPerTower).toBe(4)
-    expect(engineeringRepo.getConfigDetail(config?.id as string).materials).toHaveLength(3)
-
-    // 0038 / 0039：工程文件索引表、客户订单与快照表已建好
+    // 0036 曾把旧卡回填为默认配置，0048 把配置层整体删掉：配置相关表不再存在
     const tables = (
       db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>
     ).map((row) => row.name)
-    expect(tables).toEqual(
-      expect.arrayContaining([
-        'engineering_file_sets',
-        'engineering_file_entries',
-        'customer_orders',
-        'order_snapshots',
-        'order_file_snapshots'
-      ])
+    for (const gone of [
+      'tower_configurations',
+      'configuration_specs',
+      'configuration_revisions',
+      'engineering_file_sets',
+      'engineering_file_entries',
+      'scheme_generations',
+      'project_library_bindings',
+      'library_usage_refs',
+      'order_file_snapshots'
+    ]) {
+      expect(tables).not.toContain(gone)
+    }
+    // 0048 重建后的客户订单 / 快照表还在
+    expect(tables).toContain('customer_orders')
+    expect(tables).toContain('order_snapshots')
+
+    // 旧用料卡与两条物料保留，model_id 已按卡归到型号
+    const cardRow = db.prepare('SELECT model_id FROM material_cards WHERE id = ?').get('card_1') as {
+      model_id: string | null
+    }
+    expect(cardRow.model_id).toBeTruthy()
+    const mats = db
+      .prepare('SELECT id, model_id FROM materials WHERE card_id = ?')
+      .all('card_1') as unknown as { id: string; model_id: string | null }[]
+    expect(mats).toHaveLength(2)
+    for (const mat of mats) expect(mat.model_id).toBe(cardRow.model_id)
+
+    // customer_orders 是 0048 重建后的型号字段版本
+    const orderColumns = (db.prepare('PRAGMA table_info(customer_orders)').all() as Array<{ name: string }>).map(
+      (row) => row.name
     )
-    const columns = (table: string): string[] =>
-      (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((row) => row.name)
-    expect(columns('engineering_file_sets')).toEqual(
-      expect.arrayContaining([
-        'configuration_id',
-        'revision_id',
-        'cad_directory',
-        'cad_main_file',
-        'inventor_directory',
-        'inventor_assembly_file',
-        'source_root'
-      ])
+    expect(orderColumns).toEqual(expect.arrayContaining(['model_id', 'model_code']))
+    expect(orderColumns).not.toContain('order_code')
+    expect(orderColumns).not.toContain('configuration_id')
+    const snapshotColumns = (db.prepare('PRAGMA table_info(order_snapshots)').all() as Array<{ name: string }>).map(
+      (row) => row.name
     )
-    expect(columns('engineering_file_entries')).toEqual(
-      expect.arrayContaining([
-        'file_set_id',
-        'relative_path',
-        'absolute_path',
-        'file_name',
-        'file_extension',
-        'file_role',
-        'file_size',
-        'modified_at',
-        'file_hash',
-        'exists_status'
-      ])
-    )
-    expect(columns('customer_orders')).not.toContain('order_code')
-    expect(columns('order_snapshots')).toEqual(
-      expect.arrayContaining([
-        'order_id',
-        'configuration_snapshot_json',
-        'material_snapshot_json',
-        'calculation_snapshot_json',
-        'engineering_snapshot_json',
-        'library_version'
-      ])
-    )
-    expect(columns('order_file_snapshots')).toEqual(
-      expect.arrayContaining([
-        'snapshot_id',
-        'file_type',
-        'original_directory',
-        'original_file_path',
-        'file_name',
-        'revision',
-        'file_exists_at_order_time'
-      ])
-    )
+    expect(snapshotColumns).toEqual(expect.arrayContaining(['model_id', 'model_code', 'material_snapshot_json', 'calculation_snapshot_json']))
   })
 })

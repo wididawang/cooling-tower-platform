@@ -18,7 +18,7 @@ import { helpKeyForPath } from '@features/help/ui/helpContent'
  */
 
 const NAV_ITEMS: readonly AppNavItem[] = [
-  { to: '/selector', label: '智能选型', icon: DraftingCompass, hint: '选择产品型号与配置，生成采购方案' },
+  { to: '/selector', label: '智能选型', icon: DraftingCompass, hint: '选择产品类别与型号，自动读取采购清单和 CAD' },
   { to: '/library', label: '资料库', icon: FolderOpen, hint: '受管资料的文件夹目录、文件列表与文件元数据' },
   { to: '/engineering', label: '工程资料库', icon: Library, hint: '塔型资料库（cooling-tower-library 技能页面）' },
   { to: '/orders', label: '客户订单', icon: ReceiptText, hint: '客户订单快照、查询、确认、复制与导出' },
@@ -222,7 +222,7 @@ function SearchBox(): JSX.Element {
         }}
         onFocus={() => setOpen(true)}
         onKeyDown={onInputKeyDown}
-        placeholder="全局搜索：塔型、配置、客户订单…"
+        placeholder="全局搜索：塔型、客户订单…"
         shortcut="Ctrl K"
         aria-label="全局搜索"
         role="combobox"

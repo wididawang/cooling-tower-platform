@@ -1,16 +1,9 @@
 import type { Result } from '@shared/result'
-import type { ConfigMaterial, ConfigRevisionInfo, ConfigSpec } from '@features/engineering/types'
-import type {
-  ConfigurationBoundFolder,
-  ConfigurationLibraryFile,
-  ConfigurationLibrarySkippedFile,
-  LibraryFileUsageRef
-} from '@features/library/types'
+import type { ModelMaterial } from '@features/engineering/types'
 import type {
   CalculationStep,
   ProcurementRow,
   SchemeAdjustments,
-  SchemeEngineeringFiles,
   SchemeIssue,
   UnitTotal
 } from '@features/selector/types'
@@ -19,12 +12,9 @@ import type {
 
 export type OrderStatus = 'draft' | 'confirmed' | 'cancelled'
 
-export interface OrderConfigSnapshot {
+export interface OrderModelSnapshot {
   modelCode: string
-  configurationCode: string
-  configurationName: string
   productCategory: string | null
-  status: string
 }
 
 export interface OrderCalculationSnapshot {
@@ -43,36 +33,14 @@ export interface OrderCalculationSnapshot {
   }
 }
 
-export interface OrderFileSnapshot {
-  id: string
-  fileType: string
-  originalDirectory: string | null
-  originalFilePath: string | null
-  fileName: string | null
-  revision: string | null
-  fileExistsAtOrderTime: boolean
-  createdAt: string
-}
-
-export interface OrderFileCheck extends OrderFileSnapshot {
-  /** 历史订单外部文件快照不再访问磁盘，固定 false（仅为兼容旧字段保留） */
-  existsNow: boolean
-  /** 第 10 阶段：历史外部路径仅作不可执行归档展示，不再检查/打开 */
-  archived: boolean
-}
-
 export interface OrderSummary {
   id: string
   customerName: string
   note: string | null
   status: OrderStatus
   towerQty: number
-  configurationId: string | null
-  revisionId: string | null
+  modelId: string | null
   modelCode: string | null
-  configurationCode: string | null
-  configurationName: string | null
-  revisionCode: string | null
   rowCount: number
   errorCount: number
   createdAt: string
@@ -84,35 +52,18 @@ export interface OrderSummary {
 export interface OrderDetail {
   order: OrderSummary
   snapshotId: string
-  configuration: OrderConfigSnapshot
-  revision: ConfigRevisionInfo | null
-  specs: ConfigSpec[]
-  rawMaterials: ConfigMaterial[]
+  model: OrderModelSnapshot
+  rawMaterials: ModelMaterial[]
   calculation: OrderCalculationSnapshot
-  engineering: SchemeEngineeringFiles
-  files: OrderFileCheck[]
-  /** 保存时冻结的异常（计算/配置 + 工程文件 + 关联资料，按快照判定） */
+  /** 保存时冻结的异常（单台用料 / 计算） */
   issues: SchemeIssue[]
-  /** 保存订单时冻结的配置关联资料引用快照（只记录版本/校验值/状态，不复制解析正文） */
-  libraryRefs: LibraryFileUsageRef[]
-  libraryVersion: string
   snapshotCreatedAt: string
-}
-
-/** 订单当前关联配置的实时资料范围（订单 → 当前配置ID → 配置关联资料库文件夹 → 有效文件） */
-export interface OrderLibraryContext {
-  orderId: string
-  configurationId: string | null
-  bindings: ConfigurationBoundFolder[]
-  files: ConfigurationLibraryFile[]
-  skippedFiles: ConfigurationLibrarySkippedFile[]
-  message: string | null
 }
 
 export interface OrderCreateInput {
   customerName: string
   note?: string
-  configurationId: string
+  modelId: string
   towerQty: number
   adjustments?: SchemeAdjustments
   /** true = 保存并确认（有错误级异常时不允许） */
@@ -137,7 +88,6 @@ export interface OrdersApi {
   create: (input: OrderCreateInput) => Promise<Result<OrderDetail>>
   list: (query?: OrderListQuery) => Promise<Result<OrderSummary[]>>
   detail: (orderId: string) => Promise<Result<OrderDetail>>
-  libraryContext: (orderId: string) => Promise<Result<OrderLibraryContext>>
   updateDraft: (input: OrderDraftUpdateInput) => Promise<Result<OrderDetail>>
   confirm: (orderId: string) => Promise<Result<OrderDetail>>
   cancel: (orderId: string) => Promise<Result<OrderDetail>>

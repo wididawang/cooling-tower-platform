@@ -1,14 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ChevronDown, ChevronRight, FolderOpen } from 'lucide-react'
-import type {
-  ConfigurationLibraryFile,
-  ManualMaterialInput,
-  SchemeAdjustments,
-  SchemeResult
-} from '@shared/types'
+import type { ManualMaterialInput, SchemeAdjustments, SchemeResult } from '@shared/types'
 import { applyAdjustments } from '@features/selector/domain/calculation'
-import { ParseStatusBadge } from '@features/library/ui/FileListPanel'
 import {
   DataTable,
   EmptyState,
@@ -27,7 +21,7 @@ import { toastError, toastSuccess } from '@renderer/store/toastStore'
 
 /**
  * 采购方案（V4.0）：
- * 由「智能选型」生成后进入（/scheme?configId=…&towerQty=…&customer=…&note=…）。
+ * 由「智能选型」生成后进入（/scheme?modelId=…&towerQty=…&customer=…&note=…）。
  * 展示 采购清单 / CAD 图纸 / Inventor 模型；可改数量、删行、手动添加、恢复系统计算；
  * 保存草稿 / 保存并确认走现有 orders.create，不改业务规则。
  */
@@ -36,6 +30,9 @@ const EMPTY_MANUAL = { category: '', name: '', spec: '', unit: '', qty: '', note
 const EMPTY_ADJUSTMENTS: SchemeAdjustments = { qtyEdits: {}, removedRowIds: [], addedRows: [] }
 
 const CATEGORY_HINT = '分类'
+const CATEGORY_LABELS: Record<string, string> = { closed: '闭式', open: '开式' }
+const CAD_EXTENSIONS = ['dwg', 'dxf']
+const INVENTOR_EXTENSIONS = ['iam', 'ipt', 'idw', 'ipn']
 
 function InfoItem({ label, value }: { label: string; value: string }): JSX.Element {
   return (
@@ -52,7 +49,7 @@ export default function SchemePage(): JSX.Element {
   const navigate = useNavigate()
   const location = useLocation()
   const [searchParams] = useSearchParams()
-  const configId = searchParams.get('configId') ?? ''
+  const modelId = searchParams.get('modelId') ?? ''
   const towerQtyRaw = searchParams.get('towerQty') ?? ''
   const customer = searchParams.get('customer') ?? ''
   const note = searchParams.get('note') ?? ''
@@ -68,37 +65,26 @@ export default function SchemePage(): JSX.Element {
   const [manualForm, setManualForm] = useState(EMPTY_MANUAL)
   const [showSteps, setShowSteps] = useState(false)
   const [saving, setSaving] = useState<'draft' | 'confirm' | null>(null)
-  const [textPreview, setTextPreview] = useState<{
-    fileId: string
-    name: string
-    status: string
-    text: string | null
-    message: string | null
-    versionNumber: number
-    checksum: string
-  } | null>(null)
-  const [textLoadingId, setTextLoadingId] = useState<string | null>(null)
 
   /** 只有从智能选型「生成采购方案」跳转并在主进程正式生成的结果才作为正式方案展示；普通打开/刷新/改参数一律走只读预览 */
   const formalScheme = useMemo(() => {
     const state = location.state as { formalScheme?: SchemeResult } | null
     const candidate = state?.formalScheme
-    if (!candidate || !candidate.library?.schemeId) return null
-    if (candidate.config.id !== configId || candidate.towerQty !== towerQty) return null
+    if (!candidate) return null
+    if (candidate.model.id !== modelId || candidate.towerQty !== towerQty) return null
     if (candidate.customer.name !== customer || (candidate.customer.note ?? '') !== note) return null
     return candidate
-  }, [location.state, configId, towerQty, customer, note])
+  }, [location.state, modelId, towerQty, customer, note])
 
   useEffect(() => {
     let cancelled = false
     setLoading(true)
     setLoadError(null)
     setScheme(null)
-    setTextPreview(null)
     setAdjustments(EMPTY_ADJUSTMENTS)
     setEditingRowId(null)
 
-    if (!configId || !Number.isInteger(towerQty) || towerQty < 1) {
+    if (!modelId || !Number.isInteger(towerQty) || towerQty < 1) {
       setLoadError('缺少选型参数，请回到「智能选型」重新生成采购方案。')
       setLoading(false)
       return
@@ -108,10 +94,10 @@ export default function SchemePage(): JSX.Element {
       setScheme(formalScheme)
       return
     }
-    // 页面初始化/刷新/自动预览：只预览计算，不创建 scheme_generations 或 scheme 类型资料引用
+    // 页面初始化/刷新/自动预览：只预览计算
     void (async () => {
       const res = await window.api.selector.buildScheme({
-        configurationId: configId,
+        modelId,
         towerQty,
         customerName: customer,
         note: note || undefined
@@ -127,7 +113,7 @@ export default function SchemePage(): JSX.Element {
     return () => {
       cancelled = true
     }
-  }, [configId, towerQty, customer, note, formalScheme])
+  }, [modelId, towerQty, customer, note, formalScheme])
 
   const finalResult = useMemo(() => {
     if (!scheme) return null
@@ -208,32 +194,6 @@ export default function SchemePage(): JSX.Element {
     if (!res.ok) toastError(res.error)
   }
 
-  const readLibraryText = async (file: ConfigurationLibraryFile): Promise<void> => {
-    if (!scheme || textLoadingId) return
-    setTextLoadingId(file.fileId)
-    try {
-      const res = await window.api.library.readConfigurationFileText({
-        configurationId: scheme.config.id,
-        fileId: file.fileId
-      })
-      if (!res.ok) {
-        toastError(res.error)
-        return
-      }
-      setTextPreview({
-        fileId: file.fileId,
-        name: file.name,
-        status: res.data.status,
-        text: res.data.text,
-        message: res.data.message,
-        versionNumber: res.data.versionNumber,
-        checksum: res.data.checksum
-      })
-    } finally {
-      setTextLoadingId(null)
-    }
-  }
-
   const saveOrder = async (confirm: boolean): Promise<void> => {
     if (!scheme || saving) return
     if (!scheme.customer.name.trim()) {
@@ -257,7 +217,7 @@ export default function SchemePage(): JSX.Element {
       const res = await window.api.orders.create({
         customerName: scheme.customer.name.trim(),
         note: scheme.customer.note ?? undefined,
-        configurationId: scheme.config.id,
+        modelId: scheme.model.id,
         towerQty: scheme.towerQty,
         adjustments,
         confirm
@@ -278,7 +238,7 @@ export default function SchemePage(): JSX.Element {
       <PageContainer>
         <PageTitle title="采购方案" description="正在按当前工程资料库生成采购方案…" />
         <InfoCard>
-          <LoadingState label="正在读取配置与单台用料…" />
+          <LoadingState label="正在读取型号与单台用料…" />
         </InfoCard>
       </PageContainer>
     )
@@ -299,89 +259,9 @@ export default function SchemePage(): JSX.Element {
     )
   }
 
-  const libraryContext = scheme.library.context
-  const libraryFiles = libraryContext.files
-  const libraryBindings = libraryContext.bindings
-  const librarySkipped = libraryContext.skippedFiles
-  const cadLibFiles = libraryFiles.filter((file) => ['dwg', 'dxf'].includes((file.extension ?? '').toLowerCase()))
-  const invLibFiles = libraryFiles.filter((file) => ['iam', 'ipt', 'idw', 'ipn'].includes((file.extension ?? '').toLowerCase()))
-  const libraryRefByFileId = new Map(scheme.library.refs.map((ref) => [ref.fileId, ref]))
-  const libraryTextCount = scheme.library.refs.filter((ref) => ref.contentUsed).length
-  const libraryColumns: DataTableColumn<ConfigurationLibraryFile>[] = [
-    {
-      key: 'name',
-      title: '文件名称',
-      className: 'min-w-[160px]',
-      render: (file) => {
-        const ref = libraryRefByFileId.get(file.fileId)
-        return (
-          <div className="min-w-0">
-            <div className="max-w-[220px] truncate font-medium text-primary" title={file.name}>
-              {file.name}
-            </div>
-            <div className="mt-0.5 text-[11px] text-tertiary">
-              {file.extension ? file.extension.toUpperCase() : '—'} · {formatBytes(file.fileSize)} · V{file.versionNumber}
-              {ref ? ` · ${ref.checksum.slice(0, 10)}…` : ''}
-            </div>
-          </div>
-        )
-      }
-    },
-    {
-      key: 'folder',
-      title: '所在文件夹',
-      className: 'min-w-[140px]',
-      render: (file) => (
-        <span className="block max-w-[200px] truncate text-[12px] text-secondary" title={file.folderPath}>
-          {file.folderPath}
-        </span>
-      )
-    },
-    {
-      key: 'parseStatus',
-      title: '解析状态',
-      width: 96,
-      render: (file) => (
-        <span title={file.parseError ?? (file.contentAvailable ? '当前版本解析文本可用' : undefined)}>
-          <ParseStatusBadge status={file.parseStatus} />
-        </span>
-      )
-    },
-    {
-      key: 'usage',
-      title: '本次使用',
-      width: 108,
-      render: (file) => {
-        const ref = libraryRefByFileId.get(file.fileId)
-        if (ref?.contentUsed) return <StatusBadge tone="success">已读取文本</StatusBadge>
-        if (file.parseStatus === 'completed') return <StatusBadge tone="warning">仅元数据</StatusBadge>
-        if (file.parseStatus === 'failed') return <StatusBadge tone="danger">仅元数据</StatusBadge>
-        return <StatusBadge tone="neutral">仅元数据</StatusBadge>
-      }
-    },
-    {
-      key: 'actions',
-      title: '操作',
-      width: 132,
-      render: (file) => (
-        <span className="inline-flex items-center gap-2.5">
-          {file.contentAvailable ? (
-            <button
-              type="button"
-              className="v4-link"
-              disabled={textLoadingId === file.fileId}
-              onClick={() => void readLibraryText(file)}
-            >
-              {textLoadingId === file.fileId ? '读取中…' : '查看文本'}
-            </button>
-          ) : null}
-          <button type="button" className="v4-link" onClick={() => void openLibraryFile(file.fileId)}>
-            打开
-          </button>
-        </span>
-      )
-    }
-  ]
+  const libraryFiles = scheme.library.files
+  const cadFiles = libraryFiles.filter((file) => CAD_EXTENSIONS.includes((file.extension ?? '').toLowerCase()))
+  const invFiles = libraryFiles.filter((file) => INVENTOR_EXTENSIONS.includes((file.extension ?? '').toLowerCase()))
 
   const columns: DataTableColumn<(typeof finalResult.rows)[number]>[] = [
     { key: 'index', title: '#', width: 44, render: (_row, index) => <span className="text-secondary">{index + 1}</span> },
@@ -465,9 +345,7 @@ export default function SchemePage(): JSX.Element {
             合并 {row.sources.length} 条{row.mergeBasis === 'same_attrs_no_code' ? '（按属性）' : ''}
           </span>
         ) : (
-          <span className="text-secondary">
-            {row.sources[0]?.configurationName ?? '配置用料'} {row.sources[0]?.revisionCode ?? ''}
-          </span>
+          <span className="text-secondary">型号单台用料</span>
         )
     },
     {
@@ -513,7 +391,6 @@ export default function SchemePage(): JSX.Element {
         meta={
           <>
             <span>生成时间：{scheme.generatedAt.replace('T', ' ').slice(0, 19)}</span>
-            <span>配置版本：{scheme.revision?.revisionCode ?? '无'}</span>
             <span>按当前工程资料库实时计算</span>
           </>
         }
@@ -521,11 +398,17 @@ export default function SchemePage(): JSX.Element {
 
       {/* 顶部信息条 */}
       <InfoCard>
-        <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
           <InfoItem label="客户" value={scheme.customer.name || '未填'} />
-          <InfoItem label="产品型号" value={scheme.config.modelCode} />
-          <InfoItem label="规格" value={scheme.config.configurationCode || '—'} />
-          <InfoItem label="配置" value={scheme.config.configurationName} />
+          <InfoItem label="产品型号" value={scheme.model.modelCode} />
+          <InfoItem
+            label="产品类别"
+            value={
+              scheme.model.productCategory
+                ? CATEGORY_LABELS[scheme.model.productCategory] ?? scheme.model.productCategory
+                : '未填'
+            }
+          />
           <InfoItem label="塔数量" value={`${scheme.towerQty} 台`} />
         </div>
         {scheme.customer.note ? <div className="mt-3 border-t border-line pt-3 text-[12.5px] text-secondary">备注：{scheme.customer.note}</div> : null}
@@ -559,106 +442,6 @@ export default function SchemePage(): JSX.Element {
         <div className="v4-notice v4-notice-success">资料完整，没有发现异常。</div>
       )}
 
-      {/* 配置关联资料 */}
-      <InfoCard
-        title={
-          <>
-            配置关联资料
-            <StatusBadge tone={libraryFiles.length > 0 ? 'success' : 'neutral'}>
-              {libraryFiles.length} 个有效文件
-            </StatusBadge>
-          </>
-        }
-        description="通过统一资料读取服务读取当前配置（configurationId）关联的资料库文件夹；资料只作为方案参考，不自动修改选型参数或计算公式。"
-        padding="none"
-        actions={
-          scheme.library.schemeId ? (
-            <span className="text-[11px] text-tertiary" title={scheme.library.schemeId}>
-              方案资料快照：{scheme.library.schemeId.slice(0, 8)}… · {scheme.library.generatedAt.replace('T', ' ').slice(0, 19)}
-            </span>
-          ) : (
-            <span className="text-[11px] text-tertiary">当前为方案预览，不创建正式方案记录</span>
-          )
-        }
-      >
-        <div className="px-5 pb-4 pt-1">
-          {libraryBindings.length === 0 ? (
-            <div className="rounded-[10px] border border-dashed border-line px-4 py-4 text-[12.5px] text-tertiary">
-              当前配置尚未关联资料库文件夹，本方案未使用配置关联资料。可在「工程资料库 → 配置详情 → 关联资料库」中关联。
-            </div>
-          ) : (
-            <>
-              <div className="flex flex-wrap gap-1.5">
-                {libraryBindings.map((binding) => (
-                  <span
-                    key={binding.id}
-                    className="inline-flex max-w-full items-center gap-1 rounded-md border border-line bg-surface2/40 px-2 py-0.5 text-[11.5px] text-secondary"
-                    title={binding.folderPath}
-                  >
-                    <span className="max-w-[220px] truncate">{binding.folderPath}</span>
-                    <span className="text-tertiary">
-                      · {binding.folderDeleted ? '目录已删除' : `${binding.activeFileCount} 个资料`}
-                    </span>
-                  </span>
-                ))}
-              </div>
-              <div className="mt-2 text-[12px] text-secondary">
-                本次生成引用 {scheme.library.refs.length} 个有效资料，其中读取当前版本解析文本 {libraryTextCount} 个；其余资料仅按元数据引用。
-              </div>
-              {librarySkipped.length > 0 ? (
-                <div className="v4-notice v4-notice-warning mt-2 text-[12px]">
-                  有 {librarySkipped.length} 个受管文件缺失或校验异常，未纳入本次方案：
-                  {librarySkipped.slice(0, 3).map((item) => item.name).join('、')}
-                  {librarySkipped.length > 3 ? ' 等' : ''}
-                </div>
-              ) : null}
-              {libraryFiles.length === 0 ? (
-                <div className="mt-3 rounded-[10px] border border-dashed border-line px-4 py-4 text-[12.5px] text-tertiary">
-                  当前配置关联范围内暂无有效资料。
-                </div>
-              ) : (
-                <div className="mt-3 overflow-hidden rounded-[10px] border border-line">
-                  <DataTable
-                    columns={libraryColumns}
-                    rows={libraryFiles}
-                    rowKey={(file) => file.fileId}
-                    density="compact"
-                    maxHeight={280}
-                    ariaLabel="方案配置关联资料"
-                  />
-                </div>
-              )}
-              {textPreview ? (
-                <div className="mt-3 rounded-[10px] border border-line bg-surface2/30 p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="truncate text-[12.5px] font-medium text-primary" title={textPreview.name}>
-                        {textPreview.name} · V{textPreview.versionNumber} · {textPreview.status}
-                      </div>
-                      <div className="mt-0.5 truncate font-mono text-[11px] text-tertiary" title={textPreview.checksum}>
-                        SHA-256 {textPreview.checksum}
-                      </div>
-                    </div>
-                    <SecondaryButton size="sm" onClick={() => setTextPreview(null)}>
-                      关闭
-                    </SecondaryButton>
-                  </div>
-                  {textPreview.text !== null ? (
-                    <pre className="mt-2 max-h-[240px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-surface1/50 p-3 font-sans text-[12px] leading-5 text-primary">
-                      {textPreview.text || '（解析结果为空文本）'}
-                    </pre>
-                  ) : (
-                    <div className="mt-2 text-[12px] text-secondary">
-                      {textPreview.message ?? '当前版本暂无可读取的解析文本'}
-                    </div>
-                  )}
-                </div>
-              ) : null}
-            </>
-          )}
-        </div>
-      </InfoCard>
-
       {/* 采购清单 */}
       <InfoCard
         title={`采购清单（${finalResult.rows.length} 行）`}
@@ -682,7 +465,7 @@ export default function SchemePage(): JSX.Element {
           rows={finalResult.rows}
           rowKey={(row) => row.rowId}
           ariaLabel="采购清单"
-          empty={<EmptyState title="没有可用的采购行" description="检查这套配置的单台用料是否已维护，或看上面的异常提示。" />}
+          empty={<EmptyState title="没有可用的采购行" description="检查这个型号的单台用料是否已维护，或看上面的异常提示。" />}
           footer={
             <>
               <span>合计</span>
@@ -794,26 +577,24 @@ export default function SchemePage(): JSX.Element {
         ) : null}
       </InfoCard>
 
-      {/* CAD 图纸 + Inventor 模型：统一从内置资料库配置关联范围读取（fileId + 当前版本） */}
+      {/* CAD 图纸 + Inventor 模型：按型号名从内置资料库匹配 */}
       <div className="grid gap-5 xl:grid-cols-2">
         <InfoCard
           title={
             <>
               CAD 图纸
-              {libraryBindings.length === 0 ? (
-                <StatusBadge tone="warning">未关联资料库</StatusBadge>
-              ) : cadLibFiles.length === 0 ? (
-                <StatusBadge tone="warning">暂无图纸</StatusBadge>
+              {cadFiles.length === 0 ? (
+                <StatusBadge tone="warning">资料库未找到</StatusBadge>
               ) : (
-                <StatusBadge tone="success">资料库 · {cadLibFiles.length} 个文件</StatusBadge>
+                <StatusBadge tone="success">资料库 · {cadFiles.length} 个文件</StatusBadge>
               )}
             </>
           }
-          description="来自内置资料库（配置关联范围 / fileId / 当前版本），不访问本地路径。"
+          description="按型号名从内置资料库自动匹配（fileId / 当前版本），不访问本地路径。"
         >
-          {cadLibFiles.length > 0 ? (
+          {cadFiles.length > 0 ? (
             <div className="max-h-[220px] space-y-0.5 overflow-auto rounded-lg border border-line px-3 py-1">
-              {cadLibFiles.slice(0, 60).map((file) => (
+              {cadFiles.slice(0, 60).map((file) => (
                 <div key={file.fileId} className="flex items-center gap-2 py-1">
                   <span className="min-w-0 flex-1 truncate text-[12px] text-primary" title={`${file.folderPath} / ${file.name}`}>
                     {file.name}
@@ -830,11 +611,7 @@ export default function SchemePage(): JSX.Element {
           ) : (
             <div className="flex items-start gap-2 text-[12.5px] text-secondary">
               <FolderOpen size={15} className="mt-0.5 shrink-0 text-tertiary" aria-hidden="true" />
-              <span>
-                {libraryBindings.length === 0
-                  ? '当前配置尚未关联资料库文件夹。到「工程资料库 → 关联资料库」关联包含 DWG/DXF 的文件夹。'
-                  : '已关联资料库，但当前范围内暂无 DWG/DXF 受管文件。'}
-              </span>
+              <span>资料库里没有文件名以该型号开头的 DWG/DXF 图纸；上传到资料库后会自动匹配。</span>
             </div>
           )}
         </InfoCard>
@@ -843,20 +620,18 @@ export default function SchemePage(): JSX.Element {
           title={
             <>
               Inventor 模型
-              {libraryBindings.length === 0 ? (
-                <StatusBadge tone="warning">未关联资料库</StatusBadge>
-              ) : invLibFiles.length === 0 ? (
-                <StatusBadge tone="warning">暂无模型</StatusBadge>
+              {invFiles.length === 0 ? (
+                <StatusBadge tone="warning">资料库未找到</StatusBadge>
               ) : (
-                <StatusBadge tone="success">资料库 · {invLibFiles.length} 个文件</StatusBadge>
+                <StatusBadge tone="success">资料库 · {invFiles.length} 个文件</StatusBadge>
               )}
             </>
           }
-          description="来自内置资料库（配置关联范围 / fileId / 当前版本），不访问本地路径。"
+          description="按型号名从内置资料库自动匹配（fileId / 当前版本），不访问本地路径。"
         >
-          {invLibFiles.length > 0 ? (
+          {invFiles.length > 0 ? (
             <div className="max-h-[220px] space-y-0.5 overflow-auto rounded-lg border border-line px-3 py-1">
-              {invLibFiles.slice(0, 60).map((file) => (
+              {invFiles.slice(0, 60).map((file) => (
                 <div key={file.fileId} className="flex items-center gap-2 py-1">
                   <span className="min-w-0 flex-1 truncate text-[12px] text-primary" title={`${file.folderPath} / ${file.name}`}>
                     {file.name}
@@ -873,11 +648,7 @@ export default function SchemePage(): JSX.Element {
           ) : (
             <div className="flex items-start gap-2 text-[12.5px] text-secondary">
               <FolderOpen size={15} className="mt-0.5 shrink-0 text-tertiary" aria-hidden="true" />
-              <span>
-                {libraryBindings.length === 0
-                  ? '当前配置尚未关联资料库文件夹。到「工程资料库 → 关联资料库」关联包含 IAM/IPT 的文件夹。'
-                  : '已关联资料库，但当前范围内暂无 IAM/IPT 受管文件。'}
-              </span>
+              <span>资料库里没有文件名以该型号开头的 IAM/IPT 模型。</span>
             </div>
           )}
         </InfoCard>
@@ -888,7 +659,7 @@ export default function SchemePage(): JSX.Element {
         <div className="text-[12px] text-secondary">
           {errorIssues.length > 0
             ? `当前有 ${errorIssues.length} 条错误级异常，不能确认订单；可以先保存为草稿，处理后再确认。`
-            : '当前没有错误级异常，可以直接保存并确认；保存时冻结配置、清单、资料库引用快照与异常。'}
+            : '当前没有错误级异常，可以直接保存并确认；保存时冻结型号、清单与异常。'}
         </div>
         <div className="flex items-center gap-2">
           <SecondaryButton onClick={() => navigate('/selector')}>返回修改</SecondaryButton>

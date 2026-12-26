@@ -1,6 +1,6 @@
 import type { Result } from '@shared/result'
 
-export type GlobalSearchGroup = 'model' | 'config' | 'order'
+export type GlobalSearchGroup = 'model' | 'order'
 
 export interface GlobalSearchHit {
   group: GlobalSearchGroup

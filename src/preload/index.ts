@@ -9,21 +9,9 @@ import type {
   BackupInfo,
   BackupInspect,
   BackupVerifyResult,
-  ConfigCreateInput,
-  ConfigDetail,
-  ConfigDuplicateInput,
-  ConfigMaterialImportResult,
-  ConfigMaterialInput,
-  ConfigMaterialPatch,
-  ConfigSummary,
-  ConfigUpdateInput,
   EngineeringModel,
-  FileSetDetail,
   GlobalSearchResult,
   DeleteFolderResult,
-  ConfigurationBoundFolder,
-  ConfigurationLibraryContext,
-  ConfigurationLibraryTextResult,
   LibraryFile,
   LibraryFilePreview,
   LibraryFileVersion,
@@ -41,12 +29,11 @@ import type {
   LibrarySearchIndexRebuildResult,
   LibrarySearchInput,
   LibrarySearchResult,
-  MaterialImportInput,
-  MaterialImportPreview,
+  ModelDetail,
+  ModelLibraryFile,
   OrderCreateInput,
   OrderDetail,
   OrderDraftUpdateInput,
-  OrderLibraryContext,
   OrderListQuery,
   OrderSummary,
   RestoreStatus,
@@ -54,7 +41,6 @@ import type {
   SchemeResult,
   Settings,
   SettingsPatch,
-  SpecInput,
   StorageMigrationSummary,
   TowerLibraryProbeResult,
   TowerLibrarySaveInput,
@@ -179,61 +165,11 @@ const api: Api = {
       ipcRenderer.on(CHANNELS.library.parseUpdated, listener)
       return () => ipcRenderer.removeListener(CHANNELS.library.parseUpdated, listener)
     },
-    listConfigurationBindings: (configurationId: string) =>
-      invoke<ConfigurationBoundFolder[]>(CHANNELS.library.listConfigurationBindings, configurationId),
-    configurationLibraryContext: (configurationId: string) =>
-      invoke<ConfigurationLibraryContext>(CHANNELS.library.configurationLibraryContext, configurationId),
-    addConfigurationBinding: (input: {
-      configurationId: string
-      folderId: string
-      includeSubfolders?: boolean
-    }) => invoke<ConfigurationBoundFolder[]>(CHANNELS.library.addConfigurationBinding, input),
-    removeConfigurationBinding: (input: { configurationId: string; folderId: string }) =>
-      invoke<ConfigurationBoundFolder[]>(CHANNELS.library.removeConfigurationBinding, input),
-    updateConfigurationBinding: (input: {
-      configurationId: string
-      folderId: string
-      includeSubfolders: boolean
-    }) => invoke<ConfigurationBoundFolder[]>(CHANNELS.library.updateConfigurationBinding, input),
-    saveConfigurationBindings: (input: {
-      configurationId: string
-      folderIds: string[]
-      includeSubfolders?: boolean
-      includeSubfoldersByFolder?: Record<string, boolean>
-    }) => invoke<ConfigurationBoundFolder[]>(CHANNELS.library.saveConfigurationBindings, input),
-    readConfigurationFileText: (input: { configurationId: string; fileId: string }) =>
-      invoke<ConfigurationLibraryTextResult>(CHANNELS.library.readConfigurationFileText, input)
+    modelFiles: (modelCode: string) => invoke<ModelLibraryFile[]>(CHANNELS.library.modelFiles, modelCode)
   },
   engineering: {
     models: () => invoke<EngineeringModel[]>(CHANNELS.engineering.models),
-    createModel: (input: { modelCode: string; note?: string }) =>
-      invoke<EngineeringModel>(CHANNELS.engineering.createModel, input),
-    removeModel: (modelId: string) => invoke<void>(CHANNELS.engineering.removeModel, modelId),
-    configs: (modelId?: string) =>
-      invoke<ConfigSummary[]>(CHANNELS.engineering.configs, modelId ? { modelId } : undefined),
-    configDetail: (configId: string) => invoke<ConfigDetail>(CHANNELS.engineering.configDetail, configId),
-    createConfig: (input: ConfigCreateInput) => invoke<ConfigDetail>(CHANNELS.engineering.createConfig, input),
-    duplicateConfig: (input: ConfigDuplicateInput) =>
-      invoke<ConfigDetail>(CHANNELS.engineering.duplicateConfig, input),
-    updateConfig: (input: ConfigUpdateInput) => invoke<ConfigDetail>(CHANNELS.engineering.updateConfig, input),
-    removeConfig: (configId: string) => invoke<void>(CHANNELS.engineering.removeConfig, configId),
-    saveSpec: (input: SpecInput) => invoke<ConfigDetail>(CHANNELS.engineering.saveSpec, input),
-    removeSpec: (input: { id: string; configurationId: string }) =>
-      invoke<ConfigDetail>(CHANNELS.engineering.removeSpec, input),
-    addMaterial: (input: ConfigMaterialInput) => invoke<ConfigDetail>(CHANNELS.engineering.addMaterial, input),
-    updateMaterial: (input: ConfigMaterialPatch) =>
-      invoke<ConfigDetail>(CHANNELS.engineering.updateMaterial, input),
-    removeMaterial: (input: { id: string; configurationId: string }) =>
-      invoke<ConfigDetail>(CHANNELS.engineering.removeMaterial, input),
-    parseMaterialImport: (input: { fileName: string; bytes: Uint8Array }) =>
-      invoke<MaterialImportPreview>(CHANNELS.engineering.parseMaterialImport, input),
-    importMaterials: (input: MaterialImportInput) =>
-      invoke<ConfigMaterialImportResult>(CHANNELS.engineering.importMaterials, input),
-    confirmBlankQty: (input: { configurationId: string }) =>
-      invoke<ConfigDetail>(CHANNELS.engineering.confirmBlankQty, input),
-    reorderMaterials: (input: { configurationId: string; orderedIds: string[] }) =>
-      invoke<ConfigDetail>(CHANNELS.engineering.reorderMaterials, input),
-    fileSet: (configId: string) => invoke<FileSetDetail>(CHANNELS.engineering.fileSet, configId)
+    modelDetail: (modelId: string) => invoke<ModelDetail>(CHANNELS.engineering.modelDetail, modelId)
   },
   selector: {
     buildScheme: (input: SchemeBuildInput) => invoke<SchemeResult>(CHANNELS.selector.buildScheme, input),
@@ -243,7 +179,6 @@ const api: Api = {
     create: (input: OrderCreateInput) => invoke<OrderDetail>(CHANNELS.orders.create, input),
     list: (query?: OrderListQuery) => invoke<OrderSummary[]>(CHANNELS.orders.list, query),
     detail: (orderId: string) => invoke<OrderDetail>(CHANNELS.orders.detail, orderId),
-    libraryContext: (orderId: string) => invoke<OrderLibraryContext>(CHANNELS.orders.libraryContext, orderId),
     updateDraft: (input: OrderDraftUpdateInput) => invoke<OrderDetail>(CHANNELS.orders.updateDraft, input),
     confirm: (orderId: string) => invoke<OrderDetail>(CHANNELS.orders.confirm, orderId),
     cancel: (orderId: string) => invoke<OrderDetail>(CHANNELS.orders.cancel, orderId),

@@ -104,7 +104,9 @@ export const CHANNELS = {
     confirm: 'orders:confirm',
     cancel: 'orders:cancel',
     duplicate: 'orders:duplicate',
-    exportExcel: 'orders:export-excel'
+    exportExcel: 'orders:export-excel',
+    /** 生成订单文件夹五件套（采购清单/计算过程/CAD图纸/异常/快照） */
+    exportFolder: 'orders:export-folder'
   }
 } as const
 

@@ -4,6 +4,7 @@ import { AppError } from '@main/utils/result'
 import { buildScheme } from '@features/selector/main/selectorService'
 import { applyAdjustments, validateTowerQty } from '@features/selector/domain/calculation'
 import type { ModelMaterial } from '@features/engineering/types'
+import type { ModelLibraryFile } from '@features/library/types'
 import type { ManualMaterialInput, SchemeAdjustments, SchemeIssue, SchemeResult } from '@features/selector/types'
 import type {
   OrderCalculationSnapshot,
@@ -155,6 +156,8 @@ interface SnapshotPayload {
   model: OrderModelSnapshot
   materials: ModelMaterial[]
   calculation: OrderCalculationSnapshot
+  /** 建单时匹配到的图纸清单，冻结进 order_file_snapshots + model_snapshot_json */
+  libraryFiles: ModelLibraryFile[]
   issues: SchemeIssue[]
 }
 
@@ -178,6 +181,7 @@ function buildSnapshotPayload(scheme: SchemeResult, adjustments: SchemeAdjustmen
       adjustments,
       final
     },
+    libraryFiles: scheme.library.files,
     issues: final.issues
   }
 }
@@ -245,11 +249,31 @@ async function insertOrder(db: Db, input: InsertOrderInput): Promise<string> {
       orderId,
       scheme.model.id,
       scheme.model.modelCode,
-      JSON.stringify(payload.model),
+      // model_snapshot_json 同时冻结图纸清单全量字段（fileId/fileSize 等表里没有的列）
+      JSON.stringify({ ...payload.model, libraryFiles: payload.libraryFiles }),
       JSON.stringify(payload.materials),
       JSON.stringify(payload.calculation),
       now
     )
+    // 图纸冻结进 order_file_snapshots：历史订单只读这份清单，资料库之后增删改不影响旧单
+    const insertFile = db.prepare(
+      `INSERT INTO order_file_snapshots (
+         id, snapshot_id, file_type, original_directory, original_file_path,
+         file_name, revision, file_exists_at_order_time, created_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`
+    )
+    for (const file of payload.libraryFiles) {
+      insertFile.run(
+        randomUUID(),
+        snapshotId,
+        file.extension,
+        file.folderPath,
+        `library-file://${file.fileId}`,
+        file.name,
+        String(file.versionNumber),
+        now
+      )
+    }
     return orderId
   })
   return run()
@@ -392,7 +416,10 @@ export function getOrderDetail(orderId: string): OrderDetail {
     .get(orderId) as unknown as SnapshotRow | undefined
   if (!snapshot) throw new AppError('订单快照缺失')
 
-  const modelSnap = parseJson<Partial<OrderModelSnapshot>>(snapshot.model_snapshot_json, {})
+  const modelSnap = parseJson<Partial<OrderModelSnapshot> & { libraryFiles?: ModelLibraryFile[] }>(
+    snapshot.model_snapshot_json,
+    {}
+  )
   const materials = parseJson<ModelMaterial[]>(snapshot.material_snapshot_json, [])
   const calculation = parseJson<OrderCalculationSnapshot | null>(snapshot.calculation_snapshot_json, null)
 
@@ -417,12 +444,41 @@ export function getOrderDetail(orderId: string): OrderDetail {
   summary.customerName = row.customer_name
   summary.note = row.note
 
+  // 图纸清单以 order_file_snapshots 为准读回；fileId/fileSize/folderId 用快照 JSON 补齐
+  const frozenFiles = Array.isArray(modelSnap.libraryFiles) ? modelSnap.libraryFiles : []
+  const fileRows = db
+    .prepare('SELECT * FROM order_file_snapshots WHERE snapshot_id = ? ORDER BY file_name, created_at')
+    .all(snapshot.id) as unknown as {
+    file_type: string | null
+    original_directory: string | null
+    original_file_path: string | null
+    file_name: string | null
+    revision: string | null
+  }[]
+  const libraryFiles: ModelLibraryFile[] =
+    fileRows.length > 0
+      ? fileRows.map((fileRow) => {
+          const fileId = (fileRow.original_file_path ?? '').replace(/^library-file:\/\//, '')
+          const frozen = frozenFiles.find((file) => file.fileId === fileId)
+          return {
+            fileId,
+            name: fileRow.file_name ?? frozen?.name ?? '',
+            extension: fileRow.file_type ?? frozen?.extension ?? null,
+            fileSize: frozen?.fileSize ?? 0,
+            versionNumber: Number(fileRow.revision ?? frozen?.versionNumber ?? 0) || 0,
+            folderId: frozen?.folderId ?? '',
+            folderPath: fileRow.original_directory ?? frozen?.folderPath ?? ''
+          }
+        })
+      : frozenFiles
+
   return {
     order: summary,
     snapshotId: snapshot.id,
     model,
     rawMaterials: materials,
     calculation: calc,
+    libraryFiles,
     issues,
     snapshotCreatedAt: snapshot.created_at
   }

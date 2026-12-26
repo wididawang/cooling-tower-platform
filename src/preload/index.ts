@@ -34,6 +34,7 @@ import type {
   OrderCreateInput,
   OrderDetail,
   OrderDraftUpdateInput,
+  OrderFolderExportResult,
   OrderListQuery,
   OrderSummary,
   RestoreStatus,
@@ -183,7 +184,9 @@ const api: Api = {
     confirm: (orderId: string) => invoke<OrderDetail>(CHANNELS.orders.confirm, orderId),
     cancel: (orderId: string) => invoke<OrderDetail>(CHANNELS.orders.cancel, orderId),
     duplicate: (orderId: string) => invoke<OrderDetail>(CHANNELS.orders.duplicate, orderId),
-    exportExcel: (orderId: string) => invoke<string | null>(CHANNELS.orders.exportExcel, orderId)
+    exportExcel: (orderId: string) => invoke<string | null>(CHANNELS.orders.exportExcel, orderId),
+    exportFolder: (orderId: string) =>
+      invoke<OrderFolderExportResult | null>(CHANNELS.orders.exportFolder, orderId)
   }
 }
 

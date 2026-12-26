@@ -1,5 +1,6 @@
 import type { Result } from '@shared/result'
 import type { ModelMaterial } from '@features/engineering/types'
+import type { ModelLibraryFile } from '@features/library/types'
 import type {
   CalculationStep,
   ProcurementRow,
@@ -55,7 +56,9 @@ export interface OrderDetail {
   model: OrderModelSnapshot
   rawMaterials: ModelMaterial[]
   calculation: OrderCalculationSnapshot
-  /** 保存时冻结的异常（单台用料 / 计算） */
+  /** 保存时冻结的图纸/资料清单（order_file_snapshots），资料库之后变化不影响历史订单 */
+  libraryFiles: ModelLibraryFile[]
+  /** 保存时冻结的异常（单台用料 / 计算 / 图纸匹配） */
   issues: SchemeIssue[]
   snapshotCreatedAt: string
 }
@@ -84,6 +87,17 @@ export interface OrderListQuery {
   to?: string
 }
 
+/** 订单文件夹生成结果（五件套快照目录） */
+export interface OrderFolderExportResult {
+  folderPath: string
+  /** 目录版本 v<n>，重复生成递增不覆盖 */
+  version: number
+  /** 03-CAD图纸 内实际复制成功的图纸数 */
+  drawingCount: number
+  /** 异常与待确认条数（04 文件） */
+  issueCount: number
+}
+
 export interface OrdersApi {
   create: (input: OrderCreateInput) => Promise<Result<OrderDetail>>
   list: (query?: OrderListQuery) => Promise<Result<OrderSummary[]>>
@@ -93,4 +107,6 @@ export interface OrdersApi {
   cancel: (orderId: string) => Promise<Result<OrderDetail>>
   duplicate: (orderId: string) => Promise<Result<OrderDetail>>
   exportExcel: (orderId: string) => Promise<Result<string | null>>
+  /** 生成订单文件夹（采购清单/计算过程/CAD图纸/异常/快照五件套），取消选择目录返回 null */
+  exportFolder: (orderId: string) => Promise<Result<OrderFolderExportResult | null>>
 }

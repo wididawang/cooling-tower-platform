@@ -168,5 +168,44 @@ describe('智能选型服务', () => {
     expect(scheme.library.files[0]?.name).toBe('KBL-500T-总图.dwg')
     expect(scheme.library.files[0]?.folderPath).toBe('CAD图纸')
     expect(JSON.stringify(scheme.library.files[0])).not.toContain('storage')
+    expect(scheme.issues.filter((issue) => issue.source === 'library')).toEqual([])
+  })
+
+  it('CAD 缺图报 warn 异常，不静默缺图', async () => {
+    const seed = seedModel({ modelCode: 'KBL-600T' })
+    seed.addMaterial({ category: '冷却器', spec: '6×L-600', unit: '台', qtyPerTower: 6 })
+    const scheme = await buildScheme({ modelId: seed.modelId, towerQty: 1 })
+    expect(scheme.library.files).toEqual([])
+    const missing = scheme.issues.filter((issue) => issue.code === 'LIBRARY_FILES_MISSING')
+    expect(missing).toHaveLength(1)
+    expect(missing[0]?.level).toBe('warn')
+    expect(missing[0]?.source).toBe('library')
+  })
+
+  it('CAD 同名多份（多版本冲突）报 error 异常', async () => {
+    const seed = seedModel({ modelCode: 'KBL-700T' })
+    seed.addMaterial({ category: '冷却器', spec: '6×L-700', unit: '台', qtyPerTower: 6 })
+    const now = '2026-12-26T00:00:00.000Z'
+    const folderId = uid('folder')
+    db.prepare(
+      `INSERT INTO library_folders (id, parent_id, name, created_at, updated_at, deleted_at)
+       VALUES (?, NULL, 'CAD图纸', ?, ?, NULL)`
+    ).run(folderId, now, now)
+    for (const suffix of ['a', 'b']) {
+      const fileId = uid('file')
+      db.prepare(
+        `INSERT INTO library_files (id, folder_id, name, extension, mime_type, file_size, checksum, storage_key, created_at, updated_at, deleted_at)
+         VALUES (?, ?, 'KBL-700T-总图.dwg', 'dwg', NULL, 100, ?, ?, ?, ?, NULL)`
+      ).run(fileId, folderId, `sha-${suffix}`, `library/files/${suffix}`, now, now)
+      db.prepare(
+        `INSERT INTO library_file_versions (id, file_id, version_number, checksum, storage_key, file_size, created_at)
+         VALUES (?, ?, 1, ?, ?, 100, ?)`
+      ).run(uid('ver'), fileId, `sha-${suffix}`, `library/files/${suffix}`, now)
+    }
+    const scheme = await buildScheme({ modelId: seed.modelId, towerQty: 1 })
+    expect(scheme.library.files).toHaveLength(2)
+    const conflict = scheme.issues.filter((issue) => issue.code === 'LIBRARY_FILE_CONFLICT')
+    expect(conflict).toHaveLength(1)
+    expect(conflict[0]?.level).toBe('error')
   })
 })

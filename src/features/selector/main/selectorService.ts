@@ -48,6 +48,31 @@ export async function buildScheme(input: SchemeBuildInput): Promise<SchemeResult
   }
   for (const issue of calc.issues) pushIssue(issue)
 
+  // CAD 匹配异常化：缺图/同名多文件冲突必须显式报异常，禁止静默缺图或给错图（宁缺勿错）
+  if (libraryFiles.length === 0) {
+    pushIssue({
+      level: 'warn',
+      code: 'LIBRARY_FILES_MISSING',
+      message: `资料库未匹配到型号 ${model.modelCode} 的 CAD/工程图纸，订单文件夹将缺图，请核对资料库或图纸命名`,
+      source: 'library'
+    })
+  } else {
+    const byName = new Map<string, number>()
+    for (const file of libraryFiles) {
+      const key = file.name.trim().toLowerCase()
+      byName.set(key, (byName.get(key) ?? 0) + 1)
+    }
+    const conflicts = [...byName.entries()].filter(([, count]) => count > 1).map(([name]) => name)
+    if (conflicts.length > 0) {
+      pushIssue({
+        level: 'error',
+        code: 'LIBRARY_FILE_CONFLICT',
+        message: `资料库中型号 ${model.modelCode} 存在同名多份图纸（多版本冲突）：${conflicts.join('、')}，请先清理或确认版本后再生成订单`,
+        source: 'library'
+      })
+    }
+  }
+
   return {
     customer: {
       name: (input.customerName ?? '').trim(),

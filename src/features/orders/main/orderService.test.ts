@@ -203,6 +203,48 @@ describe('P4 客户订单', () => {
     expect(getOrderDetail(original.order.id).calculation.final.rows).toHaveLength(2)
   })
 
+  it('图纸冻结进快照：建单后资料库增删图纸不影响历史订单图纸清单', async () => {
+    const { modelId } = seedModel({
+      modelCode: 'KBL-250T',
+      materials: [{ category: '冷却器', spec: '6×L-250', unit: '台', qtyPerTower: 6 }]
+    })
+    const folderId = uid('folder')
+    db.prepare(
+      `INSERT INTO library_folders (id, parent_id, name, created_at, updated_at, deleted_at)
+       VALUES (?, NULL, 'CAD图纸', ?, ?, NULL)`
+    ).run(folderId, NOW, NOW)
+    const addDrawing = (name: string) => {
+      const fileId = uid('file')
+      db.prepare(
+        `INSERT INTO library_files (id, folder_id, name, extension, mime_type, file_size, checksum, storage_key, created_at, updated_at, deleted_at)
+         VALUES (?, ?, ?, 'dwg', NULL, 999, 'sha-x', ?, ?, ?, NULL)`
+      ).run(fileId, folderId, name, `library/files/${fileId}`, NOW, NOW)
+      db.prepare(
+        `INSERT INTO library_file_versions (id, file_id, version_number, checksum, storage_key, file_size, created_at)
+         VALUES (?, ?, 2, 'sha-x', ?, 999, ?)`
+      ).run(uid('ver'), fileId, `library/files/${fileId}`, NOW)
+      return fileId
+    }
+    const drawingId = addDrawing('KBL-250T-总图.dwg')
+
+    const created = await createOrder({ customerName: '客户丁', modelId, towerQty: 1, confirm: true })
+    expect(created.libraryFiles.map((file) => file.name)).toEqual(['KBL-250T-总图.dwg'])
+    expect(created.libraryFiles[0]?.fileId).toBe(drawingId)
+    expect(created.libraryFiles[0]?.versionNumber).toBe(2)
+    const frozenRows = db
+      .prepare('SELECT COUNT(*) AS n FROM order_file_snapshots WHERE snapshot_id = ?')
+      .get(created.snapshotId) as { n: number }
+    expect(frozenRows.n).toBe(1)
+
+    // 资料库变化：删掉原图、新增另一张
+    db.prepare('UPDATE library_files SET deleted_at = ? WHERE id = ?').run(NOW, drawingId)
+    addDrawing('KBL-250T-新图.dwg')
+
+    const old = getOrderDetail(created.order.id)
+    expect(old.libraryFiles.map((file) => file.name)).toEqual(['KBL-250T-总图.dwg'])
+    expect(old.libraryFiles[0]?.fileId).toBe(drawingId)
+  })
+
   it('草稿修改：改数量/删除/手动添加后确认；已确认或已取消只读；取消订单不可再确认', async () => {
     const { modelId } = seedModel({
       modelCode: 'KBL-400T',

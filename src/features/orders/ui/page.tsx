@@ -358,6 +358,22 @@ export default function OrdersPage(): JSX.Element {
     if (res.data) toastSuccess(`已导出：${res.data}`)
   }
 
+  const exportFolder = async (): Promise<void> => {
+    if (!detail || acting) return
+    setActing('export-folder')
+    const res = await window.api.orders.exportFolder(detail.order.id)
+    setActing(null)
+    if (!res.ok) {
+      toastError(res.error)
+      return
+    }
+    if (res.data) {
+      toastSuccess(
+        `订单文件夹已生成（v${res.data.version}，图纸 ${res.data.drawingCount} 张，异常 ${res.data.issueCount} 条）：${res.data.folderPath}`
+      )
+    }
+  }
+
   const printOrder = (): void => {
     window.print()
   }
@@ -755,6 +771,14 @@ export default function OrdersPage(): JSX.Element {
               <div className="flex flex-wrap items-center gap-2">
                 <SecondaryButton loading={acting === 'export'} disabled={acting !== null} onClick={() => void exportExcel()}>
                   导出 Excel
+                </SecondaryButton>
+                <SecondaryButton
+                  loading={acting === 'export-folder'}
+                  disabled={acting !== null}
+                  title="生成采购清单/计算过程/CAD图纸/异常/快照五件套订单文件夹"
+                  onClick={() => void exportFolder()}
+                >
+                  生成订单文件夹
                 </SecondaryButton>
                 <SecondaryButton icon={<Printer size={14} aria-hidden="true" />} onClick={printOrder}>
                   打印

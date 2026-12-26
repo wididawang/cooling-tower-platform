@@ -32,7 +32,8 @@ import { getBackupDir, getDataDir, getDbPath, getLibraryStorageDir, getLogDir } 
 import { logger } from '@main/utils/logger'
 import { getAuditStatus } from '@main/utils/auditLog'
 import { getTowerLibraryDir, probeTowerLibrary, resolveSkillCadFile } from '@main/skillProtocol'
-import { readTowersSyncSnapshot, saveTowerLibraryData } from '@main/towerLibrarySync'
+import { readTowersSyncSnapshot } from '@main/towerLibrarySync'
+import { rejectTowerLibrarySave } from '@features/settings/main/towerLibraryFreeze'
 import { AppError } from '@main/utils/result'
 import { handle } from '@main/ipc/registerIpc'
 
@@ -114,14 +115,9 @@ export function registerAppIpc(): void {
       data: z.unknown(),
       baseHash: z.string().trim().min(1, '缺少文件基线哈希').max(128, '文件基线哈希过长')
     }),
-    async ({ data, baseHash }): Promise<TowerLibrarySaveResult> => {
-      try {
-        // 路径不接受页面传入：目标固定为当前 Skill 根目录下的 data/towers.json 与 templates/data/towers-data.js
-        return await saveTowerLibraryData(getTowerLibraryDir(), { data, baseHash })
-      } catch (error) {
-        // 写回模块的业务错误要原样给页面（尤其回滚失败时两个文件的实际状态），不能被通用文案吞掉
-        throw new AppError(error instanceof Error ? error.message : String(error))
-      }
+    async (): Promise<TowerLibrarySaveResult> => {
+      // Skill 写回冻结：数据库为唯一权威源，Skill 只读。读路径（towerLibraryStatus）不动。
+      return rejectTowerLibrarySave()
     }
   )
 

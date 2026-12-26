@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { CHANNELS } from '@shared/channels'
 import { handle } from '@main/ipc/registerIpc'
 import { validateTowerQty } from '@features/selector/domain/calculation'
-import type { OrderDetail, OrderSummary } from '@features/orders/types'
+import type { OrderDetail, OrderFolderExportResult, OrderSummary } from '@features/orders/types'
 import {
   cancelOrder,
   confirmOrder,
@@ -14,6 +14,7 @@ import {
   updateDraftOrder
 } from '@features/orders/main/orderService'
 import { defaultOrderExcelName, exportCustomerOrderExcel } from '@features/orders/main/orderExport'
+import { exportOrderFolder } from '@features/orders/main/orderFolderExport'
 import { smokeExportPath } from '@main/utils/smokeExport'
 import { withAuditAsync, withAuditSync } from '@main/utils/auditLog'
 
@@ -134,5 +135,25 @@ export function registerOrdersIpc(): void {
     const saved = await exportCustomerOrderExcel(orderId, target)
     void shell.showItemInFolder(saved)
     return saved
+  })
+
+  handle(CHANNELS.orders.exportFolder, idSchema, async (orderId): Promise<OrderFolderExportResult | null> => {
+    const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const options = {
+      title: '选择订单文件夹输出目录（会在其中新建 <客户>-<塔型>-<台数>台-<日期>-v<n>）',
+      properties: ['openDirectory', 'createDirectory'] as ('openDirectory' | 'createDirectory')[]
+    }
+    const picked = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options)
+    if (picked.canceled || !picked.filePaths[0]) return null
+    const outputRoot = picked.filePaths[0]
+    const result = await withAuditAsync(
+      { operation: 'order.export-folder', objectType: 'customer_order', objectId: orderId, detail: { outputRoot } },
+      () => exportOrderFolder(orderId, outputRoot),
+      (exported) => ({
+        detail: { folderPath: exported.folderPath, version: exported.version, issueCount: exported.issueCount }
+      })
+    )
+    void shell.showItemInFolder(result.folderPath)
+    return result
   })
 }

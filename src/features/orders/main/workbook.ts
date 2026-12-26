@@ -6,9 +6,9 @@ import type { OrderDetail } from '@features/orders/types'
 
 /** 客户订单 Excel 工作簿：沿用「冷却塔订单配置表」模板样式（抬头、组件分组、合计、下单日期） */
 
-const COLS = 6
-const BASE_WIDTHS = [10, 26.875, 14.25, 10, 4.625, 13.75]
-const COLUMN_PADDING = [1.25, 0.625, 1.25, 1.25, 1.125, 1.5]
+const COLS = 8
+const BASE_WIDTHS = [10, 26.875, 14.25, 10, 10, 4.625, 13.75, 22]
+const COLUMN_PADDING = [1.25, 0.625, 1.25, 1.25, 1.25, 1.125, 1.5, 1.5]
 const FONT_NAME = '宋体'
 const FONT_SIZE = 11
 const BLACK_THIN = { style: 'thin' as const, color: { argb: 'FF000000' } }
@@ -25,8 +25,12 @@ interface WorkbookItem {
   name: string
   spec: string
   unit: string
+  /** 单台用量，留空为 ''（不写 0） */
+  perTowerQty: number | ''
   qty: number | ''
   note: string | null
+  /** 异常标注（留空/计算异常），无异常为空 */
+  anomaly: string
   conflict?: string | null
 }
 
@@ -88,15 +92,22 @@ export async function buildCustomerOrderWorkbook(detail: OrderDetail): Promise<i
     seen.add(key)
     groups.push({ key, name: row.category || key })
   }
-  const items: WorkbookItem[] = rows.map((row) => ({
-    category: row.category,
-    name: row.name,
-    spec: row.spec,
-    unit: row.unit,
-    qty: row.qty === null ? '' : row.qty,
-    note: row.edited ? `人工调整${row.note ? ` · ${row.note}` : ''}` : row.note,
-    conflict: null
-  }))
+  const items: WorkbookItem[] = rows.map((row) => {
+    const rowIssues = detail.issues.filter((issue) => issue.rowId === row.rowId)
+    const anomalyParts = rowIssues.map((issue) => issue.message)
+    if (row.qty === null && anomalyParts.length === 0) anomalyParts.push('单台用量留空，未计入总量，待确认')
+    return {
+      category: row.category,
+      name: row.name,
+      spec: row.spec,
+      unit: row.unit,
+      perTowerQty: row.perTowerQty === null ? '' : row.perTowerQty,
+      qty: row.qty === null ? '' : row.qty,
+      note: row.edited ? `人工调整${row.note ? ` · ${row.note}` : ''}` : row.note,
+      anomaly: anomalyParts.join('；'),
+      conflict: null
+    }
+  })
 
   const order = detail.order
   const model = detail.model.modelCode
@@ -111,7 +122,7 @@ export async function buildCustomerOrderWorkbook(detail: OrderDetail): Promise<i
   const row = (index: number): ExcelJSType.Row => ws.getRow(index)
 
   // 标题
-  ws.mergeCells('A1:F1')
+  ws.mergeCells('A1:H1')
   const title = ws.getCell('A1')
   title.value = '冷却塔订单配置表'
   title.font = { name: FONT_NAME, size: 16, bold: true }
@@ -140,7 +151,7 @@ export async function buildCustomerOrderWorkbook(detail: OrderDetail): Promise<i
   }
 
   // 表头
-  const headers = ['序号', '组件\n名称', '型号规格', '数量', '单位', '备注']
+  const headers = ['序号', '组件\n名称', '型号规格', '单台用量', '数量', '单位', '备注', '异常标注']
   headers.forEach((text, index) => {
     const cell = ws.getCell(5, index + 1)
     cell.value = text
@@ -175,8 +186,10 @@ export async function buildCustomerOrderWorkbook(detail: OrderDetail): Promise<i
           ws.getCell(at, 2).value = group.name
         }
         ws.getCell(at, 3).value = item.spec || item.name
-        ws.getCell(at, 4).value = item.qty
-        ws.getCell(at, 5).value = sanitizeUnit(item.unit, '件')
+        ws.getCell(at, 4).value = item.perTowerQty
+        ws.getCell(at, 5).value = item.qty
+        ws.getCell(at, 6).value = sanitizeUnit(item.unit, '件')
+        ws.getCell(at, 8).value = item.anomaly
       })
       if (groupItems.length > 1) {
         ws.mergeCells(start, 1, end, 1)
@@ -184,11 +197,11 @@ export async function buildCustomerOrderWorkbook(detail: OrderDetail): Promise<i
       }
       const groupNote = group.note?.trim()
       if (groupNote) {
-        if (groupItems.length > 1) ws.mergeCells(start, 6, end, 6)
-        ws.getCell(start, 6).value = groupNote
+        if (groupItems.length > 1) ws.mergeCells(start, 7, end, 7)
+        ws.getCell(start, 7).value = groupNote
       } else {
         groupItems.forEach((item, index) => {
-          ws.getCell(start + index, 6).value = item.conflict ? `与历史不一致：${item.conflict}` : (item.note ?? '')
+          ws.getCell(start + index, 7).value = item.conflict ? `与历史不一致：${item.conflict}` : (item.note ?? '')
         })
       }
       cursor = end + 1

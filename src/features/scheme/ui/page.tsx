@@ -18,6 +18,7 @@ import type { DataTableColumn } from '@renderer/components/v4'
 import { formatBytes } from '@renderer/utils/format'
 import { askConfirm } from '@renderer/store/confirmStore'
 import { toastError, toastSuccess } from '@renderer/store/toastStore'
+import { issueFixRoute } from '@renderer/utils/uiGuards'
 
 /**
  * 采购方案（V4.0）：
@@ -142,6 +143,7 @@ export default function SchemePage(): JSX.Element {
 
   const removeRow = async (rowId: string, label: string): Promise<void> => {
     const ok = await askConfirm({
+      level: 'caution',
       title: `从采购清单删掉「${label}」？`,
       description: '只是这份方案里不采购这一行，不会改动工程资料库里的单台用料。'
     })
@@ -181,6 +183,7 @@ export default function SchemePage(): JSX.Element {
 
   const resetAdjustments = async (): Promise<void> => {
     const ok = await askConfirm({
+      level: 'caution',
       title: '恢复系统计算？',
       description: '会放弃所有人工调整（改数量、删除行、手动添加），恢复为按单台用料计算的结果。'
     })
@@ -206,6 +209,7 @@ export default function SchemePage(): JSX.Element {
     }
     if (!confirm && errorIssues.length > 0) {
       const ok = await askConfirm({
+        level: 'caution',
         title: `当前方案有 ${errorIssues.length} 条错误级异常，仍要保存为草稿吗？`,
         description: '草稿可以保留异常，但确认订单前需要先把错误级异常处理掉。',
         confirmLabel: '保存草稿'
@@ -250,7 +254,7 @@ export default function SchemePage(): JSX.Element {
         <PageTitle title="采购方案" />
         <InfoCard>
           <EmptyState
-            title="没有可展示的采购方案"
+            title={loadError ? `采购方案加载失败：${loadError}` : '没有可展示的采购方案'}
             description={loadError ?? '方案生成失败，请回到智能选型重新生成。'}
             action={<PrimaryButton onClick={() => navigate('/selector')}>返回智能选型</PrimaryButton>}
           />
@@ -391,7 +395,8 @@ export default function SchemePage(): JSX.Element {
         meta={
           <>
             <span>生成时间：{scheme.generatedAt.replace('T', ' ').slice(0, 19)}</span>
-            <span>按当前工程资料库实时计算</span>
+            <StatusBadge tone="warning">预览 · 未保存为订单</StatusBadge>
+            <span>按当前型号资料实时计算，保存后才锁定</span>
           </>
         }
       />
@@ -421,9 +426,19 @@ export default function SchemePage(): JSX.Element {
             <div className="v4-notice v4-notice-error">
               <div className="mb-1 font-medium">错误级异常（{errorIssues.length} 条，处理前不能确认订单）</div>
               <ul className="space-y-0.5">
-                {errorIssues.map((issue, index) => (
-                  <li key={`e-${issue.code}-${index}`}>· {issue.message}</li>
-                ))}
+                {errorIssues.map((issue, index) => {
+                  const fix = issueFixRoute(issue.code)
+                  return (
+                    <li key={`e-${issue.code}-${index}`}>
+                      · {issue.message}
+                      {fix ? (
+                        <button type="button" className="v4-link ml-2" onClick={() => navigate(fix.to)}>
+                          {fix.label} →
+                        </button>
+                      ) : null}
+                    </li>
+                  )
+                })}
               </ul>
             </div>
           ) : null}
@@ -431,9 +446,19 @@ export default function SchemePage(): JSX.Element {
             <div className="v4-notice v4-notice-warning">
               <div className="mb-1 font-medium">提醒（{warnIssues.length} 条）</div>
               <ul className="space-y-0.5">
-                {warnIssues.map((issue, index) => (
-                  <li key={`w-${issue.code}-${index}`}>· {issue.message}</li>
-                ))}
+                {warnIssues.map((issue, index) => {
+                  const fix = issueFixRoute(issue.code)
+                  return (
+                    <li key={`w-${issue.code}-${index}`}>
+                      · {issue.message}
+                      {fix ? (
+                        <button type="button" className="v4-link ml-2" onClick={() => navigate(fix.to)}>
+                          {fix.label} →
+                        </button>
+                      ) : null}
+                    </li>
+                  )
+                })}
               </ul>
             </div>
           ) : null}

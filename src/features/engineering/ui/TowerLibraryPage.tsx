@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, RefreshCw } from 'lucide-react'
 import { SecondaryButton } from '@renderer/components/v4'
+import { LibraryTabs } from '@renderer/components/LibraryTabs'
 
 /** 与主进程 src/main/skillProtocol.ts 的 TOWER_LIBRARY_ENTRY 保持一致 */
 const TOWER_LIBRARY_URL = 'lctera-skill://tower-library/templates/tower-library.html'
@@ -189,8 +190,11 @@ export default function TowerLibraryPage(): JSX.Element {
   return (
     <div className="flex h-full min-h-0 flex-col gap-2 px-3 pb-3 pt-1">
       <div className="flex shrink-0 items-center justify-between gap-2">
-        <div className="min-w-0 truncate text-[12px] text-secondary" title={skillDir}>
-          塔型资料库 · cooling-tower-library{skillDir ? ` · ${skillDir}` : ''}
+        <div className="flex min-w-0 items-center gap-3">
+          <LibraryTabs active="models" />
+          <div className="min-w-0 truncate text-[12px] text-secondary" title={skillDir}>
+            型号资料只读查看 · 写回已冻结{skillDir ? ` · ${skillDir}` : ''}
+          </div>
         </div>
         <SecondaryButton
           size="sm"

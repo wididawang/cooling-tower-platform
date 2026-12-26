@@ -106,6 +106,18 @@ export function DataTable<T>({
                   data-clickable={onRowClick ? 'true' : undefined}
                   className={rowClassName?.(row)}
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
+                  tabIndex={onRowClick ? 0 : undefined}
+                  aria-selected={selectedKey === key ? true : undefined}
+                  onKeyDown={
+                    onRowClick
+                      ? (event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault()
+                            onRowClick(row)
+                          }
+                        }
+                      : undefined
+                  }
                   {...extra}
                 >
                   {columns.map((column) => (

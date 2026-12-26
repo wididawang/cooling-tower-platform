@@ -15,6 +15,7 @@ import {
 } from '@renderer/components/v4'
 import type { StepItem, StatusTone } from '@renderer/components/v4'
 import { askConfirm } from '@renderer/store/confirmStore'
+import { cadConflictNames } from '@renderer/utils/uiGuards'
 import { toastError, toastSuccess } from '@renderer/store/toastStore'
 
 /**
@@ -112,6 +113,8 @@ export default function SelectorPage(): JSX.Element {
 
   const [models, setModels] = useState<EngineeringModel[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
 
   const [customerName, setCustomerName] = useState(() => draftRef.current?.customerName ?? '')
   const [projectName, setProjectName] = useState(() => draftRef.current?.projectName ?? '')
@@ -130,7 +133,13 @@ export default function SelectorPage(): JSX.Element {
     void (async () => {
       const modelRes = await window.api.engineering.models()
       if (cancelled) return
-      if (!modelRes.ok) toastError(modelRes.error)
+      if (!modelRes.ok) {
+        // 加载失败不伪装成「暂无型号」：显式报错并给重试
+        setLoadError(modelRes.error)
+        toastError(modelRes.error)
+      } else {
+        setLoadError(null)
+      }
       const nextModels = modelRes.ok ? modelRes.data : []
       setModels(nextModels)
       setLoading(false)
@@ -149,7 +158,7 @@ export default function SelectorPage(): JSX.Element {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [reloadKey])
 
   // 选了型号后：自动读取该型号的单台用料（采购清单）并按型号名匹配资料库 CAD
   useEffect(() => {
@@ -235,8 +244,16 @@ export default function SelectorPage(): JSX.Element {
           : { label: '单台用料是否匹配', tone: 'ok', text: `已匹配 · ${materials.length} 条` }
 
     const cadFiles = modelFiles.filter((file) => hasExtension(file, CAD_EXTENSIONS))
+    const cadConflicts = cadConflictNames(cadFiles.map((file) => file.name))
     const cadRow: MatchRow =
-      cadFiles.length === 0
+      cadConflicts.length > 0
+        ? {
+            label: 'CAD 图纸是否存在',
+            tone: 'err',
+            text: '同名多版本冲突',
+            detail: `同名图纸有多份（${cadConflicts.join('、')}），生成方案会报错误级异常，请先到资料库清理或确认版本`
+          }
+        : cadFiles.length === 0
         ? {
             label: 'CAD 图纸是否存在',
             tone: 'warn',
@@ -259,9 +276,12 @@ export default function SelectorPage(): JSX.Element {
         ? { label: 'Inventor 模型是否存在', tone: 'warn', text: '未找到', detail: '资料库里没有文件名以该型号开头的 IAM/IPT 模型' }
         : { label: 'Inventor 模型是否存在', tone: 'ok', text: `资料库 · ${invFiles.length} 个文件` }
 
+    const errorCount = issues.filter((issue) => issue.level === 'error').length
     const unconfirmed = issues.filter((issue) => issue.level === 'warn').length
     const unconfirmedRow: MatchRow =
-      unconfirmed > 0
+      errorCount > 0
+        ? { label: '是否存在未确认资料', tone: 'err', text: `${errorCount} 项错误`, detail: '有错误级异常，处理前不能确认订单；生成方案时逐条列出' }
+        : unconfirmed > 0
         ? { label: '是否存在未确认资料', tone: 'warn', text: `${unconfirmed} 项待确认`, detail: '生成方案时会在异常提示区逐条列出' }
         : { label: '是否存在未确认资料', tone: 'ok', text: '无' }
 
@@ -306,6 +326,7 @@ export default function SelectorPage(): JSX.Element {
     const dirty = Boolean(customerName.trim() || projectName.trim() || contactName.trim() || orderNote.trim() || modelId)
     if (!dirty) return
     const ok = await askConfirm({
+      level: 'caution',
       title: '清空当前选型？',
       description: '客户信息、产品选择、数量与本机保存的选型草稿都会被清空。'
     })
@@ -374,6 +395,14 @@ export default function SelectorPage(): JSX.Element {
   return (
     <PageContainer>
       <PageTitle title="智能选型" description="选择产品类别与型号，自动读取采购清单和 CAD 图纸，快速生成工程采购方案。" />
+      {loadError ? (
+        <div className="v4-notice v4-notice-error" role="alert">
+          型号列表加载失败：{loadError}。当前不显示旧数据，请重新加载。
+          <button type="button" className="v4-link ml-2" onClick={() => { setLoading(true); setReloadKey((k) => k + 1) }}>
+            重新加载
+          </button>
+        </div>
+      ) : null}
 
       <StepIndicator steps={STEPS} current={currentStep} completed={completedSteps} />
 

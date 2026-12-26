@@ -21,6 +21,7 @@ import Modal from '@renderer/components/Modal'
 import { InfoCard, PageContainer, PageTitle, PrimaryButton, SecondaryButton, SelectInput } from '@renderer/components/v4'
 import type { SelectOption } from '@renderer/components/v4'
 import { askConfirm } from '@renderer/store/confirmStore'
+import { LibraryTabs } from '@renderer/components/LibraryTabs'
 import { toastError, toastSuccess } from '@renderer/store/toastStore'
 import { FileDetailPanel } from './FileDetailPanel'
 import { FileListPanel } from './FileListPanel'
@@ -680,6 +681,7 @@ export default function LibraryPage(): JSX.Element {
     if (busy) return
     const count = folder.totalFileCount
     const confirmed = await askConfirm({
+      level: 'danger',
       title: `删除文件夹「${folder.name}」？`,
       description:
         count > 0
@@ -1087,6 +1089,7 @@ export default function LibraryPage(): JSX.Element {
 
   const confirmDeleteFile = async (file: LibraryFile): Promise<void> => {
     const confirmed = await askConfirm({
+      level: 'danger',
       title: `删除文件「${file.name}」？`,
       description:
         '删除后该文件会从资料库列表中移除（软删除记录），不会物理删除受管存储中的文件和历史版本，也不会删除或改动您电脑上的原始文件。',
@@ -1251,8 +1254,9 @@ export default function LibraryPage(): JSX.Element {
       onDrop={handleDrop}
     >
       <PageContainer>
+        <LibraryTabs active="files" />
         <PageTitle
-          title="资料库"
+          title="资料库 · 文件资料"
           description="客户端内部的本地技术资料中心：自由创建多级文件夹，导入单个文件或整个文件夹（保留目录层级），通过文件名和文档正文检索资料；文件副本保存在 LCTERA 数据目录的受管存储中，不依赖电脑上的原始路径。"
           actions={
             <>

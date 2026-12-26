@@ -26,6 +26,7 @@ import {
 import type { DataTableColumn, StatusTone } from '@renderer/components/v4'
 import { askConfirm } from '@renderer/store/confirmStore'
 import { toastError, toastSuccess } from '@renderer/store/toastStore'
+import { exportStatusLabel, issueFixRoute } from '@renderer/utils/uiGuards'
 
 /**
  * 客户订单（V4.0 极简商务风）：
@@ -73,6 +74,16 @@ export default function OrdersPage(): JSX.Element {
   const [orders, setOrders] = useState<OrderSummary[]>([])
   const [customerNames, setCustomerNames] = useState<string[]>([])
   const [listLoading, setListLoading] = useState(false)
+  const [listError, setListError] = useState<string | null>(null)
+  const [detailError, setDetailError] = useState<string | null>(null)
+  const [lastExport, setLastExport] = useState<{
+    version: number
+    folderPath: string
+    drawingCount: number
+    issueCount: number
+    statusAtExport: string
+  } | null>(null)
+  const [currentFileNames, setCurrentFileNames] = useState<string[] | null>(null)
   const [keyword, setKeyword] = useState('')
   const [customerFilter, setCustomerFilter] = useState('')
   const [modelCode, setModelCode] = useState('')
@@ -120,9 +131,12 @@ export default function OrdersPage(): JSX.Element {
     const res = await window.api.orders.list(query)
     setListLoading(false)
     if (!res.ok) {
+      // 加载失败不伪装成「还没有订单」
+      setListError(res.error)
       toastError(res.error)
       return
     }
+    setListError(null)
     setOrders(res.data)
   }, [keyword, modelCode, statusFilter, fromDate, toDate])
 
@@ -131,11 +145,16 @@ export default function OrdersPage(): JSX.Element {
     const res = await window.api.orders.detail(orderId)
     setDetailLoading(false)
     if (!res.ok) {
+      setDetailError(res.error)
       toastError(res.error)
       setDetail(null)
       return
     }
+    setDetailError(null)
     setDetail(res.data)
+    // 漂移提示：拿当前资料库同型号文件与订单锁定清单比对（只提示，不改快照）
+    const filesRes = await window.api.library.modelFiles(res.data.model.modelCode)
+    setCurrentFileNames(filesRes.ok ? filesRes.data.map((file) => file.name) : null)
   }, [])
 
   useEffect(() => {
@@ -201,20 +220,28 @@ export default function OrdersPage(): JSX.Element {
     setEditMode(true)
   }
 
-  const saveDraftEdit = async (): Promise<void> => {
-    if (!detail || acting) return
+  const saveDraftEdit = async (): Promise<boolean> => {
+    if (!detail || acting) return false
     setActing('save-draft')
     const res = await window.api.orders.updateDraft({ orderId: detail.order.id, adjustments: draftAdj })
     setActing(null)
     if (!res.ok) {
       toastError(res.error)
-      return
+      return false
     }
     setDetail(res.data)
     setEditMode(false)
-    toastSuccess('草稿已保存，快照已更新')
+    toastSuccess('草稿已保存，订单内容已更新')
     await loadList()
     await loadCustomerNames()
+    return true
+  }
+
+  /** 保存并生成一步到位：先落草稿，再按保存后的内容生成交付文件夹 */
+  const saveAndGenerate = async (): Promise<void> => {
+    if (!detail) return
+    const saved = await saveDraftEdit()
+    if (saved) await exportFolder()
   }
 
   const saveQtyEdit = (rowId: string, unit: string): void => {
@@ -230,6 +257,7 @@ export default function OrdersPage(): JSX.Element {
   const removeRow = async (row: { rowId: string; origin: string; category: string; name: string; spec: string }): Promise<void> => {
     const label = `${row.category || '未填分类'} ${row.spec || row.name}`
     const ok = await askConfirm({
+      level: 'caution',
       title: `从这份采购清单删掉「${label}」？`,
       description: '只是这份草稿订单里不采购这一行，点「保存草稿修改」后才会写入快照。'
     })
@@ -284,6 +312,7 @@ export default function OrdersPage(): JSX.Element {
 
   const resetAdjustments = async (): Promise<void> => {
     const ok = await askConfirm({
+      level: 'caution',
       title: '恢复为系统计算结果？',
       description: '会清除改数量、删除和手动添加，只影响当前草稿的编辑内容。'
     })
@@ -295,9 +324,13 @@ export default function OrdersPage(): JSX.Element {
   const confirmOrder = async (): Promise<void> => {
     if (!detail || acting) return
     const ok = await askConfirm({
+      level: 'caution',
       title: `确认客户「${detail.order.customerName}」的这份订单？`,
-      description: '确认后内容只读，如需修改请复制为新订单。',
-      confirmLabel: '确认订单'
+      description: '确认后订单内容将被锁定，不能再修改；如需变更，只能复制为新订单。',
+      impact: detail.issues.some((issue) => issue.level === 'warn')
+        ? `仍有 ${detail.issues.filter((issue) => issue.level === 'warn').length} 条提示级异常会一并锁定进订单，确认前请核对。`
+        : undefined,
+      confirmLabel: '确认并锁定订单'
     })
     if (!ok) return
     setActing('confirm')
@@ -315,6 +348,7 @@ export default function OrdersPage(): JSX.Element {
   const cancelOrder = async (): Promise<void> => {
     if (!detail || acting) return
     const ok = await askConfirm({
+      level: 'danger',
       title: '取消这份订单？',
       description: '取消后不能恢复；历史快照会保留。',
       confirmLabel: '取消订单'
@@ -368,9 +402,8 @@ export default function OrdersPage(): JSX.Element {
       return
     }
     if (res.data) {
-      toastSuccess(
-        `订单文件夹已生成（v${res.data.version}，图纸 ${res.data.drawingCount} 张，异常 ${res.data.issueCount} 条）：${res.data.folderPath}`
-      )
+      setLastExport({ ...res.data, statusAtExport: detail.order.status })
+      toastSuccess(`订单文件夹已生成（v${res.data.version}），交付物清单见页面上方`)
     }
   }
 
@@ -510,7 +543,8 @@ export default function OrdersPage(): JSX.Element {
         ) : !detail ? (
           <InfoCard>
             <EmptyState
-              title="订单不存在或已被删除"
+              title={detailError ? `订单加载失败：${detailError}` : '订单不存在或已被删除'}
+              description={detailError ? '当前不显示旧数据，请重新加载。' : undefined}
               action={<SecondaryButton onClick={() => selectOrder(null)}>返回订单列表</SecondaryButton>}
             />
           </InfoCard>
@@ -524,6 +558,7 @@ export default function OrdersPage(): JSX.Element {
                   <StatusBadge tone={STATUS_TONE[status]} dot>
                     {STATUS_LABELS[status]}
                   </StatusBadge>
+                  <StatusBadge tone={editMode ? 'brand' : 'neutral'}>{editMode ? '实时预览 · 未保存' : status === 'draft' ? '可编辑' : '只读查看'}</StatusBadge>
                   {status !== 'draft' ? (
                     <span className="text-[11.5px] text-tertiary">
                       {status === 'confirmed' ? '已确认订单只读展示原始快照' : '已取消订单只读展示原始快照'}
@@ -577,6 +612,47 @@ export default function OrdersPage(): JSX.Element {
               </div>
             </InfoCard>
 
+                        {/* 交付物卡：生成结果常驻展示，不靠 3 秒 toast */}
+            {lastExport ? (
+              <InfoCard title={`订单文件夹已生成 · v${lastExport.version}`} description={exportStatusLabel(lastExport.statusAtExport)}>
+                <ul className="space-y-1 text-[12.5px] text-secondary">
+                  <li>01 采购清单.xlsx</li>
+                  <li>02 计算过程.md</li>
+                  <li>03 CAD图纸（{lastExport.drawingCount} 张）</li>
+                  <li>04 异常与待确认.md（{lastExport.issueCount} 条）</li>
+                  <li>05 订单快照.json</li>
+                </ul>
+                <div className="mt-2 break-all text-[12px] text-tertiary">{lastExport.folderPath}</div>
+                {lastExport.statusAtExport !== 'confirmed' ? (
+                  <div className="mt-1 text-[12px] text-warning">草稿导出仅供核对，不可作为采购或对外交付依据；确认订单后请重新生成。</div>
+                ) : null}
+              </InfoCard>
+            ) : null}
+
+            {/* 锁定图纸清单 + 漂移提示 */}
+            <InfoCard
+              title={`锁定图纸清单（${detail.libraryFiles.length} 个）`}
+              description="保存订单时锁定的图纸版本，资料库之后变化不影响这张订单。"
+            >
+              {detail.libraryFiles.length === 0 ? (
+                <div className="text-[12.5px] text-warning">这张订单没有锁定到图纸，生成订单文件夹时会缺图。</div>
+              ) : (
+                <ul className="space-y-1 text-[12.5px] text-secondary">
+                  {detail.libraryFiles.map((file) => (
+                    <li key={file.fileId} className="break-all">· {file.name}</li>
+                  ))}
+                </ul>
+              )}
+              {currentFileNames !== null &&
+              (currentFileNames.length !== detail.libraryFiles.length ||
+                detail.libraryFiles.some((file) => !currentFileNames.includes(file.name))) ? (
+                <div className="mt-2 text-[12px] text-warning">
+                  当前资料库同型号文件与订单锁定清单不一致（资料库 {currentFileNames.length} 个 / 锁定 {detail.libraryFiles.length} 个）。
+                  订单内容不变；如需按新资料下单，请复制为新订单。
+                </div>
+              ) : null}
+            </InfoCard>
+
             {/* 异常 */}
             {issues.length > 0 ? (
               <div className="space-y-2">
@@ -584,9 +660,19 @@ export default function OrdersPage(): JSX.Element {
                   <div className="v4-notice v4-notice-error">
                     <div className="mb-1 font-medium">错误级异常（{errorIssues.length} 条）</div>
                     <ul className="space-y-0.5">
-                      {errorIssues.map((issue, index) => (
-                        <li key={`e-${issue.code}-${index}`}>· {issue.message}</li>
-                      ))}
+                      {errorIssues.map((issue, index) => {
+                        const fix = issueFixRoute(issue.code)
+                        return (
+                          <li key={`e-${issue.code}-${index}`}>
+                            · {issue.message}
+                            {fix ? (
+                              <button type="button" className="v4-link ml-2" onClick={() => navigate(fix.to)}>
+                                {fix.label} →
+                              </button>
+                            ) : null}
+                          </li>
+                        )
+                      })}
                     </ul>
                   </div>
                 ) : null}
@@ -594,9 +680,19 @@ export default function OrdersPage(): JSX.Element {
                   <div className="v4-notice v4-notice-warning">
                     <div className="mb-1 font-medium">提示（{warnIssues.length} 条）</div>
                     <ul className="space-y-0.5">
-                      {warnIssues.map((issue, index) => (
-                        <li key={`w-${issue.code}-${index}`}>· {issue.message}</li>
-                      ))}
+                      {warnIssues.map((issue, index) => {
+                        const fix = issueFixRoute(issue.code)
+                        return (
+                          <li key={`w-${issue.code}-${index}`}>
+                            · {issue.message}
+                            {fix ? (
+                              <button type="button" className="v4-link ml-2" onClick={() => navigate(fix.to)}>
+                                {fix.label} →
+                              </button>
+                            ) : null}
+                          </li>
+                        )
+                      })}
                     </ul>
                   </div>
                 ) : null}
@@ -628,8 +724,11 @@ export default function OrdersPage(): JSX.Element {
                     >
                       放弃修改
                     </SecondaryButton>
-                    <PrimaryButton size="sm" loading={acting === 'save-draft'} disabled={acting !== null} onClick={() => void saveDraftEdit()}>
+                    <SecondaryButton size="sm" loading={acting === 'save-draft'} disabled={acting !== null} onClick={() => void saveDraftEdit()}>
                       保存草稿修改
+                    </SecondaryButton>
+                    <PrimaryButton size="sm" loading={acting === 'export-folder'} disabled={acting !== null} onClick={() => void saveAndGenerate()}>
+                      保存并生成交付文件夹
                     </PrimaryButton>
                   </>
                 }
@@ -758,9 +857,17 @@ export default function OrdersPage(): JSX.Element {
                   </SecondaryButton>
                 ) : null}
                 {status === 'draft' ? (
-                  <PrimaryButton loading={acting === 'confirm'} disabled={acting !== null || editMode} onClick={() => void confirmOrder()}>
+                  <PrimaryButton
+                    loading={acting === 'confirm'}
+                    disabled={acting !== null || editMode || errorIssues.length > 0}
+                    title={errorIssues.length > 0 ? `还差 ${errorIssues.length} 项错误级异常，处理后才能确认订单` : undefined}
+                    onClick={() => void confirmOrder()}
+                  >
                     确认订单
                   </PrimaryButton>
+                ) : null}
+                {status === 'draft' && errorIssues.length > 0 ? (
+                  <span className="text-[12px] text-critical">还差 {errorIssues.length} 项错误级异常，处理后才能确认订单</span>
                 ) : null}
                 {status !== 'cancelled' ? (
                   <SecondaryButton loading={acting === 'cancel'} disabled={acting !== null} onClick={() => void cancelOrder()}>
@@ -772,14 +879,14 @@ export default function OrdersPage(): JSX.Element {
                 <SecondaryButton loading={acting === 'export'} disabled={acting !== null} onClick={() => void exportExcel()}>
                   导出 Excel
                 </SecondaryButton>
-                <SecondaryButton
+                <PrimaryButton
                   loading={acting === 'export-folder'}
-                  disabled={acting !== null}
-                  title="生成采购清单/计算过程/CAD图纸/异常/快照五件套订单文件夹"
+                  disabled={acting !== null || editMode}
+                  title={editMode ? '先保存草稿修改，再生成交付文件夹' : '生成采购清单/计算过程/CAD图纸/异常/快照五件套订单文件夹'}
                   onClick={() => void exportFolder()}
                 >
                   生成订单文件夹
-                </SecondaryButton>
+                </PrimaryButton>
                 <SecondaryButton icon={<Printer size={14} aria-hidden="true" />} onClick={printOrder}>
                   打印
                 </SecondaryButton>
@@ -934,7 +1041,7 @@ export default function OrdersPage(): JSX.Element {
           minWidth={860}
           empty={
             <EmptyState
-              title="还没有客户订单"
+              title={listError ? `订单列表加载失败：${listError}` : '还没有客户订单'}
               description="到「智能选型」生成采购方案后保存为客户订单；没有订单编号，按客户名称和创建时间区分。"
               action={<PrimaryButton onClick={() => navigate('/selector')}>去智能选型</PrimaryButton>}
             />

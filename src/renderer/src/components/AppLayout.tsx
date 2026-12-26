@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { DraftingCompass, FolderOpen, Library, ReceiptText, Settings } from 'lucide-react'
+import { DraftingCompass, FolderOpen, LayoutDashboard, ReceiptText, Settings } from 'lucide-react'
 import type { GlobalSearchResult } from '@shared/types'
 import ErrorBoundary from '@renderer/components/ErrorBoundary'
 import { AppHeader, AppSidebar, SearchInput } from '@renderer/components/v4'
@@ -18,9 +18,9 @@ import { helpKeyForPath } from '@features/help/ui/helpContent'
  */
 
 const NAV_ITEMS: readonly AppNavItem[] = [
+  { to: '/workbench', label: '工作台', icon: LayoutDashboard, hint: '开始新订单、需要你处理、最近的订单与资料完整度' },
   { to: '/selector', label: '智能选型', icon: DraftingCompass, hint: '选择产品类别与型号，自动读取采购清单和 CAD' },
-  { to: '/library', label: '资料库', icon: FolderOpen, hint: '受管资料的文件夹目录、文件列表与文件元数据' },
-  { to: '/engineering', label: '工程资料库', icon: Library, hint: '塔型资料库（cooling-tower-library 技能页面）' },
+  { to: '/library', label: '资料库', icon: FolderOpen, hint: '文件资料与型号资料，页内切换' },
   { to: '/orders', label: '客户订单', icon: ReceiptText, hint: '客户订单快照、查询、确认、复制与导出' },
   { to: '/settings', label: '系统设置', icon: Settings, hint: '工程目录、数据存储、备份恢复与日志' }
 ]
@@ -33,14 +33,17 @@ interface Trail {
 }
 
 function pageTrail(pathname: string): Trail {
-  if (pathname === '/' || pathname === '/selector') {
-    return { title: '智能选型', breadcrumb: [{ label: '工作台' }, { label: '智能选型' }] }
+  if (pathname === '/' || pathname === '/workbench') {
+    return { title: '工作台', breadcrumb: [{ label: '工作台' }] }
+  }
+  if (pathname === '/selector') {
+    return { title: '智能选型', breadcrumb: [{ label: '工作台', to: '/workbench' }, { label: '智能选型' }] }
   }
   if (pathname === '/library') {
     return { title: '资料库', breadcrumb: [{ label: '工作台' }, { label: '资料库' }] }
   }
   if (pathname === '/engineering') {
-    return { title: '工程资料库', breadcrumb: [{ label: '工作台' }, { label: '工程资料库' }] }
+    return { title: '资料库 · 型号资料', breadcrumb: [{ label: '工作台', to: '/workbench' }, { label: '资料库', to: '/library' }, { label: '型号资料' }] }
   }
   if (pathname === '/orders') {
     return { title: '客户订单', breadcrumb: [{ label: '工作台' }, { label: '客户订单' }] }

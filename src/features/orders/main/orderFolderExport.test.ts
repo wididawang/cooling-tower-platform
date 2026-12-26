@@ -137,6 +137,10 @@ describe('订单文件夹生成器', () => {
     expect(issues).toContain('图纸')
     const calc = readFileSync(path.join(result.folderPath, '02-计算过程.md'), 'utf8')
     expect(calc).toContain('未计入（待确认）')
+    // 草稿导出标注随文件夹与文件走
+    expect(path.basename(result.folderPath)).toContain('草稿未确认')
+    expect(calc).toContain('草稿未确认')
+    expect(issues).toContain('草稿未确认')
     expect(readdirSync(path.join(result.folderPath, '03-CAD图纸'))).toEqual(['图纸清单.md'])
   })
 })

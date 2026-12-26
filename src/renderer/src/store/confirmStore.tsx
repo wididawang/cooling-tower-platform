@@ -1,6 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import type { ConfirmLevel } from '@renderer/utils/uiGuards'
 
 export interface ConfirmOptions {
+  /** 三级分级：normal 可逆 / caution 影响草稿 / danger 删除取消难恢复。缺省 normal */
+  level?: ConfirmLevel
   title: string
   description?: ReactNode
   impact?: ReactNode

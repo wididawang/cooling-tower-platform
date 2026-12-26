@@ -39,7 +39,7 @@ function renderCalculationMd(detail: OrderDetail): string {
     `- 客户：${detail.order.customerName}`,
     `- 塔型：${detail.model.modelCode}`,
     `- 台数：${detail.order.towerQty} 台`,
-    `- 订单状态：${detail.order.status}`,
+    `- 订单状态：${detail.order.status === 'confirmed' ? '已确认（正式导出）' : '草稿未确认：仅供核对，不可作为采购或对外交付依据'}`,
     '',
     '## 逐行计算（单台用量 × 台数 = 总量）',
     ''
@@ -68,6 +68,7 @@ function renderIssuesMd(detail: OrderDetail, extraIssues: string[]): string {
     '',
     `- 客户：${detail.order.customerName}`,
     `- 塔型：${detail.model.modelCode} × ${detail.order.towerQty} 台`,
+    `- 订单状态：${detail.order.status === 'confirmed' ? '已确认（正式导出）' : '草稿未确认：仅供核对，不可作为采购或对外交付依据'}`,
     ''
   ]
   const items: string[] = []
@@ -96,7 +97,9 @@ export async function exportOrderFolder(
   const detail = getOrderDetail(orderId)
   const root = path.resolve(outputRoot)
   const dateText = deps.today ?? localDateText(new Date())
-  const baseName = `${safeName(detail.order.customerName)}-${safeName(detail.model.modelCode)}-${detail.order.towerQty}台-${dateText}`
+  // 草稿/已取消导出的标注必须随文件夹走，不能只靠界面提示
+  const statusSuffix = detail.order.status === 'confirmed' ? '' : '-草稿未确认'
+  const baseName = `${safeName(detail.order.customerName)}-${safeName(detail.model.modelCode)}-${detail.order.towerQty}台-${dateText}${statusSuffix}`
 
   await mkdir(root, { recursive: true })
   const existing = await readdir(root).catch(() => [] as string[])

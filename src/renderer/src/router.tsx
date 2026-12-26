@@ -2,6 +2,7 @@ import { Navigate, createHashRouter } from 'react-router-dom'
 import AppLayout from '@renderer/components/AppLayout'
 import TowerLibraryPage from '@features/engineering/ui/TowerLibraryPage'
 import SelectorPage from '@features/selector/ui/page'
+import WorkbenchPage from '@features/workbench/ui/page'
 import SchemePage from '@features/scheme/ui/page'
 import OrdersPage from '@features/orders/ui/page'
 import LibraryPage from '@features/library/ui/LibraryPage'
@@ -14,7 +15,8 @@ export const router = createHashRouter([
     path: '/',
     element: <AppLayout />,
     children: [
-      { index: true, element: <SelectorPage /> },
+      { index: true, element: <WorkbenchPage /> },
+      { path: 'workbench', element: <WorkbenchPage /> },
       { path: 'selector', element: <SelectorPage /> },
       { path: 'scheme', element: <SchemePage /> },
       { path: 'engineering', element: <TowerLibraryPage /> },

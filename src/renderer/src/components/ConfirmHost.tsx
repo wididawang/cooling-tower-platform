@@ -11,6 +11,7 @@ export default function ConfirmHost(): JSX.Element {
       description={state?.options.description}
       impact={state?.options.impact}
       confirmLabel={state?.options.confirmLabel}
+      level={state?.options.level}
       onCancel={() => resolveConfirm(false)}
       onConfirm={() => resolveConfirm(true)}
     />

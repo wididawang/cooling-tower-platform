@@ -56,11 +56,11 @@ export const HELP_TOPICS: HelpTopic[] = [
     purpose: '按「客户信息 → 产品选择 → 数量设置 → 资料匹配」四步生成采购方案。',
     steps: [
       '填写客户名称、项目名称、日期和备注。',
-      '选择产品类别、冷却塔型号、规格与配置；不确定的型号会显示「待确认」，不会自动猜。',
+      '选择产品类别与冷却塔型号；资料不齐的型号会显示「待确认」，不会自动猜。',
       '设置塔数量，确认资料匹配情况后点「生成采购方案」进入方案页。'
     ],
     fields: [
-      { name: '配置', desc: '工程资料库里的塔型配置；选型和计算都以明确选择的配置为准。' },
+      { name: '型号资料', desc: '工程资料库里按型号维护的单台用料与图纸；选型和计算都以所选型号的资料为准。' },
       { name: '塔数量', desc: '正整数，范围 1 到 9999 台。' }
     ],
     notes: ['选型计算在主进程完成，页面只展示结果；草稿会保存在本机。']
@@ -93,7 +93,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       '确认无误后点「保存草稿」或「保存并确认」生成客户订单。'
     ],
     fields: [
-      { name: '单台用量', desc: '来自所选配置的单台用料卡。' },
+      { name: '单台用量', desc: '来自所选型号的单台用料卡，是生产一台的用量；本单总量 = 单台用量 × 台数。' },
       { name: '总需求', desc: '单台用量 × 塔数量，保留 3 位小数；无法计算时不会当成 0。' }
     ],
     notes: ['人工调整只影响当前方案，不会写回工程资料库的用料卡。']
@@ -121,7 +121,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     key: 'orders',
     title: '客户订单',
     route: '/orders',
-    purpose: '查看和管理已经生成的客户采购方案；保存时冻结配置、用料、计算结果与工程文件快照。',
+    purpose: '查看和管理已经生成的客户订单；保存时锁定型号、用料、计算结果与图纸版本，之后资料库再改也不影响这张订单。',
     steps: [
       '按客户、创建日期、订单状态或塔型型号筛选订单。',
       '点任意订单查看详情；草稿可以继续修改调整，确认后锁定为已确认订单。',
@@ -129,7 +129,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     ],
     fields: [
       { name: '订单状态', desc: '草稿 / 已确认 / 已取消；已确认订单保持保存时的快照，不受后续资料库修改影响。' },
-      { name: '订单快照', desc: '保存当时的配置、用料、计算结果与工程文件位置。' }
+      { name: '订单快照', desc: '保存当时锁定的型号、用料、计算结果与图纸清单。' }
     ],
     notes: ['导出只写 Excel 文件，不复制或移动工程文件。']
   },
@@ -160,25 +160,25 @@ export const HELP_TOPICS: HelpTopic[] = [
 ]
 
 export const MODULE_GUIDES: ModuleGuide[] = [
-  { name: '智能选型', route: '/selector', status: 'available', description: '选择产品型号与配置，生成采购方案。' },
+  { name: '智能选型', route: '/selector', status: 'available', description: '选择产品型号，生成采购方案。' },
   { name: '资料库', route: '/library', status: 'available', description: '受管资料的文件夹目录、文件列表与文件元数据。' },
-  { name: '工程资料库', route: '/engineering', status: 'available', description: '塔型、配置、规格参数、单台用料与工程文件。' },
+  { name: '工程资料库', route: '/engineering', status: 'available', description: '型号、规格参数、单台用料与工程文件（只读查看，维护走资料入库流程）。' },
   { name: '客户订单', route: '/orders', status: 'available', description: '客户订单快照、查询、确认、复制与导出。' },
   { name: '系统设置', route: '/settings', status: 'available', description: '动态背景、主题、数据存储、工程目录与备份恢复。' }
 ]
 
 export const SHORTCUTS: ShortcutItem[] = [
-  { keys: ['Ctrl', 'K'], label: '全局搜索', desc: '聚焦顶栏搜索框，搜索塔型、配置和客户订单。' },
+  { keys: ['Ctrl', 'K'], label: '全局搜索', desc: '聚焦顶栏搜索框，搜索型号和客户订单。' },
   { keys: ['Ctrl', '/'], label: '快捷键面板', desc: '打开或关闭快捷键说明面板。' },
   { keys: ['F1'], label: '帮助中心', desc: '打开帮助中心并定位到当前页面对应的说明。' }
 ]
 
 export const GLOSSARY: GlossaryItem[] = [
-  { term: '配置', desc: '一个塔型下的一套可选用料与规格组合，有独立版本。' },
-  { term: '单台用料', desc: '一套配置生产一台冷却塔所需的物料明细。' },
-  { term: '工程文件集', desc: '某套配置绑定的 CAD 目录、主文件与 Inventor 目录、总装文件。' },
+  { term: '型号资料', desc: '一个型号的单台用料、规格参数与图纸，统一在工程资料库按型号维护。' },
+  { term: '单台用料', desc: '生产一台该型号冷却塔所需的物料明细；订单总量按台数折算。' },
+  { term: '工程文件', desc: '按型号名在资料库匹配的 CAD 图纸与 Inventor 模型；同名多份会报冲突，不会随便给一份。' },
   { term: '采购方案', desc: '智能选型按塔数量计算出的采购清单草稿，可人工调整。' },
-  { term: '订单快照', desc: '客户订单保存时冻结的配置、用料、计算结果和工程文件位置。' }
+  { term: '订单快照', desc: '客户订单保存时锁定的型号、用料、计算结果和图纸清单，之后不随资料库变化。' }
 ]
 
 export const FAQ_ITEMS: FaqItem[] = [
@@ -188,7 +188,7 @@ export const FAQ_ITEMS: FaqItem[] = [
   },
   {
     question: '选型时为什么没有型号可选？',
-    answer: '先到「工程资料库」新建塔型与配置并导入单台用料，智能选型页即可选择。'
+    answer: '先确认该型号的单台用料已维护进工程资料库、图纸已进资料库，智能选型页即可选择；资料不齐会明确提示缺什么。'
   },
   {
     question: '恢复备份会覆盖当前数据吗？',

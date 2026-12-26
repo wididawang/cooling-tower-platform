@@ -22,8 +22,10 @@ const EXPECTED_MIGRATIONS = 48
 // 0045 资料库全文检索：只新增 FTS5 虚拟表 library_search_fts（及其 shadow 表），普通索引数量不变
 // 0046 批量导入任务：library_import_jobs 2 个、library_import_items 2 个，共新增 4 个索引
 // 0047 全文索引映射表 library_search_ids：只新增表（主键/唯一约束走 sqlite_autoindex，不计入普通索引），普通索引数量不变
-// 0048 删除配置功能：删掉配置/规格/版本/工程文件/配置关联资料库/方案资料引用等 17 个索引（含订单快照与订单文件快照重建时去掉的 1 个），普通索引净减 17 个
-const EXPECTED_INDEXES = 144
+// 0048 删除配置功能（归档迁移版）：删掉配置/规格/版本/工程文件/配置关联资料库/方案资料引用等 17 个索引，
+// 重建 material_cards 型号级唯一索引 idx_material_cards_model_active（净 +1），order_file_snapshots 重建不带索引，
+// 净减 16 个
+const EXPECTED_INDEXES = 145
 
 let dir: string
 let db: ShimDb
@@ -210,7 +212,7 @@ describe('数据库迁移', () => {
     expect(Number(storageKeyUnique.n)).toBe(1)
   })
 
-  it('0048 删掉配置功能：配置相关表与列都不在了，订单表改成型号字段', () => {
+  it('0048 删掉配置功能：配置相关表与列都不在了，订单表改成型号字段，归档表齐全', () => {
     applyMigrations(db)
     const tables = (
       db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as unknown as { name: string }[]
@@ -223,10 +225,30 @@ describe('数据库迁移', () => {
       'engineering_file_entries',
       'project_library_bindings',
       'library_usage_refs',
-      'scheme_generations',
-      'order_file_snapshots'
+      'scheme_generations'
     ]) {
       expect(tables, `不应再有表 ${table}`).not.toContain(table)
+    }
+    // 订单三表保留（重建为型号级），归档表 13 张全部存在
+    for (const table of ['customer_orders', 'order_snapshots', 'order_file_snapshots']) {
+      expect(tables, `重建后的表应存在 ${table}`).toContain(table)
+    }
+    for (const table of [
+      'archive_0048_tower_configurations',
+      'archive_0048_configuration_revisions',
+      'archive_0048_configuration_specs',
+      'archive_0048_engineering_file_sets',
+      'archive_0048_engineering_file_entries',
+      'archive_0048_scheme_generations',
+      'archive_0048_library_usage_refs',
+      'archive_0048_project_library_bindings',
+      'archive_0048_customer_orders',
+      'archive_0048_order_snapshots',
+      'archive_0048_order_file_snapshots',
+      'archive_0048_material_cards',
+      'archive_0048_materials'
+    ]) {
+      expect(tables, `缺归档表 ${table}`).toContain(table)
     }
     const columnsOf = (table: string): string[] =>
       (db.pragma(`table_info('${table}')`) as unknown as { name: string }[]).map((row) => row.name)
@@ -234,6 +256,10 @@ describe('数据库迁移', () => {
     expect(columnsOf('customer_orders')).toEqual(expect.arrayContaining(['model_id', 'model_code']))
     expect(columnsOf('customer_orders')).not.toContain('configuration_id')
     expect(columnsOf('order_snapshots')).not.toContain('configuration_id')
+    // 归档表带元数据列
+    expect(columnsOf('archive_0048_tower_configurations')).toEqual(
+      expect.arrayContaining(['archived_at', 'archive_reason', 'storage_kind'])
+    )
   })
 })
 

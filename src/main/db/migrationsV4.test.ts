@@ -83,7 +83,7 @@ describe('V4.0 迁移 0036~0048', () => {
     expect((db.prepare('SELECT COUNT(*) AS n FROM purchase_orders').get() as { n: number }).n).toBe(0)
     expect((db.prepare('SELECT COUNT(*) AS n FROM purchase_items').get() as { n: number }).n).toBe(0)
 
-    // 0036 曾把旧卡回填为默认配置，0048 把配置层整体删掉：配置相关表不再存在
+    // 0036 曾把旧卡回填为默认配置，0048 把配置层整体删掉（归档式）：配置相关表不再存在
     const tables = (
       db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>
     ).map((row) => row.name)
@@ -95,14 +95,16 @@ describe('V4.0 迁移 0036~0048', () => {
       'engineering_file_entries',
       'scheme_generations',
       'project_library_bindings',
-      'library_usage_refs',
-      'order_file_snapshots'
+      'library_usage_refs'
     ]) {
       expect(tables).not.toContain(gone)
     }
-    // 0048 重建后的客户订单 / 快照表还在
+    // 归档表存在（order_file_snapshots 重建后仍在）
+    expect(tables).toContain('archive_0048_tower_configurations')
+    // 0048 重建后的客户订单 / 快照 / 文件快照表还在
     expect(tables).toContain('customer_orders')
     expect(tables).toContain('order_snapshots')
+    expect(tables).toContain('order_file_snapshots')
 
     // 旧用料卡与两条物料保留，model_id 已按卡归到型号
     const cardRow = db.prepare('SELECT model_id FROM material_cards WHERE id = ?').get('card_1') as {

@@ -3,7 +3,7 @@ import path from 'path'
 import { buildCustomerOrderWorkbook } from '@features/orders/main/workbook'
 import { getOrderDetail } from '@features/orders/main/orderService'
 import type { OrderDetail, OrderFolderExportResult } from '@features/orders/types'
-import { downloadLibraryFileTo } from '@features/library/main/libraryService'
+import { downloadLibraryFileVersionTo } from '@features/library/main/libraryService'
 import { getLibraryStorageDir } from '@main/utils/paths'
 import { AppError } from '@main/utils/result'
 import { logger } from '@main/utils/logger'
@@ -18,8 +18,8 @@ import { logger } from '@main/utils/logger'
  */
 
 export interface OrderFolderExportDeps {
-  /** 把资料库文件复制到目标路径（默认走受管存储校验导出）；测试可注入 */
-  copyDrawing?: (fileId: string, targetPath: string) => Promise<void>
+  /** 按订单冻结版本号把资料库图纸复制到目标路径（默认走受管存储版本校验导出）；测试可注入 */
+  copyDrawing?: (fileId: string, versionNumber: number, targetPath: string) => Promise<void>
   /** 生成日期（YYYY-MM-DD），测试可注入 */
   today?: string
 }
@@ -51,7 +51,8 @@ function renderCalculationMd(detail: OrderDetail): string {
     const total = row.qty === null ? '未计入（待确认）' : `${row.qty} ${row.unit}`
     lines.push(`- ${row.category} / ${row.spec || row.name}：单台 ${perTower} ${row.unit} × ${detail.order.towerQty} 台 = ${total}`)
     if (step) lines.push(`  - 公式：${step.formula}；来源：${step.detail}`)
-    if (row.edited) lines.push(`  - 人工调整过数量${row.note ? `（${row.note}）` : ''}`)
+    if (row.note) lines.push(`  - 备注：${row.note.replace(/\n/g, '；')}`)
+    if (row.edited) lines.push(`  - 人工调整过数量`)
   }
   if (detail.calculation.final.totalsByUnit.length > 0) {
     lines.push('', '## 按单位合计', '')
@@ -77,7 +78,8 @@ function renderIssuesMd(detail: OrderDetail, extraIssues: string[]): string {
   }
   for (const row of detail.calculation.final.rows) {
     if (row.qty === null) {
-      items.push(`[待确认] ${row.category} / ${row.spec || row.name}：单台用量留空，未计入采购总量，需人工确认`)
+      const reason = row.note ? `（备注：${row.note.replace(/\n/g, '；')}）` : ''
+      items.push(`[待确认] ${row.category} / ${row.spec || row.name}：单台用量留空，未计入采购总量，需人工确认${reason}`)
     }
   }
   items.push(...extraIssues)
@@ -115,8 +117,9 @@ export async function exportOrderFolder(
 
   const copyDrawing =
     deps.copyDrawing ??
-    (async (fileId: string, targetPath: string): Promise<void> => {
-      await downloadLibraryFileTo(fileId, targetPath, getLibraryStorageDir())
+    (async (fileId: string, versionNumber: number, targetPath: string): Promise<void> => {
+      // 按订单冻结版本号取副本：资料库升版后旧订单仍导出冻结版，取不到进异常清单、不静默用新版
+      await downloadLibraryFileVersionTo(fileId, versionNumber, targetPath, getLibraryStorageDir())
     })
 
   const extraIssues: string[] = []
@@ -146,16 +149,16 @@ export async function exportOrderFolder(
       }
       usedNames.add(targetName.toLowerCase())
       try {
-        await copyDrawing(file.fileId, path.join(staging, '03-CAD图纸', targetName))
+        await copyDrawing(file.fileId, file.versionNumber, path.join(staging, '03-CAD图纸', targetName))
         drawingCount += 1
         drawingList.push(
           `- ${targetName}（版本 ${file.versionNumber}，来源目录：${file.folderPath || '资料库'}，fileId：${file.fileId}）`
         )
       } catch (error) {
         extraIssues.push(
-          `[待确认] 图纸复制失败：${file.name}（${error instanceof Error ? error.message : String(error)}），需人工补图`
+          `[待确认] 图纸冻结版本 V${file.versionNumber} 复制失败：${file.name}（${error instanceof Error ? error.message : String(error)}），未用资料库当前版本替代，需人工补图`
         )
-        drawingList.push(`- ${file.name}：复制失败，未包含在本订单文件夹内`)
+        drawingList.push(`- ${file.name}（冻结版本 V${file.versionNumber}）：复制失败，未包含在本订单文件夹内，未用资料库当前版本替代`)
       }
     }
     await writeFile(path.join(staging, '03-CAD图纸', '图纸清单.md'), `${drawingList.join('\n')}\n`, 'utf8')
@@ -197,5 +200,5 @@ export async function exportOrderFolder(
     detail.calculation.final.rows.filter((row) => row.qty === null).length +
     extraIssues.length
   logger.info(`已生成订单文件夹：${folderPath}（图纸 ${drawingCount} 张，异常 ${issueCount} 条）`)
-  return { folderPath, version, drawingCount, issueCount }
+  return { folderPath, version, drawingCount, issueCount, extraIssues }
 }

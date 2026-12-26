@@ -22,7 +22,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('@main/utils/logger', () => ({ logger: { info: () => {}, warn: () => {}, error: () => {} } }))
 vi.mock('@main/db', () => ({ getDb: () => state.db, closeDb: () => undefined }))
-vi.mock('@main/db/migrate', () => ({ maxMigrationVersion: async () => 48 }))
+vi.mock('@main/db/migrate', () => ({ maxMigrationVersion: async () => 49 }))
 vi.mock('@main/utils/paths', () => ({
   getBackupDir: () => state.backupDir,
   getDbPath: () => state.dbPath,
@@ -108,7 +108,7 @@ describe('TASK-09 备份 manifest v2 与哈希', () => {
       }
       expect(database.file).toBe(path.basename(info.file))
       expect(database.sha256).toBe(actualDbHash)
-      expect(database.schemaVersion).toBe(48)
+      expect(database.schemaVersion).toBe(49)
       expect(database.sizeBytes).toBe(dbBuffer.length)
     }
     expect(manifest?.files).toHaveLength(1)
@@ -182,7 +182,7 @@ describe('TASK-09 恢复路径穿越/哈希/链接校验', () => {
         file: path.basename(file),
         sizeBytes: dbBuffer.length,
         sha256: sha256(dbBuffer),
-        schemaVersion: 48
+        schemaVersion: 49
       },
       complete: true,
       roots: [],

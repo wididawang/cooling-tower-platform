@@ -46,7 +46,6 @@ function makeDoc(overrides: Partial<TowersDocument> = {}): TowersDocument {
       {
         id: 'tw_1',
         modelCode: 'KBL-100T',
-        configurationName: '单排24根',
         towerQty: 1,
         status: 'draft',
         note: '',
@@ -149,7 +148,6 @@ describe('塔型数据校验', () => {
     expect(Object.keys(result.doc.towers[0])).toEqual([
       'id',
       'modelCode',
-      'configurationName',
       'towerQty',
       'status',
       'note',
@@ -176,6 +174,24 @@ describe('塔型数据校验', () => {
       'builtin',
       'note'
     ])
+  })
+
+  it('configurationName 缺失可通过；旧数据带该字段接受但规范化丢弃', () => {
+    const without = cloneDoc()
+    expect('configurationName' in without.towers[0]).toBe(false)
+    expect(validateTowersDocument(without).ok).toBe(true)
+
+    const legacy = cloneDoc() as unknown as Record<string, unknown>
+    ;(legacy.towers as Array<Record<string, unknown>>)[0].configurationName = '单排24根'
+    const result = validateTowersDocument(legacy)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect('configurationName' in result.doc.towers[0]).toBe(false)
+    expect(serializeTowersJson(result.doc)).not.toContain('configurationName')
+
+    const bad = cloneDoc() as unknown as Record<string, unknown>
+    ;(bad.towers as Array<Record<string, unknown>>)[0].configurationName = 123
+    expect(validateTowersDocument(bad).ok).toBe(false)
   })
 
   it('允许空明细行与空数量（null）', () => {

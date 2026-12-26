@@ -29,6 +29,14 @@ import type {
   LibrarySearchIndexRebuildResult,
   LibrarySearchInput,
   LibrarySearchResult,
+  MaterialImportApplyResult,
+  MaterialImportApproveInput,
+  MaterialImportBatch,
+  MaterialImportBatchDetail,
+  MaterialImportCreateResult,
+  MaterialImportDiff,
+  MaterialImportRejectInput,
+  MaterialImportStatus,
   ModelDetail,
   ModelLibraryFile,
   OrderCreateInput,
@@ -171,6 +179,16 @@ const api: Api = {
   engineering: {
     models: () => invoke<EngineeringModel[]>(CHANNELS.engineering.models),
     modelDetail: (modelId: string) => invoke<ModelDetail>(CHANNELS.engineering.modelDetail, modelId)
+  },
+  materialImport: {
+    createBatch: (input: unknown) => invoke<MaterialImportCreateResult>(CHANNELS.materialImport.createBatch, input),
+    listBatches: (status?: MaterialImportStatus) =>
+      invoke<MaterialImportBatch[]>(CHANNELS.materialImport.listBatches, status),
+    batchDetail: (batchId: string) => invoke<MaterialImportBatchDetail>(CHANNELS.materialImport.batchDetail, batchId),
+    diff: (batchId: string) => invoke<MaterialImportDiff>(CHANNELS.materialImport.diff, batchId),
+    approve: (input: MaterialImportApproveInput) =>
+      invoke<MaterialImportApplyResult>(CHANNELS.materialImport.approve, input),
+    reject: (input: MaterialImportRejectInput) => invoke<MaterialImportBatch>(CHANNELS.materialImport.reject, input)
   },
   selector: {
     buildScheme: (input: SchemeBuildInput) => invoke<SchemeResult>(CHANNELS.selector.buildScheme, input),

@@ -595,6 +595,19 @@ export function getLibraryFileVersions(fileId: string): LibraryFileVersion[] {
   return rows.map(mapVersion)
 }
 
+/**
+ * 按 fileId + 版本号取单个历史版本（订单冻结图纸导出用）。
+ * 不要求文件处于未删除状态：订单保存时冻结的版本，资料库之后升版/软删都不应改变旧订单导出内容；
+ * 版本行不存在返回 undefined，由调用方进异常清单，绝不回退到当前版本。
+ */
+export function getLibraryFileVersion(fileId: string, versionNumber: number): LibraryFileVersion | undefined {
+  if (!Number.isInteger(versionNumber) || versionNumber < 1) return undefined
+  const row = getDb()
+    .prepare('SELECT * FROM library_file_versions WHERE file_id = ? AND version_number = ?')
+    .get(fileId, versionNumber) as VersionRow | undefined
+  return row ? mapVersion(row) : undefined
+}
+
 export function getLibraryFileContentState(fileId: string): LibraryFileContentState {
   const db = getDb()
   requireActiveFileRow(db, fileId)

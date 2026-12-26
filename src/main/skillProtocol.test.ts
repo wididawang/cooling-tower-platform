@@ -3,10 +3,13 @@ import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
+  DEFAULT_TOWER_LIBRARY_DIR,
   normalizeCadFileName,
+  pickTowerLibraryDir,
   resolveExistingSkillFile,
   resolveSkillAssetRequest,
-  resolveSkillCadFile
+  resolveSkillCadFile,
+  towerLibraryDirCandidates
 } from './skillProtocol'
 
 const BASE = 'lctera-skill://tower-library'
@@ -116,6 +119,42 @@ describe('Skill 模板文件真实路径解析', () => {
     }
     const escaped = await resolveExistingSkillFile(templatesDir, 'escape.html')
     expect(escaped).toMatchObject({ ok: false, status: 403 })
+  })
+})
+
+describe('Skill 目录解析（主仓库优先、独立副本回退）', () => {
+  it('候选按 app 路径 → 工作目录 → 构建产物相对 → resources 拼主仓库相对路径', () => {
+    const candidates = towerLibraryDirCandidates({
+      appPath: '/repo/cooling-platform',
+      cwd: '/repo/cooling-platform',
+      dirname: '/repo/cooling-platform/out/main',
+      resourcesPath: '/app/resources'
+    })
+    expect(candidates[0]).toBe(path.resolve('/repo/cooling-platform/skills/cooling-tower-library'))
+    expect(candidates).toContain(path.resolve('/app/resources/skills/cooling-tower-library'))
+    // app 路径与工作目录相同只保留一份
+    expect(candidates.filter((item) => item === candidates[0])).toHaveLength(1)
+    // 打包后优先 asarUnpack 真实文件（CAD 要用系统程序打开，asar 虚拟路径不行）
+    const packaged = towerLibraryDirCandidates({ appPath: '/app/resources/app.asar' })
+    expect(packaged[0]).toBe(
+      path.resolve('/app/resources/app.asar.unpacked/skills/cooling-tower-library')
+    )
+  })
+
+  it('环境变量最优先；其次第一个存在的主仓库候选；都没有回退独立副本', () => {
+    const candidates = ['/repo/skills/cooling-tower-library', '/other/skills/cooling-tower-library']
+    expect(
+      pickTowerLibraryDir({ configured: '/custom/skill', candidates, exists: () => true })
+    ).toBe(path.resolve('/custom/skill'))
+    expect(
+      pickTowerLibraryDir({ candidates, exists: (candidate) => candidate === candidates[1] })
+    ).toBe(path.resolve(candidates[1]))
+    expect(pickTowerLibraryDir({ candidates, exists: () => false })).toBe(
+      path.resolve(DEFAULT_TOWER_LIBRARY_DIR)
+    )
+    expect(pickTowerLibraryDir({ configured: '  ', candidates, exists: () => false })).toBe(
+      path.resolve(DEFAULT_TOWER_LIBRARY_DIR)
+    )
   })
 })
 

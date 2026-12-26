@@ -29,6 +29,8 @@ export interface ProcurementSource {
   spec: string
   unit: string
   qtyPerTower: number | null
+  /** 单台用料备注（使用库存/制做尺寸等工程说明），随行带到采购清单与订单文件夹 */
+  note?: string | null
 }
 
 export type MergeBasis = 'single' | 'material_code' | 'same_attrs_no_code'

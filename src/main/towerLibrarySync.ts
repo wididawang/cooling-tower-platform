@@ -77,7 +77,8 @@ export interface TowersMaterialRow {
 export interface TowersTower {
   id: string
   modelCode: string
-  configurationName: string
+  /** 已废弃（去配置化）：旧数据可带，校验接受但规范化时丢弃；新数据不再写 */
+  configurationName?: string
   towerQty: number
   status: 'draft' | 'active' | 'archived'
   note: string
@@ -137,11 +138,16 @@ function isIsoDateTime(value: unknown): value is string {
   return Number.isFinite(Date.parse(value))
 }
 
-function checkExactKeys(obj: Record<string, unknown>, expected: readonly string[], where: string): void {
+function checkExactKeys(
+  obj: Record<string, unknown>,
+  expected: readonly string[],
+  where: string,
+  optional: readonly string[] = []
+): void {
   for (const key of expected) {
     if (!(key in obj)) throw new Error(`${where} 缺少字段 ${key}`)
   }
-  const allowed = new Set(expected)
+  const allowed = new Set([...expected, ...optional])
   for (const key of Object.keys(obj)) {
     if (!allowed.has(key)) throw new Error(`${where} 出现未知字段 ${key}`)
   }
@@ -218,10 +224,12 @@ function normalizeTowersDocument(input: unknown): TowersDocument {
   const towers: TowersTower[] = rawTowers.map((item, index) => {
     const where = `towers[${index}]`
     if (!isPlainObject(item)) throw new Error(`${where} 必须是对象`)
+    // configurationName 已废弃：可选，旧数据带了也接受（下方校验后丢弃），缺失不再报错
     checkExactKeys(
       item,
-      ['id', 'modelCode', 'configurationName', 'towerQty', 'status', 'note', 'materials', 'createdAt', 'updatedAt'],
-      where
+      ['id', 'modelCode', 'towerQty', 'status', 'note', 'materials', 'createdAt', 'updatedAt'],
+      where,
+      ['configurationName']
     )
     const id = requireString(item.id, `${where}.id`, 100)
     if (towerIds.has(id)) throw new Error(`${where}.id 重复：${id}`)
@@ -230,9 +238,9 @@ function normalizeTowersDocument(input: unknown): TowersDocument {
     const modelKey = modelCode.toLowerCase()
     if (modelCodes.has(modelKey)) throw new Error(`塔型型号重复：${modelCode}`)
     modelCodes.add(modelKey)
-    const configurationName = requireString(item.configurationName, `${where}.configurationName`, 200, {
-      allowEmpty: true
-    })
+    if ('configurationName' in item) {
+      requireString(item.configurationName, `${where}.configurationName`, 200, { allowEmpty: true })
+    }
     const towerQty = item.towerQty
     if (typeof towerQty !== 'number' || !Number.isInteger(towerQty) || towerQty < 1 || towerQty > 1000000) {
       throw new Error(`${where}.towerQty 必须是 1 到 1000000 之间的整数`)
@@ -293,7 +301,6 @@ function normalizeTowersDocument(input: unknown): TowersDocument {
     return {
       id,
       modelCode,
-      configurationName,
       towerQty,
       status: status as TowersTower['status'],
       note,

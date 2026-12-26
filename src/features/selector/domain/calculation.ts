@@ -27,6 +27,8 @@ export interface CalcMaterialInput {
   /** 客户确认这行单台用量就留空：行保留、总量为 null，不报「单台用量为空」 */
   qtyBlankConfirmed?: boolean
   materialCode?: string | null
+  /** 单台用料备注（使用库存/制做尺寸等），必须随行保留到采购清单，留空原因靠它说明 */
+  note?: string | null
 }
 
 export interface CalcResult {
@@ -161,18 +163,24 @@ export function computeProcurement(input: { towerQty: number; items: CalcMateria
     }
 
     const mergeKey = code ? `code|${code}|${spec}|${unit}` : `attrs|${category}|${name}|${spec}|${unit}`
+    const note = (item.note ?? '').trim() || null
     const source: ProcurementSource = {
       materialId: item.materialId,
       category,
       name,
       spec,
       unit,
-      qtyPerTower: perTower === null || perTower === undefined ? null : perTower
+      qtyPerTower: perTower === null || perTower === undefined ? null : perTower,
+      note
     }
 
     const existing = groups.get(mergeKey)
     if (existing) {
       existing.row.sources.push(source)
+      // 合并行备注去重拼接，工程说明不能因合并丢失
+      if (note && !(existing.row.note ?? '').split('；').includes(note)) {
+        existing.row.note = existing.row.note ? `${existing.row.note}；${note}` : note
+      }
       existing.row.merged = true
       existing.row.mergeBasis = code ? 'material_code' : 'same_attrs_no_code'
       existing.row.qty = existing.row.qty === null || validPerTower === null ? null : roundQty(existing.row.qty + roundQty(validPerTower * towerQty))
@@ -196,7 +204,7 @@ export function computeProcurement(input: { towerQty: number; items: CalcMateria
       mergeBasis: 'single',
       origin: 'model',
       edited: false,
-      note: null
+      note
     }
     const builder: Builder = { row }
     groups.set(mergeKey, builder)

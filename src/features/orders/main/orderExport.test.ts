@@ -9,7 +9,8 @@ import { ShimDb } from '../../../test/sqliteShim'
 const holder = vi.hoisted(() => ({ db: null as unknown }))
 vi.mock('@main/db', () => ({ getDb: () => holder.db }))
 
-import { createOrder } from './orderService'
+import { cancelOrder, confirmOrder, createOrder } from './orderService'
+import { ORDER_DRAFT_BANNER } from './workbook'
 import { defaultOrderExcelName, exportCustomerOrderExcel } from './orderExport'
 
 let dir: string
@@ -113,5 +114,45 @@ describe('P4 客户订单 Excel 导出（只写 Excel，不复制工程文件）
     // 人工改过数量的行导出调整后数量 15，而不是系统值 12
     expect(text).toContain('15')
     expect(defaultOrderExcelName(order)).toBe('KBL-100T-2台-无锡测试客户-采购清单.xlsx')
+    // 草稿单文件导出必须带标注（随文件走）
+    expect(text).toContain(ORDER_DRAFT_BANNER)
+  })
+
+  it('草稿/已取消 Excel 带草稿标注行与页眉，已确认不加', async () => {
+    const seed = seedModel({ modelCode: 'KBL-100T' })
+    seed.addMaterial({ category: '冷却器', spec: '6×L-100', unit: '台', qtyPerTower: 6 })
+    const outDir = path.join(dir, '导出')
+    mkdirSync(outDir, { recursive: true })
+
+    const loadSheet = async (target: string) => {
+      const workbook = new ExcelJS.Workbook()
+      await workbook.xlsx.load(readFileSync(target) as unknown as ArrayBuffer)
+      return { workbook, sheet: workbook.worksheets[0] }
+    }
+
+    const draft = await createOrder({ customerName: '客户甲', modelId: seed.modelId, towerQty: 1 })
+    const draftTarget = path.join(outDir, 'draft.xlsx')
+    await exportCustomerOrderExcel(draft.order.id, draftTarget)
+    const draftLoaded = await loadSheet(draftTarget)
+    expect(String(draftLoaded.sheet.getCell('A1').value)).toContain(ORDER_DRAFT_BANNER)
+    expect(String(draftLoaded.sheet.headerFooter?.oddHeader ?? '')).toContain(ORDER_DRAFT_BANNER)
+    expect(workbookText(draftLoaded.workbook)).toContain('冷却塔订单配置表')
+
+    const cancelled = cancelOrder(draft.order.id)
+    expect(cancelled.order.status).toBe('cancelled')
+    const cancelledTarget = path.join(outDir, 'cancelled.xlsx')
+    await exportCustomerOrderExcel(draft.order.id, cancelledTarget)
+    const cancelledLoaded = await loadSheet(cancelledTarget)
+    expect(String(cancelledLoaded.sheet.getCell('A1').value)).toContain('已取消')
+    expect(String(cancelledLoaded.sheet.getCell('A1').value)).toContain(ORDER_DRAFT_BANNER)
+
+    const confirmedDraft = await createOrder({ customerName: '客户乙', modelId: seed.modelId, towerQty: 1 })
+    confirmOrder(confirmedDraft.order.id)
+    const confirmedTarget = path.join(outDir, 'confirmed.xlsx')
+    await exportCustomerOrderExcel(confirmedDraft.order.id, confirmedTarget)
+    const confirmedLoaded = await loadSheet(confirmedTarget)
+    expect(String(confirmedLoaded.sheet.getCell('A1').value)).toBe('冷却塔订单配置表')
+    expect(workbookText(confirmedLoaded.workbook)).not.toContain(ORDER_DRAFT_BANNER)
+    expect(String(confirmedLoaded.sheet.headerFooter?.oddHeader ?? '')).not.toContain(ORDER_DRAFT_BANNER)
   })
 })

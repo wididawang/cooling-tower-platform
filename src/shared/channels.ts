@@ -92,6 +92,14 @@ export const CHANNELS = {
     models: 'engineering:models',
     modelDetail: 'engineering:model-detail'
   },
+  materialImport: {
+    createBatch: 'material-import:create-batch',
+    listBatches: 'material-import:list-batches',
+    batchDetail: 'material-import:batch-detail',
+    diff: 'material-import:diff',
+    approve: 'material-import:approve',
+    reject: 'material-import:reject'
+  },
   selector: {
     buildScheme: 'selector:build-scheme',
     generateScheme: 'selector:generate-scheme'

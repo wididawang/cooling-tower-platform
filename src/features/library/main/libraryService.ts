@@ -7,6 +7,7 @@ import {
   getFolder,
   getLibraryFile,
   getLibraryFileContentState,
+  getLibraryFileVersion,
   getLibraryFileVersions,
   findDuplicateFilesByChecksum,
   registerImportedFile,
@@ -448,6 +449,31 @@ export async function downloadLibraryFileTo(fileId: string, targetPath: string, 
   const file = getLibraryFile(fileId)
   const target = path.resolve(targetPath)
   await exportStoredFileToPath(file.storageKey, target, { fileSize: file.fileSize, checksum: file.checksum }, rootDir)
+  return target
+}
+
+/**
+ * 按冻结版本号从受管存储导出指定历史版本（订单文件夹图纸复制用）：
+ * 只认 library_file_versions 里该版本的 storage_key/checksum/size 并校验后复制；
+ * 冻结版本不存在直接抛错，绝不静默改用资料库当前版本。
+ */
+export async function downloadLibraryFileVersionTo(
+  fileId: string,
+  versionNumber: number,
+  targetPath: string,
+  rootDir: string
+): Promise<string> {
+  const version = getLibraryFileVersion(fileId, versionNumber)
+  if (!version) {
+    throw new AppError(`资料库冻结版本不存在：fileId=${fileId} V${versionNumber}，未用资料库当前版本替代`)
+  }
+  const target = path.resolve(targetPath)
+  await exportStoredFileToPath(
+    version.storageKey,
+    target,
+    { fileSize: version.fileSize, checksum: version.checksum },
+    rootDir
+  )
   return target
 }
 

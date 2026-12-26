@@ -155,7 +155,8 @@ describe('0042 独立资料库迁移', () => {
       '0045_library_search_fts.sql',
       '0046_library_import_jobs.sql',
       '0047_library_search_ids.sql',
-      '0048_drop_configurations.sql'
+      '0048_drop_configurations.sql',
+      '0049_material_import_review.sql'
     ])
     const backups = readdirSync(backupDir).filter((name) => /^pre-migrate-v41-.*\.db$/.test(name))
     expect(backups).toHaveLength(1)
@@ -213,7 +214,7 @@ describe('0042 独立资料库迁移', () => {
 
 describe('0042 迁移文件备份安全', () => {
   it('没有待执行迁移时不重复备份', async () => {
-    applyUpTo(db, 48)
+    applyUpTo(db, 49)
     const backupDir = path.join(dir, 'backups-noop')
     const ran = await runMigrationsWithOptions({ db, files: loadAllMigrationFiles(), backupDir })
     expect(ran).toEqual([])

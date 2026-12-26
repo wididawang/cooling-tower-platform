@@ -96,6 +96,8 @@ export interface OrderFolderExportResult {
   drawingCount: number
   /** 异常与待确认条数（04 文件） */
   issueCount: number
+  /** 生成时新增的异常明细（缺图/冻结版本取不到等），与 04 文件一致 */
+  extraIssues: string[]
 }
 
 export interface OrdersApi {

@@ -6,6 +6,7 @@ directories:
 files:
   - out/**/*
   - src/main/db/migrations/*.sql
+  - skills/cooling-tower-library/**/*
   - package.json
   # 调试产物与运行期用不到的资源：整包体积一半以上在这里
   - '!**/*.map'
@@ -24,6 +25,7 @@ electronDownload:
 npmRebuild: false
 asarUnpack:
   - '**/node_modules/better-sqlite3/**'
+  - 'skills/cooling-tower-library/**'
 win:
   icon: build/icon.ico
   target:

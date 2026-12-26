@@ -24,7 +24,8 @@ export async function buildScheme(input: SchemeBuildInput): Promise<SchemeResult
     unit: row.unit,
     qtyPerTower: row.qtyPerTower,
     qtyBlankConfirmed: row.qtyBlankConfirmed,
-    materialCode: null
+    materialCode: null,
+    note: row.note
   }))
 
   const calc = computeProcurement({ towerQty: input.towerQty, items })

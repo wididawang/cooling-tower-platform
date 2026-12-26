@@ -13,6 +13,7 @@ import { registerSelectorIpc } from '@features/selector/main/ipc'
 import { registerOrdersIpc } from '@features/orders/main/ipc'
 import { registerSearchIpc } from '@features/search/main/ipc'
 import { registerLibraryIpc } from '@features/library/main/ipc'
+import { registerMaterialImportIpc } from '@features/materialImport/main/ipc'
 
 /**
  * 统一包装：可信来源校验 -> fatal 状态检查 -> zod 校验入参 -> 调业务 -> Result 包装 -> 异常兜底。
@@ -56,5 +57,6 @@ export function registerAllIpc(): void {
   registerOrdersIpc()
   registerSearchIpc()
   registerLibraryIpc()
+  registerMaterialImportIpc()
   logger.info('IPC 通道注册完成')
 }

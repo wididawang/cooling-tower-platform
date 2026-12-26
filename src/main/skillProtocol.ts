@@ -1,6 +1,6 @@
-import { promises as fs } from 'fs'
+import { existsSync, promises as fs } from 'fs'
 import path from 'path'
-import { protocol } from 'electron'
+import { app, protocol } from 'electron'
 import { logger } from '@main/utils/logger'
 
 /**
@@ -17,9 +17,11 @@ import { logger } from '@main/utils/logger'
 
 export const SKILL_SCHEME = 'lctera-skill'
 export const SKILL_HOST = 'tower-library'
-/** 只读协议映射的根目录：独立副本里的 cooling-tower-library Skill 目录（禁止访问该目录以外的任何文件） */
+/** 兼容回退目录：独立副本里的 cooling-tower-library Skill 目录（主仓库内找不到时才用） */
 export const DEFAULT_TOWER_LIBRARY_DIR =
   'G:\\LC\\AI产出\\冷却塔技术平台\\cooling-platform-技能页改造\\skills\\cooling-tower-library'
+/** 主仓库内 Skill 相对路径（仓库根 / app 路径下） */
+export const TOWER_LIBRARY_RELATIVE_DIR = 'skills/cooling-tower-library'
 export const TOWER_LIBRARY_ENTRY = `${SKILL_SCHEME}://${SKILL_HOST}/templates/tower-library.html`
 
 /** 页面必须存在的文件（缺任意一个都算 Skill 目录不完整，页面给出明确提示） */
@@ -31,10 +33,71 @@ export const TOWER_LIBRARY_REQUIRED_FILES = [
   'templates/data/cad-drawings.js'
 ] as const
 
-/** Skill 目录：默认固定目录；只有显式配置了环境变量才读配置值，不猜测其他目录 */
+/** 主仓库相对路径候选（按优先级）：app 路径（开发=仓库根、打包=asar 根）→ 工作目录 → 构建产物相对 → resources */
+export function towerLibraryDirCandidates(input: {
+  appPath?: string | null
+  cwd?: string | null
+  dirname?: string | null
+  resourcesPath?: string | null
+}): string[] {
+  const rel = TOWER_LIBRARY_RELATIVE_DIR.split('/')
+  const candidates: string[] = []
+  const push = (base: string | null | undefined, ...segments: string[]): void => {
+    if (!base || !base.trim()) return
+    const candidate = path.resolve(base, ...segments)
+    if (!candidates.includes(candidate)) candidates.push(candidate)
+  }
+  // 打包后 app 路径在 app.asar 内：CAD 图纸要交给系统程序打开，必须优先用 asarUnpack 的真实文件
+  if (input.appPath && /app\.asar$/i.test(input.appPath.trim())) {
+    push(path.dirname(input.appPath.trim()), 'app.asar.unpacked', ...rel)
+  }
+  push(input.appPath, ...rel)
+  push(input.cwd, ...rel)
+  // 构建产物 out/main → 仓库根；源码 src/main → 仓库根
+  push(input.dirname, '..', '..', ...rel)
+  push(input.dirname, '..', '..', '..', ...rel)
+  push(input.resourcesPath, ...rel)
+  return candidates
+}
+
+/**
+ * 选 Skill 目录：环境变量显式配置最优先；其次主仓库相对路径中第一个含入口页面的；
+ * 都没有才回退独立副本硬编码目录（兼容旧部署）。exists 可注入便于测试。
+ */
+export function pickTowerLibraryDir(input: {
+  configured?: string | null
+  candidates: readonly string[]
+  fallback?: string
+  exists?: (candidate: string) => boolean
+}): string {
+  const configured = input.configured?.trim()
+  if (configured) return path.resolve(configured)
+  const exists =
+    input.exists ??
+    ((candidate: string): boolean => existsSync(path.join(candidate, 'templates', 'tower-library.html')))
+  for (const candidate of input.candidates) {
+    if (exists(candidate)) return path.resolve(candidate)
+  }
+  return path.resolve(input.fallback ?? DEFAULT_TOWER_LIBRARY_DIR)
+}
+
+/** Skill 目录：环境变量 > 主仓库 skills/cooling-tower-library > 独立副本回退 */
 export function getTowerLibraryDir(): string {
-  const configured = process.env.LCTERA_TOWER_LIBRARY_DIR?.trim()
-  return path.resolve(configured && configured.length > 0 ? configured : DEFAULT_TOWER_LIBRARY_DIR)
+  let appPath: string | null = null
+  try {
+    appPath = typeof app?.getAppPath === 'function' ? app.getAppPath() : null
+  } catch {
+    appPath = null
+  }
+  return pickTowerLibraryDir({
+    configured: process.env.LCTERA_TOWER_LIBRARY_DIR,
+    candidates: towerLibraryDirCandidates({
+      appPath,
+      cwd: process.cwd(),
+      dirname: typeof __dirname === 'string' ? __dirname : null,
+      resourcesPath: (process as { resourcesPath?: string }).resourcesPath ?? null
+    })
+  })
 }
 
 const MIME_BY_EXT: Record<string, string> = {

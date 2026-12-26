@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { applyMigrations } from '../../test/migrateForTest'
 import { ShimDb } from '../../test/sqliteShim'
 
-const EXPECTED_MIGRATIONS = 48
+const EXPECTED_MIGRATIONS = 49
 // 24 个迁移文件里的 CREATE [UNIQUE] INDEX 总数：45
 // 0025 数据安全与索引性能：新增 7 个索引（library_scan_generations 状态 1、library_files generation+path 唯一 1、
 // generation+modified 1、generation+category 1、technical_documents deleted_at 1、file_path_key 1、status+updated 1；
@@ -25,7 +25,9 @@ const EXPECTED_MIGRATIONS = 48
 // 0048 删除配置功能（归档迁移版）：删掉配置/规格/版本/工程文件/配置关联资料库/方案资料引用等 17 个索引，
 // 重建 material_cards 型号级唯一索引 idx_material_cards_model_active（净 +1），order_file_snapshots 重建不带索引，
 // 净减 16 个
-const EXPECTED_INDEXES = 145
+// 0049 待审核通道：material_import_batches 2、material_import_staging 1、
+// materials(import_batch_id) 1、audit_events(batch_id) 1，共新增 5 个
+const EXPECTED_INDEXES = 150
 
 let dir: string
 let db: ShimDb
@@ -41,11 +43,11 @@ afterEach(() => {
 })
 
 describe('数据库迁移', () => {
-  it('空库执行一次：48 个迁移全部执行，版本 1..48 连续', () => {
+  it('空库执行一次：49 个迁移全部执行，版本 1..49 连续', () => {
     const applied = applyMigrations(db)
     expect(applied).toHaveLength(EXPECTED_MIGRATIONS)
     expect(applied[0]).toBe('0001_init.sql')
-    expect(applied[applied.length - 1]).toBe('0048_drop_configurations.sql')
+    expect(applied[applied.length - 1]).toBe('0049_material_import_review.sql')
 
     const rows = db.prepare('SELECT version, name FROM schema_migrations ORDER BY version').all() as unknown as {
       version: number
@@ -186,7 +188,7 @@ describe('数据库迁移', () => {
     expect(models.map((row) => row.nominal_tonnage)).toEqual([400, 450])
   })
 
-  it('索引数量是 144 条，旧资料库表归档后 path 索引保持原样，新资料库存储路径唯一', () => {
+  it('索引数量是 150 条，旧资料库表归档后 path 索引保持原样，新资料库存储路径唯一', () => {
     applyMigrations(db)
     const row = db
       .prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%'")

@@ -1,7 +1,7 @@
 /* 自动生成，不要手改：源文件 data/towers.json，改完运行 node tools/sync-data.mjs */
 window.TOWER_LIBRARY_DATA = {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-25T12:21:30+08:00",
+  "updatedAt": "2026-12-25T16:17:00+08:00",
   "materialTemplates": [
     {
       "key": "panel",
@@ -179,7 +179,6 @@ window.TOWER_LIBRARY_DATA = {
     {
       "id": "tw_1798171858222",
       "modelCode": "KBL-100T",
-      "configurationName": "",
       "towerQty": 1,
       "status": "draft",
       "note": "",
@@ -426,12 +425,11 @@ window.TOWER_LIBRARY_DATA = {
         }
       ],
       "createdAt": "2026-12-25T12:10:57+08:00",
-      "updatedAt": "2026-12-25T12:21:30+08:00"
+      "updatedAt": "2026-12-25T16:17:00+08:00"
     },
     {
       "id": "tw_1798171858223",
       "modelCode": "KBL-200T",
-      "configurationName": "",
       "towerQty": 1,
       "status": "draft",
       "note": "原表型号：KBL-3#(200T)",
@@ -673,9 +671,8 @@ window.TOWER_LIBRARY_DATA = {
     {
       "id": "tw_1798080750000",
       "modelCode": "KBL-250T",
-      "configurationName": "单排24根",
       "towerQty": 1,
-      "status": "draft",
+      "status": "active",
       "note": "",
       "materials": [
         {
@@ -900,12 +897,11 @@ window.TOWER_LIBRARY_DATA = {
         }
       ],
       "createdAt": "2026-12-24T10:53:00+08:00",
-      "updatedAt": "2026-12-25T12:21:30+08:00"
+      "updatedAt": "2026-12-25T16:16:56+08:00"
     },
     {
       "id": "tw_1798171858224",
       "modelCode": "KBL-300T",
-      "configurationName": "",
       "towerQty": 1,
       "status": "draft",
       "note": "",
@@ -1157,7 +1153,6 @@ window.TOWER_LIBRARY_DATA = {
     {
       "id": "tw_1798171858225",
       "modelCode": "KBL-350T",
-      "configurationName": "",
       "towerQty": 1,
       "status": "draft",
       "note": "",
@@ -1409,7 +1404,6 @@ window.TOWER_LIBRARY_DATA = {
     {
       "id": "tw_1798171858226",
       "modelCode": "KBL-400T",
-      "configurationName": "",
       "towerQty": 1,
       "status": "draft",
       "note": "",
@@ -1661,7 +1655,6 @@ window.TOWER_LIBRARY_DATA = {
     {
       "id": "tw_1798171858227",
       "modelCode": "KBL-600T",
-      "configurationName": "",
       "towerQty": 1,
       "status": "draft",
       "note": "",
@@ -1913,7 +1906,6 @@ window.TOWER_LIBRARY_DATA = {
     {
       "id": "tw_1798171858228",
       "modelCode": "KBL-800T",
-      "configurationName": "",
       "towerQty": 1,
       "status": "draft",
       "note": "原表型号：KBL-13#",

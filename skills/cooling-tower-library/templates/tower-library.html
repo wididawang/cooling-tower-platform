@@ -328,8 +328,8 @@
 
   <section id="pane-purchase" role="tabpanel" aria-labelledby="tab-purchase">
   <div class="toolbar">
-    <button class="btn btn-primary" id="btn-new">＋ 新建塔型</button>
-    <button class="btn" id="btn-cats">组件分类</button>
+    <button class="btn btn-primary" id="btn-new" title="只读视图：改数据请去 LCTERA 客户端或走待审核通道">＋ 新建塔型（只读）</button>
+    <button class="btn" id="btn-cats" title="只读视图">组件分类（只读）</button>
     <span class="dirty-flag" id="dirty-flag" hidden title="点这里查看处理方式">● 有未导出的修改</span>
     <div class="grow"></div>
     <label class="search">
@@ -337,9 +337,9 @@
         <circle cx="11" cy="11" r="6.5" stroke="#2c3252" stroke-width="2"/>
         <path d="M16 16l4.5 4.5" stroke="#2c3252" stroke-width="2" stroke-linecap="round"/>
       </svg>
-      <input id="q" type="search" placeholder="搜型号 / 配置名" aria-label="搜索塔型" />
+      <input id="q" type="search" placeholder="搜型号" aria-label="搜索塔型" />
     </label>
-    <button class="btn" id="btn-import-xlsx">导入 Excel</button>
+    <button class="btn" id="btn-import-xlsx" title="只读视图：整理 Excel 走待审核通道">导入 Excel（只读）</button>
     <button class="btn" id="btn-export">导出 JSON</button>
   </div>
 
@@ -347,7 +347,7 @@
 
   <div class="empty" id="empty" hidden>
     <h2>还没有塔型</h2>
-    <p>点左上角「新建塔型」录入采购清单，或把「采购清单」Excel 拖进页面。</p>
+    <p>本页是数据库导出只读视图；录入/修改请去 LCTERA 客户端，或走待审核通道。</p>
   </div>
 
   <div class="sync-bar" id="sync-bar" hidden>
@@ -356,7 +356,7 @@
     <button class="btn btn-sm" id="btn-backups">本机备份</button>
   </div>
 
-  <p class="foot">数据以 <code>data/towers.json</code> 为准：在 LCTERA 客户端里保存后会自动写回 Skill 的 <code>data/towers.json</code> 并同步生成 <code>templates/data/towers-data.js</code>；旧客户端或浏览器里仍保存在本机，可点「导出 JSON」手动备份。Skill 文件被外部修改时不会静默覆盖，会先备份并让你选。</p>
+  <p class="foot">只读导出视图：数据以 LCTERA 数据库为准，本页是导出快照（<code>data/towers.json</code>）；改数据请去客户端或走待审核通道，页面保存写回已冻结。</p>
   </section>
 
   <section id="pane-cad" role="tabpanel" aria-labelledby="tab-cad" hidden>
@@ -392,7 +392,6 @@
     <div class="sheet-body">
       <div class="fields">
         <label class="field"><span>塔型型号 *</span><input id="f-model" placeholder="例如 CT-100" autocomplete="off" /></label>
-        <label class="field"><span>配置名</span><input id="f-config" placeholder="标准配置" autocomplete="off" /></label>
         <label class="field"><span>数量（台）</span><input id="f-qty" type="number" min="1" step="1" value="1" /></label>
         <label class="field"><span>状态</span>
           <select id="f-status">
@@ -430,7 +429,7 @@
     </div>
     <div class="sheet-foot">
       <button class="btn" id="btn-cancel">取消</button>
-      <button class="btn btn-primary" id="btn-save">保存塔型</button>
+      <button class="btn btn-primary" id="btn-save">只读 · 不保存</button>
     </div>
   </div>
 </div>
@@ -636,6 +635,8 @@
   let pendingSync = false;
   let conflictExternal = null; // Skill 文件被外部修改：{ data, hash, updatedAt }
   let syncActionMode = null; // 'conflict' | 'retry' | 'push' | 'conflict-legacy' | null
+  const READ_ONLY = true; // 数据库导出只读视图：写回已冻结
+  function readonlyToast(){ toast('只读视图：数据以 LCTERA 数据库为准，改数据请去客户端或走待审核通道'); }
   let draft = null;
   let importCtx = null;
   let keyword = '';
@@ -702,6 +703,7 @@
     saveMeta({ dirty: false, dirtyAt: '', syncedUpdatedAt: EMBEDDED ? (EMBEDDED.updatedAt || '') : '', dismissedEmbeddedUpdatedAt: '' });
   }
   function initState(){
+    if (READ_ONLY && EMBEDDED) { state = JSON.parse(JSON.stringify(EMBEDDED)); meta = readMeta(); return; }
     const local = readLocalState();
     const hadMeta = !!localStorage.getItem(META_KEY);
     meta = readMeta();
@@ -726,7 +728,7 @@
     if (meta.dismissedEmbeddedUpdatedAt && meta.dismissedEmbeddedUpdatedAt === EMBEDDED.updatedAt) return; // 用户选过保留本地
     conflict = { local: local, embedded: EMBEDDED }; // 有未导出修改：绝不静默覆盖，弹窗让用户选
   }
-  function persist(){
+  function persist(){ if (READ_ONLY) return;
     state.updatedAt = localISO();
     try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (err) {}
     saveMeta({ dirty: true, dirtyAt: state.updatedAt });
@@ -742,7 +744,7 @@
         <div class="card-top">
           <div>
             <h2 class="model">${esc(t.modelCode)}</h2>
-            <p class="config">${esc(t.configurationName || '（未写配置名）')}</p>
+            <p class="config">${esc(t.note || '型号级资料')}</p>
           </div>
           <span class="badge badge-${esc(t.status || 'draft')}">${badge}</span>
         </div>
@@ -755,9 +757,7 @@
         </dl>
         <p class="card-note">${esc(t.note || '')}</p>
         <div class="card-actions">
-          <button class="btn btn-sm" data-act="edit" data-id="${esc(t.id)}">编辑</button>
-          <button class="btn btn-sm" data-act="copy" data-id="${esc(t.id)}">复制</button>
-          <button class="btn btn-sm btn-ghost" data-act="del" data-id="${esc(t.id)}">删除</button>
+          <button class="btn btn-sm" data-act="edit" data-id="${esc(t.id)}">查看明细（只读）</button>
         </div>
       </article>`;
   }
@@ -773,7 +773,7 @@
     renderStats();
     const kw = keyword.trim().toLowerCase();
     const list = !kw ? state.towers : state.towers.filter((t) =>
-      [t.modelCode, t.configurationName, t.note].some((v) => String(v || '').toLowerCase().includes(kw))
+      [t.modelCode, t.note].some((v) => String(v || '').toLowerCase().includes(kw))
     );
     $('grid').innerHTML = list.map(cardHTML).join('');
     $('empty').hidden = list.length > 0;
@@ -890,6 +890,7 @@
     const action = $('btn-sync-action');
     syncActionMode = null;
     let text;
+    if (READ_ONLY) { text = `只读导出视图（快照更新 ${embTime || '未知'}）：数据以 LCTERA 数据库为准，页面不保存、不写回。`; $('sync-text').textContent = text; $('dirty-flag').hidden = true; $('btn-sync-action').hidden = true; const bs0 = readBackups(); $('btn-backups').textContent = bs0.length ? `本机备份（${bs0.length}）` : '本机备份'; return; }
     if (hostSync === 'checking') {
       text = '正在读取 Skill 文件同步状态…';
     } else if (hostSync === 'ready') {
@@ -1026,7 +1027,7 @@
     renderSyncState();
   }
 
-  function scheduleSync(){
+  function scheduleSync(){ if (READ_ONLY) return;
     if (hostSync !== 'ready' || conflictExternal) return;
     pendingSync = true;
     if (syncing) return;
@@ -1280,7 +1281,6 @@
     draft = src ? JSON.parse(JSON.stringify(src)) : {
       id: nextId('tw_'),
       modelCode: (prefill && prefill.modelCode) || '',
-      configurationName: (prefill && prefill.configurationName) || '',
       towerQty: 1,
       status: 'draft',
       note: '',
@@ -1288,13 +1288,13 @@
       createdAt: localISO(),
       updatedAt: localISO()
     };
-    $('sheet-title').textContent = src ? `编辑 ${src.modelCode}` : '新建塔型';
+    $('sheet-title').textContent = src ? `查看 ${src.modelCode}（只读）` : '新建塔型（只读）';
     $('f-model').value = draft.modelCode;
-    $('f-config').value = draft.configurationName;
     $('f-qty').value = draft.towerQty || 1;
     $('f-status').value = draft.status || 'draft';
     $('f-note').value = draft.note || '';
     renderMatRows();
+    if (READ_ONLY) document.querySelectorAll('#editor input, #editor select, #editor .mat-tools button, #editor .row-del').forEach((el) => { el.disabled = true; });
     $('editor').hidden = false;
     autoGrowCells();
     $('f-model').focus();
@@ -1331,7 +1331,7 @@
     toast(added ? `补了 ${added} 类材料` : '模板里的分类都已经有了');
   }
 
-  function saveDraft(){
+  function saveDraft(){ if (READ_ONLY) { readonlyToast(); return; }
     const modelCode = $('f-model').value.trim();
     if (!modelCode) { toast('型号不能空'); $('f-model').focus(); return; }
     const dup = state.towers.find((t) => t.id !== draft.id && t.modelCode.trim().toLowerCase() === modelCode.toLowerCase());
@@ -1347,7 +1347,6 @@
     }
 
     draft.modelCode = modelCode;
-    draft.configurationName = $('f-config').value.trim();
     draft.towerQty = Math.max(1, Math.floor(Number($('f-qty').value) || 1));
     draft.status = $('f-status').value;
     draft.note = $('f-note').value.trim();
@@ -1551,7 +1550,6 @@
     }
     html += `<div class="xlsx-fields">
       <label class="field"><span>塔型型号 *</span><input id="x-model" value="${esc(parsed.modelCode)}" autocomplete="off" /></label>
-      <label class="field"><span>配置名</span><input id="x-config" value="${esc(parsed.configurationName)}" autocomplete="off" /></label>
     </div>`;
 
     if (dup) {
@@ -1610,7 +1608,6 @@
     const parsed = importCtx.parsed;
     const modelCode = $('x-model').value.trim();
     if (!modelCode) { toast('型号不能空'); $('x-model').focus(); return; }
-    const configurationName = $('x-config').value.trim();
 
     const choices = {};
     document.querySelectorAll('#xlsx-result select[data-unknown]').forEach((sel) => { choices[sel.dataset.unknown] = sel.value; });
@@ -1653,8 +1650,8 @@
     render();
     closeImport();
     switchTab('purchase');
-    openEditor(null, { modelCode: modelCode, configurationName: configurationName, materials: materials });
-    toast(`读入 ${materials.length} 行，核对后点「保存塔型」`);
+    openEditor(null, { modelCode: modelCode, materials: materials });
+    toast(`读入 ${materials.length} 行（只读预览，不保存；整理走待审核通道）`);
   }
 
   /* ---------- 提示 ---------- */
@@ -1678,8 +1675,8 @@
 
   $('tab-purchase').addEventListener('click', () => switchTab('purchase'));
   $('tab-cad').addEventListener('click', () => switchTab('cad'));
-  $('btn-new').addEventListener('click', () => openEditor(null));
-  $('btn-import-xlsx').addEventListener('click', openImport);
+  $('btn-new').addEventListener('click', () => readonlyToast());
+  $('btn-import-xlsx').addEventListener('click', () => readonlyToast());
   $('btn-export').addEventListener('click', exportJSON);
   $('cad-q').addEventListener('input', (e) => { cadKeyword = e.target.value; renderCad(); });
   $('cad-grid').addEventListener('click', (e) => {
@@ -1851,7 +1848,7 @@
     if (!$('editor').hidden || !$('cats').hidden) { toast('先关掉当前面板，再把 Excel 拖进来'); return; }
     const file = e.dataTransfer.files && e.dataTransfer.files[0];
     if (!file) return;
-    if ($('xlsx-import').hidden) openImport();
+    readonlyToast(); return;
     readExcelFile(file);
   });
   $('q').addEventListener('input', (e) => { keyword = e.target.value; render(); });
@@ -1966,7 +1963,7 @@
     document.querySelectorAll('#mat-body tr').forEach((r) => r.classList.remove('dragging', 'drop-above', 'drop-below'));
   });
 
-  $('btn-cats').addEventListener('click', openCats);
+  $('btn-cats').addEventListener('click', () => readonlyToast());
   $('btn-close-cats').addEventListener('click', () => { $('cats').hidden = true; });
   $('btn-cats-done').addEventListener('click', () => { $('cats').hidden = true; });
   $('btn-add-cat').addEventListener('click', addCategory);

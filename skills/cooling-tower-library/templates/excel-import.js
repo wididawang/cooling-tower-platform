@@ -41,16 +41,16 @@
     return rows;
   }
 
-  /* 标题拆成 型号 + 配置名：去掉「单台用料」后缀；结尾括号里的内容当配置名 */
+  /* 标题拆型号：去掉「单台用料」后缀；结尾括号为历史备注（配置层已删除），不保留 */
   function splitTitle(titleRaw, fileName) {
     var t = toText(titleRaw).replace(/\s+/g, ' ');
     t = t.replace(/\s*单台用料\s*$/, '').trim();
     if (!t && fileName) t = fileBaseName(fileName);
     var m = t.match(/^(.*?)\s*[（(]([^（）()]+)[)）]\s*$/);
     if (m && m[1].trim()) {
-      return { modelCode: m[1].trim(), configurationName: m[2].trim() };
+      return { modelCode: m[1].trim() };
     }
-    return { modelCode: t, configurationName: '' };
+    return { modelCode: t };
   }
 
   /* 分类名归一：去空白；结尾带括号说明的（冷却器（单排22根））去掉括号部分再试 */
@@ -135,7 +135,6 @@
       format: isPurchase ? 'purchase' : 'single',
       titleRaw: titleRaw,
       modelCode: title.modelCode,
-      configurationName: title.configurationName,
       towerQty: towerQty,
       headerExcelRow: h.rowIndex + 1,
       cols: h.cols,
@@ -146,10 +145,8 @@
 
     if (meta.model) {
       result.modelCode = meta.model;
-      result.configurationName = '';
     } else if (/配置表|采购清单|订单配置/.test(titleRaw)) {
       result.modelCode = fileBaseName(options.fileName);
-      result.configurationName = '';
       result.warnings.push('表头上面没找到「型号：」，型号按文件名取：' + result.modelCode);
     } else if (!titleRaw) {
       result.warnings.push('标题行没找到，型号按文件名取：' + (title.modelCode || '（空）'));

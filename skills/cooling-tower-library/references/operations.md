@@ -1,19 +1,18 @@
 # 操作手册
 
-坐标：`data/towers.json` 是唯一要改的文件。下面每一步都给出要写进去的形状，字段名照抄，别改名。
+坐标：本 Skill 是数据库导出只读视图，`data/towers.json` 是快照，**不要直接改它当正式数据**。下面形状供待审核数据整理与审核对照，字段名照抄，别改名；配置层已删除，无 `configurationName`。正式变更走 LCTERA 客户端（数据库）或待审核通道（抽查+差异报告+Joseph 拍板后入库），再导出刷新快照。
 
 ## 1. 新建塔型
 
 用户说「新建一个塔型 XX」，做三件事：查重、建壳、按模板铺行。
 
-1. 读 `data/towers.json`，把 `modelCode` 去空格、转小写，和现有塔型比一遍。撞了就停下，回一句「XX 已经存在，是接着改它还是另起一个配置名」。
+1. 读 `data/towers.json`，把 `modelCode` 去空格、转小写，和现有塔型比一遍。撞了就停下，回一句「XX 已经存在」（资料归型号级，不另起配置）。
 2. 追加一条塔型，`materials` 先按模板铺齐（内置 19 项全铺，或按用户点名的那几项铺）：
 
 ```json
 {
   "id": "tw_1798074600000",
   "modelCode": "CT-100",
-  "configurationName": "标准配置",
   "towerQty": 1,
   "status": "draft",
   "note": "",
@@ -87,19 +86,11 @@
 - 删自定义分类：先数 `towers[].materials[].categoryKey === key` 的引用，非 0 就拒绝并报出引用它的塔型型号。
 - 删塔型：用户要点名型号，删前回一句「确认删掉 CT-100 及其 N 行材料」，等确认再动。
 
-## 6. 页面自动同步（不用手动导入 JSON）
+## 6. 页面只读与快照同步
 
-`templates/tower-library.html` 打开时自动读取 `templates/data/towers-data.js`（由 `data/towers.json` 生成），不再需要「导入 JSON」。
+`templates/tower-library.html` 只读：查看明细、导出 JSON、打开 CAD；新建/编辑/删除/分类/导入 Excel 入口提示只读，客户端写回已冻结。
 
-- **LCTERA 客户端**：页面里新建/编辑/删除/分类修改/复制/导入 Excel/恢复备份后，主进程自动写回 `data/towers.json` 并同步生成 `templates/data/towers-data.js`；写前校验结构、按哈希检测外部修改（冲突时弹窗选覆盖文件或采用文件数据）、旧文件备份到 `data/backups/`（保留 20 份）、失败回滚；页面底部显示同步中 / 已同步 / 同步失败可重试。
-- **浏览器 / 旧客户端**：改过数据后把本机标记为「有未导出修改」；内嵌数据更新时：没有未导出修改 → 先自动备份本机旧数据再换最新；有未导出修改 → 不覆盖，弹窗让用户选「保留我的修改」或「用最新数据覆盖」（覆盖前自动备份，可恢复）；
-- 每次改完 `data/towers.json`，必须跑一次：
-
-```bash
-node tools/sync-data.mjs
-```
-
-浏览器/旧客户端里改完数据：点「导出 JSON」得到 towers.json → 覆盖 `data/towers.json` → 再跑 `node tools/sync-data.mjs`。两边字段完全一致，不需要转换。
+快照刷新（数据库变更后）：导出覆盖 `data/towers.json`，再跑 `node tools/sync-data.mjs` 生成 `templates/data/towers-data.js`，同步三份副本后打开页面核对。
 
 ## 7. CAD 图纸
 
@@ -108,7 +99,7 @@ node tools/sync-data.mjs
 
 ## 8. 回答格式
 
-改完这样回，别写流水账：
+整理/审核完这样回，别写流水账（注明待审核/已入库状态与来源）：
 
 ```text
 CT-100 已更新：风机 2 → 3 台，喷淋头 24 → 26 个。
